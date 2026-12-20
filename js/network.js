@@ -222,13 +222,18 @@ function normalizePlayerHitPacket(data) {
     if (!Number.isFinite(data?.dmg)
         || data.dmg < 0
         || data.dmg > PLAYER_HIT_DAMAGE_MAX) return null;
-    const targetPlayerId = data.targetPlayerId ?? data.targetId ?? data.playerId;
+    // The host broadcasts victimPlayerId/victimPeerId; bot victims carry neither and
+    // are resolved by victimName on the receiver.
+    const targetPlayerId = data.targetPlayerId ?? data.targetId ?? data.playerId
+        ?? data.victimPlayerId ?? data.victimPeerId ?? null;
+    const hasVictimName = typeof data.victimName === 'string'
+        && data.victimName.length > 0 && data.victimName.length <= 32;
     const sourcePlayerId = data.sourcePlayerId
         ?? data.sourceId
         ?? data.attackerPlayerId
         ?? data.attackerId
         ?? null;
-    if (!isSafeTargetId(targetPlayerId)
+    if ((targetPlayerId === null ? !hasVictimName : !isSafeTargetId(targetPlayerId))
         || (sourcePlayerId !== null && !isSafeTargetId(sourcePlayerId))) return null;
     return {
         ...data,
@@ -3532,7 +3537,8 @@ case 'modeChange':
                 if (!this.isHost && this.game.applyChaosState) this.game.applyChaosState(data);
                 break;
             case 'lobbyClosed':
-                // Lobby kapandı — ana menüye dön.
+                // Lobby kapandı — ana menüye dön. Only the host may close the lobby.
+                if (this.isHost || peerId !== this.hostConn?.peer) break;
                 this._manualDisconnect = true;
                 if (!this.isHost && this.onHostLeft) this.onHostLeft();
                 this.disconnect();

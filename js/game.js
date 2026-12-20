@@ -4322,6 +4322,8 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
     }
 
     _pushKillFeedRow(attacker, attackerTeam, victim, victimTeam, dmg, tag, perfect, headshot) {
+        // resolveKillerName's no-shooter sentinel: the ball was never touched since its serve.
+        if (attacker === 'Environment') attacker = t('match.openingServe');
         this.killFeed.unshift({
             attacker, victim, attackerTeam, victimTeam, dmg, tag,
             perfect: perfect === true, headshot: headshot === true,
@@ -4400,6 +4402,29 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         return overtimeComplete || goalComplete || (regulationComplete && !overtimePending)
             ? 'Match complete'
             : `Next round in ${curSec}s`;
+    }
+
+    // An untouched serve has no attacker and lastPerfectBy null: null === null is not a PERFECT.
+    _isPerfectHit(attacker) {
+        return attacker != null && this.ball.lastPerfectBy === attacker;
+    }
+
+    _playerHitPacket(hitTarget, name, scorerName, attacker, dmg, isLethal, hitZone) {
+        const victimPeerId = hitTarget.peerId || (hitTarget === this.player ? this.network?.peer?.id : null);
+        const victimPlayerId = hitTarget.playerId || (hitTarget === this.player ? this.network?.playerId : null);
+        const hitPos = hitTarget.getPosition();
+        const missTag = hitTarget.consecutiveMisses >= 3 ? ' 💢CRITICAL' : hitTarget.consecutiveMisses >= 1 ? ` (x${hitTarget.consecutiveMisses+1} miss)` : '';
+        const perfectTag = this._isPerfectHit(attacker) ? ' ✨PERFECT' : '';
+        const hitState = this._authoritativeHitState(hitTarget, isLethal);
+        return {
+            type: 'playerHit', victimPlayerId, victimPeerId, victimName: name,
+            ...hitState,
+            dmg, attackerName: scorerName, victimTeam: hitTarget.team,
+            hitX: hitPos.x, hitY: hitPos.y, hitZ: hitPos.z,
+            missTag, perfectTag, combo: this.juice.combo,
+            killStreak: this.killStreak, rallyCount: this.rallyCount,
+            hitZone: hitZone.label, hitZoneId: hitZone.zone
+        };
     }
 
     _doApplyHit(hitTarget, name, scorerName, attacker, shot) {
@@ -4484,21 +4509,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
 
         // P2P: host broadcasts authoritative hit to all clients
         if (this.network?.isHost) {
-            const victimPeerId = hitTarget.peerId || (hitTarget === this.player ? this.network?.peer?.id : null);
-            const victimPlayerId = hitTarget.playerId || (hitTarget === this.player ? this.network?.playerId : null);
-            const hitPos = hitTarget.getPosition();
-            const missTag = hitTarget.consecutiveMisses >= 3 ? ' 💢CRITICAL' : hitTarget.consecutiveMisses >= 1 ? ` (x${hitTarget.consecutiveMisses+1} miss)` : '';
-            const perfectTag = this.ball.lastPerfectBy === attacker ? ' ✨PERFECT' : '';
-            const hitState = this._authoritativeHitState(hitTarget, isLethal);
-            this.network.broadcast({
-                type: 'playerHit', victimPlayerId, victimPeerId, victimName: name,
-                ...hitState,
-                dmg, attackerName: scorerName, victimTeam: hitTarget.team,
-                hitX: hitPos.x, hitY: hitPos.y, hitZ: hitPos.z,
-                missTag, perfectTag, combo: this.juice.combo,
-                killStreak: this.killStreak, rallyCount: this.rallyCount,
-                hitZone: hitZone.label, hitZoneId: hitZone.zone
-            });
+            this.network.broadcast(this._playerHitPacket(hitTarget, name, scorerName, attacker, dmg, isLethal, hitZone));
         }
 
         const hitPos = hitTarget.getPosition();
@@ -4528,7 +4539,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
 
         // EFFECTS — play on BOTH host and client for immediate feedback
         // Floating damage number
-        const isPerfectHit = this.ball.lastPerfectBy === attacker;
+        const isPerfectHit = this._isPerfectHit(attacker);
         if (presentHit) {
             const scrPos = hitPos.clone().project(this.player.camera);
             const sx = (scrPos.x * 0.5 + 0.5) * window.innerWidth;
@@ -4572,7 +4583,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
 
         // Kill feed — eliminations only (G6); ordinary hits already have the number.
         const missTag = hitTarget.consecutiveMisses >= 3 ? ' 💢CRITICAL' : hitTarget.consecutiveMisses >= 1 ? ` (x${hitTarget.consecutiveMisses+1} miss)` : '';
-        const perfectTag = this.ball.lastPerfectBy === attacker ? ' ✨PERFECT' : '';
+        const perfectTag = isPerfectHit ? ' ✨PERFECT' : '';
         const presentedLethal = isLethal && presentHit
             ? this._presentLethalImpact(hitPos, hitTarget.team, scorerName, name, this.rallyCount)
             : false;
@@ -5962,6 +5973,7 @@ spawnPowerUp() {
 
     // Improved killcam — free camera + killer direction + distance
     _showKillcam(killerName) {
+        if (killerName === 'Environment') killerName = t('match.openingServe');
         const kc = document.getElementById('killcam');
         if (!kc) return;
         kc.classList.remove('hidden');

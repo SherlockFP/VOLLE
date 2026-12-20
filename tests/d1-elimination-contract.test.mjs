@@ -97,7 +97,8 @@ test('host lethal packet state cannot advertise a live zero-HP victim', () => {
         { ...authoritativeHitState.call({}, { hp: 64, alive: true }, false) },
         { hp: 64, alive: true, lethal: false }
     );
-    const source = extractGameMethod('_doApplyHit');
+    assert.match(extractGameMethod('_doApplyHit'), /this\.network\.broadcast\(this\._playerHitPacket\(hitTarget, name, scorerName, attacker, dmg, isLethal, hitZone\)\)/);
+    const source = extractGameMethod('_playerHitPacket');
     assert.match(source, /const hitState = this\._authoritativeHitState\(hitTarget, isLethal\);/);
     assert.match(source, /type: 'playerHit'[\s\S]*?\.\.\.hitState,/);
 });

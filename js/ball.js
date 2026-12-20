@@ -884,6 +884,7 @@ export class Ball {
         this.bodyZone = ['head','chest','abdomen','legs'][Math.floor(Math.random() * 4)];
         this.ricochetTarget = null;
         this.lastShotBy = null;
+        this.lastPerfectBy = null;
         this._homingAge = 0;
         this._bounceTimestamps = [];
         this._visualPosition = null;
@@ -914,6 +915,7 @@ export class Ball {
         this.mesh.visible = false;
         this.targetPlayer = null;
         this.lastShotBy = null;
+        this.lastPerfectBy = null;
         this._homingAge = 0;
         this._resetSteering();
         this.clearTrail();

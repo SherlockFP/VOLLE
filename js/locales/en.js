@@ -822,6 +822,7 @@ export default {
         openFor: 'Open for {price} credits'
     },
     match: {
+        openingServe: 'Opening Serve',
         arena: 'Arena: {name}',
         mode: 'Mode: {name}',
         emoteCooldown: 'Emote cooling down…',
