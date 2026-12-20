@@ -54,6 +54,20 @@ test('every main-menu control id and handler hook survives', () => {
         assert.match(multiplayer(), new RegExp(`id="${id}"`), `#${id} must survive the redesign`);
     }
     assert.match(main, /bind\('btn-play-solo', openMultiplayer\)/);
+    assert.doesNotMatch(menu.slice(menu.indexOf('<aside class="ow-action-panel"'), menu.indexOf('</aside>')), /id="menu-featured"/,
+        'the live board sits beside the hero, not inside the play panel');
+});
+
+test('the live board rotates real reasons to click and routes through the real nav buttons', () => {
+    const live = main.slice(main.indexOf('    _menuLiveSlides() {'), main.indexOf('    // Retention: main-menu login-streak badge'));
+    for (const route of ["getElementById('btn-shop')", "getElementById('btn-battlepass')", "getElementById('btn-play-solo')"]) {
+        assert.ok(live.includes(route), `a live card opens ${route}`);
+    }
+    assert.match(live, /pickStorefrontHeroes\(offers, \[\], owns, 1\)/, 'same deal pick as Shop > Featured');
+    assert.match(live, /reduced-motion/, 'no auto-advance under reduced motion');
+    assert.match(live, /:hover, :focus-within/, 'hover or focus pauses the rotation');
+    assert.match(live, /dataset\.screen !== 'mainMenu'/, 'the clock idles off the menu');
+    for (const key of Object.keys(en.live)) assert.ok(tr.live[key], `live.${key} needs a Turkish string`);
 });
 
 test('the AI-landing-page furniture is gone: no tagline, numbering, wordmark, kickers or broadcast decor', () => {
@@ -97,10 +111,13 @@ test('PLAY is one chunky, pressable key with localized copy, and the copy is sho
     assert.ok(en.mp.subtitle.length <= 40 && tr.mp.subtitle.length <= 40, 'directory subtitle stays short');
 });
 
-test('decorative layers stay hidden from assistive tech and the backdrop is the bright arena', () => {
+test('decorative layers stay hidden from assistive tech and the arena backdrop recedes behind the hero', () => {
     const menu = mainMenu();
     assert.match(menu, /<div class="menu-backdrop" aria-hidden="true"><div class="menu-backdrop-plate"><\/div><\/div>/);
     assert.match(css, /\.menu-backdrop-plate \{[^}]*var\(--arena-menu-image/);
+    // The painted set is muted so the 3D runner reads first; blur only with a fine pointer (phones skip it).
+    assert.match(css, /\.menu-backdrop-plate \{[^}]*filter: saturate\(\.7\) brightness\(\.6\);/);
+    assert.match(css, /@media \(hover: hover\) and \(pointer: fine\) \{\s*#main-menu \.menu-backdrop-plate \{[^}]*blur\(/);
     const scrim = css.slice(css.indexOf('#main-menu .menu-backdrop::after {'), css.indexOf('2. Main menu grid'));
     const alphas = [...scrim.matchAll(/rgb\(4 14 22 \/ (\.\d+)\)/g)].map(match => Number(match[1]));
     assert.ok(alphas.length && Math.max(...alphas) <= .65, 'no heavy night grade over the arena art');
