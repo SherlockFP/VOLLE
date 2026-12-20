@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SKIN_PATTERN_KINDS, paintBallSkinPattern } from './ball-skin-fx.js';
 
 // Every knife silhouette this module can build. js/knife-animation.js keeps one
 // viewmodel frame entry per id — tests/viewmodel-cosmetics.test.mjs pins them in sync.
@@ -11,6 +12,30 @@ function mat(color, metalness = 0.2, roughness = 0.55, emissive = 0x000000) {
     return new THREE.MeshStandardMaterial({ color, metalness, roughness, emissive });
 }
 
+// Optional etched blade pattern (KNIVES[id].pattern): the ball-skin painter's grayscale map
+// multiplies the blade colour, so linework reads as engraving. One shared texture per kind —
+// never disposed with a knife (material.dispose() leaves maps alone), so the cache stays valid.
+const bladePatternCache = new Map();
+function bladePatternTexture(kind) {
+    if (!SKIN_PATTERN_KINDS.includes(kind) || kind === 'plain') return null;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    if (!bladePatternCache.has(kind)) {
+        const size = 64;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const image = ctx.createImageData(size, size);
+        image.data.set(paintBallSkinPattern({ kind, size, seed: 11, legendary: true }));
+        ctx.putImageData(image, 0, 0);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(3, 3);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        bladePatternCache.set(kind, texture);
+    }
+    return bladePatternCache.get(kind);
+}
+
 function finishMaterials(style) {
     const color = new THREE.Color(style.color || '#d7f3ff');
     const accentColor = new THREE.Color(style.accent || style.color || '#4e7d99');
@@ -20,6 +45,7 @@ function finishMaterials(style) {
     const spectral = ['prism', 'aurora', 'sunset'].includes(finish);
     const blade = new THREE.MeshPhysicalMaterial({
         color,
+        map: bladePatternTexture(style.pattern),
         metalness: Math.max(0.58, 0.94 - wear * 0.28),
         roughness: Math.min(0.72, 0.16 + wear * 0.45),
         clearcoat: 0.72,

@@ -15,10 +15,13 @@ import {
 // Orbital Club adds hat/pet/backpack/wings. Dark Eater still adds cape/aura/trail.
 // Glovebox Case wave adds 24 more gloves (8 rare / 8 epic / 8 legendary).
 // Collection wave (5 skin-theme cases) adds 15 more gloves (3 per collection).
+// Second collection wave (Jade Serpent / Mirage Dunes / Abyssal Lantern / Stormcaller)
+// adds 12 gloves plus 16 shop wearables (cape 3, mask 3, hat 2, wings 2, shoes 2,
+// backpack/aura/trail/banner 1 each).
 const EXPECTED_COUNTS = {
-    cape: 10, pet: 8, shoes: 9, aura: 7, impact: 6,
-    hat: 12, mask: 6, wings: 9, backpack: 9, banner: 4, trail: 7, finisher: 5,
-    gloves: 43
+    cape: 13, pet: 8, shoes: 11, aura: 8, impact: 6,
+    hat: 14, mask: 9, wings: 11, backpack: 10, banner: 5, trail: 8, finisher: 5,
+    gloves: 55
 };
 
 test('wearable catalog has priced effect skins in every slot', () => {

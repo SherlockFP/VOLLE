@@ -204,7 +204,48 @@ export const COSMETICS = Object.freeze({
 
     gloves_ro_lacquer: item('gloves_ro_lacquer', 'gloves', 'Lacquer Wraps', 260, 'rare', ['#150505', '#b3122c', '#0a0202'], 'leather', 'Ronin wraps finished in glossy red-on-black lacquer.', { pattern: 'plain', finish: 'leather', knuckles: true, glow: 0 }, 'ronin'),
     gloves_ro_petal: item('gloves_ro_petal', 'gloves', 'Petal Grips', 280, 'rare', ['#1c0a10', '#ffb7d9', '#120608'], 'leather', 'Ronin grips striped with a falling cherry-blossom motif.', { pattern: 'stripes', finish: 'leather', knuckles: true, glow: 0 }, 'ronin'),
-    gloves_ro_shogun: item('gloves_ro_shogun', 'gloves', 'Shogun Gauntlets', 420, 'epic', ['#150505', '#d4af37', '#8a0f24'], 'royal', 'Ronin gauntlets scaled in gold-trimmed crimson plate.', { pattern: 'scales', finish: 'metal', knuckles: true, glow: 0.25 }, 'ronin')
+    gloves_ro_shogun: item('gloves_ro_shogun', 'gloves', 'Shogun Gauntlets', 420, 'epic', ['#150505', '#d4af37', '#8a0f24'], 'royal', 'Ronin gauntlets scaled in gold-trimmed crimson plate.', { pattern: 'scales', finish: 'metal', knuckles: true, glow: 0.25 }, 'ronin'),
+
+    // Second collection wave (owner ask: "daha fazla skin"): Jade Serpent, Mirage Dunes,
+    // Abyssal Lantern, Stormcaller. Gloves are case drops (+ direct buy, like the first
+    // wave); the four prefixed wearables per collection are shop-only sets grouped by
+    // js/shop-clarity.js SHOP_COLLECTIONS. Every style is an existing cosmetic-models.js
+    // silhouette, so the new look comes from palette + glove `look`, not new geometry.
+    gloves_js_mossgrip: item('gloves_js_mossgrip', 'gloves', 'Mossgrip Wraps', 260, 'rare', ['#12301f', '#6fcf8e', '#0a1a10'], 'leather', 'Jade Serpent wraps checkered like moss on temple stone.', { pattern: 'checker', finish: 'leather', knuckles: true, glow: 0 }, 'jade_serpent'),
+    gloves_js_scaleguard: item('gloves_js_scaleguard', 'gloves', 'Scaleguard Cuffs', 300, 'rare', ['#0f2a1c', '#3ddc84', '#081a10'], 'kinetic', 'Jade Serpent cuffs pressed with a fine green scale grip.', { pattern: 'scales', finish: 'rubber', knuckles: true, glow: 0 }, 'jade_serpent'),
+    gloves_js_emperor: item('gloves_js_emperor', 'gloves', 'Emperor Coil Gauntlets', 440, 'epic', ['#0c2a1a', '#ffd36b', '#3ddc84'], 'royal', 'Jade Serpent gauntlets coiled in shimmering jade and old gold.', { pattern: 'scales', finish: 'iridescent', knuckles: true, glow: 0.3 }, 'jade_serpent'),
+
+    gloves_md_nomad: item('gloves_md_nomad', 'gloves', 'Nomad Wraps', 260, 'rare', ['#5a4024', '#e8c48a', '#2e2010'], 'leather', 'Mirage Dunes wraps in a sun-faded caravan camo.', { pattern: 'camo', finish: 'leather', knuckles: true, glow: 0 }, 'mirage_dunes'),
+    gloves_md_oasis: item('gloves_md_oasis', 'gloves', 'Oasis Grips', 280, 'rare', ['#123c3a', '#3fd6c8', '#0a2020'], 'kinetic', 'Mirage Dunes grips banded in cool oasis turquoise.', { pattern: 'stripes', finish: 'rubber', knuckles: true, glow: 0 }, 'mirage_dunes'),
+    gloves_md_scarab: item('gloves_md_scarab', 'gloves', 'Scarab Shell Gauntlets', 420, 'epic', ['#14302e', '#f2b45a', '#1fa3a0'], 'metal', 'Mirage Dunes plate etched like a polished scarab shell.', { pattern: 'hex', finish: 'metal', knuckles: true, glow: 0.25 }, 'mirage_dunes'),
+
+    gloves_al_kelp: item('gloves_al_kelp', 'gloves', 'Kelpline Wraps', 260, 'rare', ['#0b2a2a', '#4fbf8f', '#061818'], 'leather', 'Abyssal Lantern wraps striped like swaying kelp.', { pattern: 'stripes', finish: 'leather', knuckles: true, glow: 0 }, 'abyssal_lantern'),
+    gloves_al_reef: item('gloves_al_reef', 'gloves', 'Reefshell Cuffs', 300, 'rare', ['#0b1c3d', '#3ff5d6', '#06101f'], 'frost', 'Abyssal Lantern cuffs grown from a teal reef lattice.', { pattern: 'hex', finish: 'rubber', knuckles: true, glow: 0 }, 'abyssal_lantern'),
+    gloves_al_glowfin: item('gloves_al_glowfin', 'gloves', 'Glowfin Gauntlets', 460, 'epic', ['#0b1c3d', '#3ff5d6', '#ff5fa8'], 'prism', 'Abyssal Lantern scales that glow like a deep-sea lure.', { pattern: 'scales', finish: 'emissive', knuckles: true, glow: 0.4 }, 'abyssal_lantern'),
+
+    gloves_sc_rainshell: item('gloves_sc_rainshell', 'gloves', 'Rainshell Grips', 280, 'rare', ['#2a3340', '#9fb4c9', '#151a22'], 'kinetic', 'Stormcaller grips sealed against the driving rain.', { pattern: 'stripes', finish: 'rubber', knuckles: true, glow: 0 }, 'stormcaller'),
+    gloves_sc_conductor: item('gloves_sc_conductor', 'gloves', 'Conductor Wraps', 300, 'rare', ['#1c2230', '#ffe14a', '#10141c'], 'leather', 'Stormcaller wraps threaded with copper conductor lines.', { pattern: 'circuit', finish: 'leather', knuckles: true, glow: 0 }, 'stormcaller'),
+    gloves_sc_thunderhead: item('gloves_sc_thunderhead', 'gloves', 'Thunderhead Gauntlets', 460, 'epic', ['#1c2230', '#ffe14a', '#6a4dff'], 'metal', 'Stormcaller plate that crackles yellow on every deflect.', { pattern: 'circuit', finish: 'emissive', knuckles: true, glow: 0.4 }, 'stormcaller'),
+
+    mask_jade_serpent_veil: item('mask_jade_serpent_veil', 'mask', 'Jade Serpent Veil', 280, 'rare', ['#3ddc84', '#0c2a1a'], 'ninja', 'A Jade Serpent cloth veil for quiet, coiling throws.'),
+    hat_jade_serpent_crest: item('hat_jade_serpent_crest', 'hat', 'Jade Serpent Crest', 400, 'epic', ['#3ddc84', '#ffd36b'], 'horns', 'Twin Jade Serpent crest spines on a gold-banded circlet.'),
+    cape_jade_serpent_mantle: item('cape_jade_serpent_mantle', 'cape', 'Jade Serpent Mantle', 440, 'epic', ['#ffd36b', '#0c2a1a'], 'royal', 'A Jade Serpent mantle of deep green silk and gold trim.'),
+    wings_jade_serpent_wyrm: item('wings_jade_serpent_wyrm', 'wings', 'Jade Serpent Wyrmwings', 640, 'legendary', ['#3ddc84', '#0c2a1a'], 'dragon', 'Scaled Jade Serpent wings that beat with every dash.'),
+
+    mask_mirage_dunes_sandwrap: item('mask_mirage_dunes_sandwrap', 'mask', 'Mirage Dunes Sandwrap', 260, 'rare', ['#e8c48a', '#7a4a1e'], 'ember', 'A Mirage Dunes scarf pulled high against blowing sand.'),
+    shoes_mirage_dunes_striders: item('shoes_mirage_dunes_striders', 'shoes', 'Mirage Dunes Striders', 300, 'rare', ['#e8c48a', '#1fa3a0'], 'cloud', 'Mirage Dunes soles that float over hot sand.'),
+    backpack_mirage_dunes_caravan: item('backpack_mirage_dunes_caravan', 'backpack', 'Mirage Dunes Caravan Pack', 380, 'epic', ['#d9b27a', '#1fa3a0'], 'supplies', 'A Mirage Dunes caravan pack strapped with turquoise cord.'),
+    cape_mirage_dunes_sunveil: item('cape_mirage_dunes_sunveil', 'cape', 'Mirage Dunes Sunveil', 560, 'legendary', ['#f2b45a', '#1fa3a0'], 'ember', 'A Mirage Dunes veil that shimmers like heat haze.'),
+
+    hat_abyssal_lantern_lure: item('hat_abyssal_lantern_lure', 'hat', 'Abyssal Lantern Lure', 300, 'rare', ['#3ff5d6', '#0b1c3d'], 'antennas', 'Abyssal Lantern headband with two glowing angler lures.'),
+    aura_abyssal_lantern_bubbles: item('aura_abyssal_lantern_bubbles', 'aura', 'Abyssal Lantern Bubbles', 420, 'epic', ['#3ff5d6', '#0b1c3d'], 'toxic', 'Abyssal Lantern bubbles drift in glowing rings around you.'),
+    trail_abyssal_lantern_wake: item('trail_abyssal_lantern_wake', 'trail', 'Abyssal Lantern Wake', 380, 'epic', ['#3ff5d6', '#ff5fa8'], 'stardust', 'An Abyssal Lantern wake of teal and coral sparks.'),
+    wings_abyssal_lantern_finwings: item('wings_abyssal_lantern_finwings', 'wings', 'Abyssal Lantern Finwings', 620, 'legendary', ['#3ff5d6', '#0b1c3d'], 'comet_fins', 'Abyssal Lantern fins that glide like a trench ray.'),
+
+    mask_stormcaller_visor: item('mask_stormcaller_visor', 'mask', 'Stormcaller Visor', 300, 'rare', ['#ffe14a', '#1c2230'], 'visor', 'A Stormcaller visor with a lightning-yellow strip.'),
+    shoes_stormcaller_boots: item('shoes_stormcaller_boots', 'shoes', 'Stormcaller Boots', 360, 'epic', ['#ffe14a', '#3a4556'], 'electric', 'Stormcaller boots that arc on every step.'),
+    banner_stormcaller_standard: item('banner_stormcaller_standard', 'banner', 'Stormcaller Standard', 400, 'epic', ['#ffe14a', '#1c2230'], 'guild', 'The Stormcaller crest flown into every match.'),
+    cape_stormcaller_stormcloak: item('cape_stormcaller_stormcloak', 'cape', 'Stormcaller Stormcloak', 580, 'legendary', ['#b7a6ff', '#1c2230'], 'void', 'A Stormcaller cloak torn from the eye of a storm.')
 });
 
 // ponytail: loadout shape is derived from COSMETIC_TYPES so new types never need a second hardcoded list.

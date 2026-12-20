@@ -38,8 +38,9 @@ test('minimum rarity rolls only within the eligible case pool', () => {
 
 test('premium cases expose local butterfly and karambit finishes', () => {
     assert.deepEqual(Object.keys(CASES).sort(), [
-        'arsenal', 'blades', 'celestial', 'chroma', 'companions', 'elemental',
-        'frostbite', 'gloves', 'inferno_forge', 'kickoff', 'mythic', 'neon_syndicate', 'ronin'
+        'abyssal_lantern', 'arsenal', 'blades', 'celestial', 'chroma', 'companions', 'elemental',
+        'frostbite', 'gloves', 'inferno_forge', 'jade_serpent', 'kickoff', 'mirage_dunes', 'mythic',
+        'neon_syndicate', 'ronin', 'stormcaller'
     ]);
     assert.equal(KNIVES.doppler.model, 'butterfly');
     assert.equal(KNIVES.fade.model, 'karambit');

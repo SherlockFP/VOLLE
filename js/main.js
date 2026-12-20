@@ -49,6 +49,7 @@ import { ReplayView } from './replay-view.js';
 import { CAMERA_MODES, Spectator } from './spectator.js';
 import { JOINED_SPECTATOR_MODES } from './spectator.js';
 import { BALL_SKINS, ballShapeParts } from './ball.js';
+import { getBallSkinTexture } from './ball-skin-fx.js';
 import { accountRankLabel, MATCH_XP, matchXp, prestigeTitle } from './prestige.js';
 import { openProgressPanel, paintMenuFlair, renderMenuProgressChip, renderPostGameProgress } from './progress-panel.js';
 import { Console } from './console.js';
@@ -5722,7 +5723,10 @@ updateCSLobbyInfo();
         const bodyColor = skin.shape === 'shuriken'
             ? new THREE.Color(skin.color).multiplyScalar(.62)
             : skin.color;
-        const body = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: .38, metalness: .42, emissive: skin.glow, emissiveIntensity: .1 });
+        // Same cached surface pattern the in-match ball uses (js/ball-skin-fx.js), so the
+        // preview shows a skin's scales/rings/etching instead of a flat colour.
+        const skinId = Object.keys(BALL_SKINS).find(id => BALL_SKINS[id] === skin);
+        const body = new THREE.MeshStandardMaterial({ color: bodyColor, map: skinId ? getBallSkinTexture(skinId, skin, 'high') : null, roughness: .38, metalness: .42, emissive: skin.glow, emissiveIntensity: .1 });
         const accent = new THREE.MeshStandardMaterial({ color: skin.glow, roughness: .3, metalness: .5, emissive: skin.glow, emissiveIntensity: .34 });
         const parts = skin.shape
             ? ballShapeParts(skin.shape, .45, THREE)

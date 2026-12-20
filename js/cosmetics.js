@@ -20,7 +20,18 @@ const CASE_BALLS = Object.freeze({
     ember_wisp: { id: 'ember_wisp', name: 'Ember Wisp', rarity: 'rare', collection: 'inferno_forge' },
     nebula: { id: 'nebula', name: 'Nebula Bloom', rarity: 'epic', collection: 'celestial' },
     copper: { id: 'copper', name: 'Copper Core', rarity: 'rare', collection: 'ronin' },
-    sakura: { id: 'sakura', name: 'Sakura Spirit', rarity: 'epic', collection: 'ronin' }
+    sakura: { id: 'sakura', name: 'Sakura Spirit', rarity: 'epic', collection: 'ronin' },
+
+    // Second collection wave: new js/ball.js BALL_SKINS entries (with a `pattern`
+    // override for js/ball-skin-fx.js) instead of reused ones.
+    jade_coil: { id: 'jade_coil', name: 'Jade Coil', rarity: 'rare', collection: 'jade_serpent' },
+    serpent_eye: { id: 'serpent_eye', name: 'Serpent Eye', rarity: 'epic', collection: 'jade_serpent' },
+    dune_runner: { id: 'dune_runner', name: 'Dune Runner', rarity: 'rare', collection: 'mirage_dunes' },
+    scarab_sun: { id: 'scarab_sun', name: 'Scarab Sun', rarity: 'epic', collection: 'mirage_dunes' },
+    lantern_lure: { id: 'lantern_lure', name: 'Lantern Lure', rarity: 'rare', collection: 'abyssal_lantern' },
+    trench_bloom: { id: 'trench_bloom', name: 'Trench Bloom', rarity: 'epic', collection: 'abyssal_lantern' },
+    storm_cell: { id: 'storm_cell', name: 'Storm Cell', rarity: 'rare', collection: 'stormcaller' },
+    thunderhead: { id: 'thunderhead', name: 'Thunderhead', rarity: 'epic', collection: 'stormcaller' }
 });
 
 // Skin-theme collections (owner ask: "extra skin themes") — one coherent visual
@@ -53,6 +64,26 @@ export const COLLECTIONS = Object.freeze({
         id: 'ronin', name: 'Ronin',
         tagline: 'Lacquer red and gold beneath falling petals.',
         accent: '#d4af37', case: 'ronin'
+    }),
+    jade_serpent: Object.freeze({
+        id: 'jade_serpent', name: 'Jade Serpent',
+        tagline: 'Carved jade coils wrapped in old gold.',
+        accent: '#3ddc84', case: 'jade_serpent'
+    }),
+    mirage_dunes: Object.freeze({
+        id: 'mirage_dunes', name: 'Mirage Dunes',
+        tagline: 'Sun-bleached brass and oasis turquoise.',
+        accent: '#f2b45a', case: 'mirage_dunes'
+    }),
+    abyssal_lantern: Object.freeze({
+        id: 'abyssal_lantern', name: 'Abyssal Lantern',
+        tagline: 'Bioluminescence from the deepest trench.',
+        accent: '#3ff5d6', case: 'abyssal_lantern'
+    }),
+    stormcaller: Object.freeze({
+        id: 'stormcaller', name: 'Stormcaller',
+        tagline: 'Slate armor charged by a breaking storm.',
+        accent: '#ffe14a', case: 'stormcaller'
     })
 });
 
@@ -120,7 +151,25 @@ export const KNIVES = Object.freeze({
 
     ro_sakura: Object.freeze({ id: 'ro_sakura', name: 'Sakura Tanto', rarity: 'rare', model: 'tanto', finish: 'satin', color: '#ffb7d9', accent: '#151515', teams: ['red', 'blue'], collection: 'ronin' }),
     ro_crimson_blade: Object.freeze({ id: 'ro_crimson_blade', name: 'Crimson Blade', rarity: 'epic', model: 'dagger', finish: 'brass', color: '#b3122c', accent: '#d4af37', teams: ['red', 'blue'], collection: 'ronin' }),
-    ro_shogun: Object.freeze({ id: 'ro_shogun', name: 'Shogun Karambit', rarity: 'legendary', model: 'karambit', finish: 'brass', color: '#d4af37', accent: '#8a0f24', teams: ['red', 'blue'], collection: 'ronin' })
+    ro_shogun: Object.freeze({ id: 'ro_shogun', name: 'Shogun Karambit', rarity: 'legendary', model: 'karambit', finish: 'brass', color: '#d4af37', accent: '#8a0f24', teams: ['red', 'blue'], collection: 'ronin' }),
+
+    // Second collection wave. `pattern` etches a procedural blade texture
+    // (js/weapon-models.js bladePatternTexture, kinds from js/ball-skin-fx.js).
+    js_fang: Object.freeze({ id: 'js_fang', name: 'Jade Fang', rarity: 'rare', model: 'gut', finish: 'satin', pattern: 'scale', color: '#2f9e6a', accent: '#e9dfc4', teams: ['red', 'blue'], collection: 'jade_serpent' }),
+    js_coil: Object.freeze({ id: 'js_coil', name: 'Coilback Kukri', rarity: 'epic', model: 'kukri', finish: 'aurora', pattern: 'scale', color: '#3ddc84', accent: '#0f3b27', teams: ['red', 'blue'], collection: 'jade_serpent' }),
+    js_emperor: Object.freeze({ id: 'js_emperor', name: 'Serpent Emperor Talon', rarity: 'legendary', model: 'talon', finish: 'brass', pattern: 'scale', color: '#ffd36b', accent: '#1f9e5e', teams: ['red', 'blue'], collection: 'jade_serpent' }),
+
+    md_drift: Object.freeze({ id: 'md_drift', name: 'Dune Drift Huntsman', rarity: 'rare', model: 'huntsman', finish: 'satin', pattern: 'dune', color: '#d9b27a', accent: '#1fa3a0', teams: ['red', 'blue'], collection: 'mirage_dunes' }),
+    md_scarab: Object.freeze({ id: 'md_scarab', name: 'Scarab Butterfly', rarity: 'epic', model: 'butterfly', finish: 'sunset', pattern: 'hex', color: '#1fa3a0', accent: '#f2b45a', teams: ['red', 'blue'], collection: 'mirage_dunes' }),
+    md_sunspire: Object.freeze({ id: 'md_sunspire', name: 'Sunspire Tanto', rarity: 'legendary', model: 'tanto', finish: 'ember', pattern: 'dune', color: '#f2b45a', accent: '#b24a1e', teams: ['red', 'blue'], collection: 'mirage_dunes' }),
+
+    al_lure: Object.freeze({ id: 'al_lure', name: 'Lure Flip', rarity: 'rare', model: 'flip', finish: 'tide', pattern: 'ripple', color: '#1a6f8f', accent: '#3ff5d6', teams: ['red', 'blue'], collection: 'abyssal_lantern' }),
+    al_angler: Object.freeze({ id: 'al_angler', name: 'Angler Gut Hook', rarity: 'epic', model: 'gut', finish: 'aurora', pattern: 'ripple', color: '#3ff5d6', accent: '#ff5fa8', teams: ['red', 'blue'], collection: 'abyssal_lantern' }),
+    al_leviathan: Object.freeze({ id: 'al_leviathan', name: 'Leviathan Karambit', rarity: 'legendary', model: 'karambit', finish: 'reactor', pattern: 'ripple', color: '#2ad8ff', accent: '#ff5fa8', teams: ['red', 'blue'], collection: 'abyssal_lantern' }),
+
+    sc_static: Object.freeze({ id: 'sc_static', name: 'Static Bayonet', rarity: 'rare', model: 'bayonet', finish: 'satin', pattern: 'bolt', color: '#9aa7b8', accent: '#ffe14a', teams: ['red', 'blue'], collection: 'stormcaller' }),
+    sc_tempest: Object.freeze({ id: 'sc_tempest', name: 'Tempest Cleaver', rarity: 'epic', model: 'cleaver', finish: 'reactor', pattern: 'bolt', color: '#8fa0ba', accent: '#ffe14a', teams: ['red', 'blue'], collection: 'stormcaller' }),
+    sc_thunderhead: Object.freeze({ id: 'sc_thunderhead', name: 'Thunderhead Butterfly', rarity: 'legendary', model: 'butterfly', finish: 'aurora', pattern: 'bolt', color: '#ffe14a', accent: '#6a4dff', teams: ['red', 'blue'], collection: 'stormcaller' })
 });
 
 export const CASES = Object.freeze({
@@ -289,6 +338,44 @@ export const CASES = Object.freeze({
             { id: 'ro_sakura', weight: 18 }, { id: 'ro_crimson_blade', weight: 10 }, { id: 'ro_shogun', weight: 4 },
             { id: 'gloves_ro_lacquer', type: 'cosmetic', weight: 18 }, { id: 'gloves_ro_petal', type: 'cosmetic', weight: 18 }, { id: 'gloves_ro_shogun', type: 'cosmetic', weight: 10 },
             { id: 'copper', type: 'ball', rarity: 'rare', weight: 18 }, { id: 'sakura', type: 'ball', rarity: 'epic', weight: 10 }
+        ])
+    }),
+
+    // Second collection wave — same 3 knife / 3 glove / 2 ball shape and weights.
+    jade_serpent: Object.freeze({
+        id: 'jade_serpent', name: 'Jade Serpent Case', price: 250,
+        art: 'assets/generated/cases/elemental-case.webp',
+        drops: Object.freeze([
+            { id: 'js_fang', weight: 18 }, { id: 'js_coil', weight: 10 }, { id: 'js_emperor', weight: 4 },
+            { id: 'gloves_js_mossgrip', type: 'cosmetic', weight: 18 }, { id: 'gloves_js_scaleguard', type: 'cosmetic', weight: 18 }, { id: 'gloves_js_emperor', type: 'cosmetic', weight: 10 },
+            { id: 'jade_coil', type: 'ball', rarity: 'rare', weight: 18 }, { id: 'serpent_eye', type: 'ball', rarity: 'epic', weight: 10 }
+        ])
+    }),
+    mirage_dunes: Object.freeze({
+        id: 'mirage_dunes', name: 'Mirage Dunes Case', price: 240,
+        art: 'assets/generated/cases/kickoff-case.webp',
+        drops: Object.freeze([
+            { id: 'md_drift', weight: 18 }, { id: 'md_scarab', weight: 10 }, { id: 'md_sunspire', weight: 4 },
+            { id: 'gloves_md_nomad', type: 'cosmetic', weight: 18 }, { id: 'gloves_md_oasis', type: 'cosmetic', weight: 18 }, { id: 'gloves_md_scarab', type: 'cosmetic', weight: 10 },
+            { id: 'dune_runner', type: 'ball', rarity: 'rare', weight: 18 }, { id: 'scarab_sun', type: 'ball', rarity: 'epic', weight: 10 }
+        ])
+    }),
+    abyssal_lantern: Object.freeze({
+        id: 'abyssal_lantern', name: 'Abyssal Lantern Case', price: 260,
+        art: 'assets/generated/cases/chroma-case.webp',
+        drops: Object.freeze([
+            { id: 'al_lure', weight: 18 }, { id: 'al_angler', weight: 10 }, { id: 'al_leviathan', weight: 4 },
+            { id: 'gloves_al_kelp', type: 'cosmetic', weight: 18 }, { id: 'gloves_al_reef', type: 'cosmetic', weight: 18 }, { id: 'gloves_al_glowfin', type: 'cosmetic', weight: 10 },
+            { id: 'lantern_lure', type: 'ball', rarity: 'rare', weight: 18 }, { id: 'trench_bloom', type: 'ball', rarity: 'epic', weight: 10 }
+        ])
+    }),
+    stormcaller: Object.freeze({
+        id: 'stormcaller', name: 'Stormcaller Case', price: 260,
+        art: 'assets/generated/cases/arsenal-case.webp',
+        drops: Object.freeze([
+            { id: 'sc_static', weight: 18 }, { id: 'sc_tempest', weight: 10 }, { id: 'sc_thunderhead', weight: 4 },
+            { id: 'gloves_sc_rainshell', type: 'cosmetic', weight: 18 }, { id: 'gloves_sc_conductor', type: 'cosmetic', weight: 18 }, { id: 'gloves_sc_thunderhead', type: 'cosmetic', weight: 10 },
+            { id: 'storm_cell', type: 'ball', rarity: 'rare', weight: 18 }, { id: 'thunderhead', type: 'ball', rarity: 'epic', weight: 10 }
         ])
     })
 });
