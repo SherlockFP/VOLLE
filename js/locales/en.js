@@ -788,7 +788,10 @@ export default {
         landscape: 'VOLLE plays in landscape.',
         pause: 'Pause',
         scoreboard: 'Scoreboard (hold)',
-        emote: 'Emote'
+        emote: 'Emote',
+        inspect: 'Inspect',
+        twirl: 'Twirl',
+        holdUlt: 'HOLD'
     },
     replay: {
         replay: 'REPLAY',

@@ -11,6 +11,7 @@
 //   Stab          -> player.pressSecondary()                    (== right mouse down)
 //   Jump / Dash   -> player.keys.Space / player.keys.ControlLeft (held while the finger is down)
 //   Skill/Inspect/Twirl -> player.handleActionKey({ code: 'KeyQ' | 'KeyF' | 'KeyR' })
+//                          (Skill also holds player.keys.KeyQ: a 2 s hold fires the ultimate)
 //   Pause / Scoreboard / Emote -> synthetic Escape / Tab / KeyG key events, so main.js's
 //                                 existing key handlers keep owning those rules.
 //
@@ -43,8 +44,9 @@ export const TOUCH_LAYOUT = {
         stab:       { anchor: 'br', x: 18,  y: 96,  size: 58 },
         dash:       { anchor: 'br', x: 196, y: 18,  size: 58 },
         skill:      { anchor: 'br', x: 196, y: 92,  size: 58 },
-        inspect:    { anchor: 'br', x: 104, y: 164, size: 44 },
-        twirl:      { anchor: 'br', x: 156, y: 164, size: 44 },
+        // Cosmetic knife actions sit under the vitals, off the right thumb's look area.
+        inspect:    { anchor: 'tl', x: 10,  y: 124, size: 44 },
+        twirl:      { anchor: 'tl', x: 62,  y: 124, size: 44 },
         pause:      { anchor: 'tl', x: 10,  y: 10,  size: 44 },
         scoreboard: { anchor: 'tl', x: 62,  y: 10,  size: 44 },
         emote:      { anchor: 'tl', x: 114, y: 10,  size: 44 }
@@ -294,7 +296,7 @@ export class TouchInputModel {
             case 'stab': player.pressSecondary?.(); break;
             case 'jump': player.keys.Space = true; break;
             case 'dash': player.keys.ControlLeft = true; break;
-            case 'skill': player.handleActionKey?.(ACTION_SKILL); break;
+            case 'skill': player.keys.KeyQ = true; player.handleActionKey?.(ACTION_SKILL); break;
             case 'inspect': player.handleActionKey?.(ACTION_INSPECT); break;
             case 'twirl': player.handleActionKey?.(ACTION_TWIRL); break;
             case 'scoreboard': this.emitKey('Tab', 'keydown'); break;
@@ -333,6 +335,7 @@ export class TouchInputModel {
             case 'deflect': player.releasePrimary?.(); break;
             case 'jump': player.keys.Space = false; break;
             case 'dash': player.keys.ControlLeft = false; break;
+            case 'skill': player.keys.KeyQ = false; break;
             case 'scoreboard': this.emitKey('Tab', 'keyup'); break;
             default: break;
         }
@@ -392,6 +395,7 @@ export class TouchControls {
         this._inMatch = false;
         this.portrait = false;
         this._touchSeen = false;
+        this._immersiveAsked = false;
         this._coarseMedia = win.matchMedia?.('(pointer: coarse)') || null;
         this._fineMedia = win.matchMedia?.('(any-pointer: fine)') || null;
         this.model = new TouchInputModel(player, {
@@ -458,8 +462,30 @@ export class TouchControls {
     }
 
     _onTouchEnd(e) {
+        // touchend is a user activation, so the first lift in a match may go fullscreen.
+        if (this.active && !this._immersiveAsked) this._requestImmersive();
         const touches = e.changedTouches;
         for (let i = 0; i < touches.length; i++) this.model.touchEnd(touches[i].identifier);
+    }
+
+    // Fullscreen + landscape lock once per session on real touch devices. iOS Safari
+    // has neither API for pages; every failure is silent.
+    _requestImmersive() {
+        this._immersiveAsked = true;
+        if (this._coarseMedia?.matches !== true) return;
+        const doc = this.doc;
+        const lock = () => {
+            try { this.win.screen?.orientation?.lock?.('landscape')?.catch?.(() => {}); } catch (_) {}
+        };
+        if (doc.fullscreenElement || doc.webkitFullscreenElement) return lock();
+        const el = doc.documentElement;
+        const request = el?.requestFullscreen || el?.webkitRequestFullscreen;
+        if (!request) return;
+        try {
+            const pending = request.call(el, { navigationUI: 'hide' });
+            if (pending?.then) pending.then(lock, () => {});
+            else lock();
+        } catch (_) {}
     }
 
     _placeStickBase() {

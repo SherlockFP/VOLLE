@@ -785,7 +785,10 @@ export default {
         landscape: 'VOLLE yatay ekranda oynanır.',
         pause: 'Duraklat',
         scoreboard: 'Skor tablosu (basılı tut)',
-        emote: 'İfade'
+        emote: 'İfade',
+        inspect: 'İncele',
+        twirl: 'Çevir',
+        holdUlt: 'BASILI TUT'
     },
     replay: {
         replay: 'TEKRAR',

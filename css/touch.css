@@ -98,7 +98,40 @@
 }
 .touch-btn-primary.is-pressed { background: rgba(84, 232, 214, 0.42); border-color: #9ffff0; }
 .touch-btn-skill { border-color: rgba(255, 206, 102, 0.7); }
-.touch-btn-small { font-size: 13px; opacity: 0.72; }
+/* Skill readiness (js/ui.js writes --touch-cd 0..1 and --touch-ult 0..1): the ring fills
+   clockwise while cooling down; a full ultimate turns the key gold with a HOLD tag. */
+.touch-btn-skill::before {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: 50%;
+    background: conic-gradient(rgba(255, 206, 102, 0.95) calc(var(--touch-ult, 0) * 1turn), rgba(255, 255, 255, 0.1) 0);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+    pointer-events: none;
+}
+.touch-btn-skill.is-cooling {
+    color: rgba(255, 255, 255, 0.55);
+    background: conic-gradient(rgba(255, 206, 102, 0.32) calc(var(--touch-cd, 1) * 1turn), rgba(4, 12, 20, 0.62) 0);
+}
+.touch-btn-skill.is-ult-ready { border-color: #ffd36b; box-shadow: 0 0 16px rgba(255, 196, 77, 0.6); }
+.touch-btn-skill.is-ult-ready::after {
+    content: attr(data-ult-label);
+    position: absolute;
+    left: 50%;
+    bottom: -9px;
+    padding: 2px 5px;
+    border-radius: 6px;
+    background: #ffc043;
+    color: #2b1804;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+    text-shadow: none;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+.touch-btn-small { font-size: 13px; opacity: 0.6; }
 .touch-btn-util { border-radius: 12px; background: rgba(4, 16, 26, 0.55); opacity: 0.8; }
 .touch-btn .ui-icon { width: 20px; height: 20px; }
 
@@ -150,6 +183,11 @@ body.touch-controls-on #vitals {
     gap: 4px;
 }
 body.touch-controls-on #damage-meter { display: none; }
+/* Ultimate charge lives on the SKILL key (ring + HOLD tag); the centre dial would sit
+   under the thumbs and read as a stray button. */
+body.touch-controls-on #ultimate-hud { display: none !important; }
+/* The threat label goes under the crosshair: the top-right lane is minimap + kill feed. */
+body.touch-controls-on #incoming-indicator::after { top: calc(50% + 40px); right: auto; left: 50%; min-width: 0; white-space: nowrap; transform: translateX(-50%); }
 body.touch-controls-on #ball-speed,
 body.touch-controls-on .network-diagnostics { display: none; }
 body.touch-controls-on #minimap-wrap {
@@ -171,7 +209,6 @@ body.touch-controls-on #hud:not(.hidden) ~ #chat-log { width: 260px; max-height:
     body.touch-controls-on .vital-label,
     body.touch-controls-on .vital-num { font-size: 0.72em; }
     body.touch-controls-on .contract-tracker { display: none; }
-    body.touch-controls-on #ultimate-hud { bottom: 8px; transform: translateX(-50%) scale(0.8); transform-origin: bottom center; }
     body.touch-controls-on .hud-speed-text { top: 8px; right: calc(12px + env(safe-area-inset-right, 0px)); min-width: 96px; padding: 5px 8px; font-size: 0.95em; }
     body.touch-controls-on #hud:not(.hidden) ~ #chat-log { width: 220px; font-size: 0.8em; }
 }

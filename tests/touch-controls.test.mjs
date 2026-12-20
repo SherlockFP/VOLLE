@@ -225,6 +225,17 @@ test('portrait detection and enable modes', () => {
     assert.equal(normalizeTouchMode('bogus'), 'auto');
 });
 
+test('skill button holds KeyQ while down so a 2 s hold can fire the ultimate', () => {
+    const { m, player } = model();
+    m.touchStart(1, 0, 0, 'skill', W, H);
+    assert.equal(player.keys.KeyQ, true);
+    m.touchEnd(1);
+    assert.equal(player.keys.KeyQ, false);
+    m.touchStart(2, 0, 0, 'skill', W, H);
+    m.releaseAll();
+    assert.equal(player.keys.KeyQ, false, 'blur/hide must not leave the ultimate charging');
+});
+
 test('touch look sensitivity is its own scale and clamps', () => {
     assert.equal(touchLookRadiansPerPixel(5), 5 * TOUCH_LAYOUT.look.radiansPerPixelPerUnit);
     assert.equal(touchLookRadiansPerPixel(99), 10 * TOUCH_LAYOUT.look.radiansPerPixelPerUnit);

@@ -2305,6 +2305,17 @@ export class UI {
         if (fill) fill.style.setProperty('--pct', charge + '%');
         if (pct) pct.textContent = Math.round(charge);
         if (ready) ready.classList.toggle('hidden', !isReady);
+        this._syncTouchSkill('--touch-ult', Math.round(charge) / 100, 'is-ult-ready', !!isReady);
+    }
+
+    // Touch SKILL button mirrors the cooldown / ultimate bars (css/touch.css rings).
+    // Called every frame, so the DOM is written only when a value changes.
+    _syncTouchSkill(prop, value, cls, on) {
+        const btn = this._touchSkillBtn ??= document.querySelector('[data-touch-btn="skill"]');
+        if (!btn) return;
+        const cache = this._touchSkillCache ??= {};
+        if (cache[prop] !== value) { cache[prop] = value; btn.style.setProperty(prop, String(value)); }
+        if (cache[cls] !== on) { cache[cls] = on; btn.classList.toggle(cls, on); }
     }
 
     showKillCamOverlay(killerName, duration = 2.5) {
@@ -2328,6 +2339,7 @@ export class UI {
         if (cd) cd.textContent = remaining > 0 ? `${remaining.toFixed(1)}s` : 'Ready';
         if (icon) icon.textContent = skill.emoji;
         fill.classList.toggle('ready', remaining <= 0);
+        this._syncTouchSkill('--touch-cd', Math.round(pct) / 100, 'is-cooling', remaining > 0);
     }
 
     // Kill feed — eliminations only (game.js pushes lethal rows), newest first, max 5,
