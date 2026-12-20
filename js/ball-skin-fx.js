@@ -47,7 +47,10 @@ function hashText(text) {
 }
 
 export const SKIN_PATTERN_KINDS = Object.freeze([
-    'panel', 'hex', 'circuit', 'vein', 'facet', 'drip', 'glitch', 'stripe', 'plain'
+    'panel', 'hex', 'circuit', 'vein', 'facet', 'drip', 'glitch', 'stripe', 'plain',
+    // Opt-in only (a skin's `pattern` field, also knife blades in js/weapon-models.js):
+    // no `effect` maps to these, so existing skins keep their exact look.
+    'scale', 'dune', 'ripple', 'bolt'
 ]);
 
 // Maps BALL_SKINS' existing `effect` (and `shape`, for model skins) to a surface archetype.
@@ -71,7 +74,8 @@ export function skinPatternKind(effect, shape) {
 
 const REPEAT_BY_KIND = Object.freeze({
     panel: [3, 2], hex: [3, 3], circuit: [3, 2], vein: [2, 2],
-    facet: [2, 2], drip: [2, 3], glitch: [3, 3], stripe: [2, 2], plain: [1, 1]
+    facet: [2, 2], drip: [2, 3], glitch: [3, 3], stripe: [2, 2], plain: [1, 1],
+    scale: [3, 3], dune: [2, 2], ripple: [2, 2], bolt: [3, 2]
 });
 
 export function repeatForPatternKind(kind) {
@@ -92,6 +96,7 @@ export function paintBallSkinPattern({ kind = 'plain', size = 48, seed = 0, lege
     const jitter = new Float32Array(blocks * blocks);
     for (let i = 0; i < jitter.length; i++) jitter[i] = random();
 
+    const big = Math.max(2, dim / 4);
     const base = legendary ? 0.86 : 0.80;
     const lineBoost = legendary ? 1.0 : 0.92;
 
@@ -156,6 +161,39 @@ export function paintBallSkinPattern({ kind = 'plain', size = 48, seed = 0, lege
                     const band = Math.max(4, Math.round(cell * 1.5));
                     const diag = ((x + y) % band + band) % band;
                     value = diag < 2 ? base - 0.18 : base + cellJitter * 0.05;
+                    break;
+                }
+                // The four opt-in kinds below use a coarser grid (`big`, 4 per tile) than the
+                // effect archetypes so scales/ridges/rings stay legible on a ball or blade.
+                case 'scale': {
+                    // Overlapping half-discs, odd rows shifted: reptile scale rows.
+                    const row = Math.floor(y / big);
+                    const sx = ((x + (row % 2) * big / 2) % big) - big / 2;
+                    const r = Math.hypot(sx, y - row * big) / (big * 0.72);
+                    value = r > 0.86 && r < 1.02 ? lineBoost : base - 0.34 + Math.min(1, r) * 0.2;
+                    break;
+                }
+                case 'dune': {
+                    // Wind-ribbed sand: three sinuous ridges across the tile.
+                    const ridge = Math.sin((y + Math.sin(x / dim * Math.PI * 2) * big * 0.6) / dim * Math.PI * 6);
+                    value = ridge > 0.8 ? lineBoost : base - 0.26 + ridge * 0.12;
+                    break;
+                }
+                case 'ripple': {
+                    // Concentric rings around one centre per half-tile (bioluminescent pulse).
+                    const half = dim / 2;
+                    const cx = (Math.floor(x / half) + 0.5) * half;
+                    const cy = (Math.floor(y / half) + 0.5) * half;
+                    const ring = (Math.hypot(x - cx, y - cy) / Math.max(2, big * 0.45)) % 1;
+                    value = ring < 0.3 ? lineBoost : base - 0.34 + ring * 0.16;
+                    break;
+                }
+                case 'bolt': {
+                    // One zig-zag lightning trace per column.
+                    const col = Math.floor(x / big);
+                    const phase = ((y / big) + col * 0.5) % 2;
+                    const zig = big * (0.2 + 0.6 * Math.abs(phase - 1));
+                    value = Math.abs(x - col * big - zig) < Math.max(1, big * 0.12) ? lineBoost : base - 0.32 + cellJitter * 0.05;
                     break;
                 }
                 case 'plain':
@@ -234,7 +272,7 @@ function buildBallSkinTexture(skinId, skin, quality) {
     if (!TextureClass) return null;
 
     const size = quality === 'high' ? 64 : 32;
-    const kind = skinPatternKind(skin.effect, skin.shape);
+    const kind = SKIN_PATTERN_KINDS.includes(skin.pattern) ? skin.pattern : skinPatternKind(skin.effect, skin.shape);
     const legendary = skin.rarity === 'legendary';
     const pixels = paintBallSkinPattern({ kind, size, seed: hashText(skinId), legendary });
 

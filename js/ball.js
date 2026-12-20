@@ -394,7 +394,18 @@ export const BALL_SKINS = {
     shuriken:       { name: 'Iron Shuriken',    price: 280, rarity: 'epic',      effect: 'spark',  color: 0x9aa7b4, glow: 0xdfe9f5, trail: 0xbcd0e2, starColor: 0xffffff, shape: 'shuriken', trailStyle: 'spark' },
     baseball:       { name: 'Sandlot Slugger',  price: 240, rarity: 'rare',      effect: 'spark',  color: 0xf3ece0, glow: 0xfff6e6, trail: 0xffd9cc, starColor: 0xd23a3a, shape: 'baseball', trailStyle: 'comet' },
     blockball:      { name: 'Blockball',        price: 260, rarity: 'epic',      effect: 'glitch', color: 0x3f8f4d, glow: 0x9dff6b, trail: 0x63d15c, starColor: 0xf2ffe0, shape: 'cube', trailStyle: 'comet' },
-    dark_eater:     { name: 'Dark Eater',       price: 500, rarity: 'legendary', effect: 'void',   color: 0x0b0416, glow: 0x9a3dff, trail: 0x5a17b8, starColor: 0xe6ccff, shape: 'orb', burstTrail: true, trailStyle: 'void' }
+    dark_eater:     { name: 'Dark Eater',       price: 500, rarity: 'legendary', effect: 'void',   color: 0x0b0416, glow: 0x9a3dff, trail: 0x5a17b8, starColor: 0xe6ccff, shape: 'orb', burstTrail: true, trailStyle: 'void' },
+
+    // Second collection wave (js/cosmetics.js COLLECTIONS). `pattern` overrides the
+    // effect-derived surface kind in js/ball-skin-fx.js; nothing else reads it.
+    jade_coil:      { name: 'Jade Coil',        price: 240, rarity: 'rare',      effect: 'toxic',  pattern: 'scale',  color: 0x1f7a4d, glow: 0x8dffb8, trail: 0x3ddc84, starColor: 0xfff3c4, trailStyle: 'comet' },
+    serpent_eye:    { name: 'Serpent Eye',      price: 330, rarity: 'epic',      effect: 'void',   pattern: 'scale',  color: 0x0c3a22, glow: 0xffd36b, trail: 0x3ddc84, starColor: 0xfff3c4, burstTrail: true, trailStyle: 'void' },
+    dune_runner:    { name: 'Dune Runner',      price: 230, rarity: 'rare',      effect: 'pixel',  pattern: 'dune',   color: 0xd9b27a, glow: 0xfff0c8, trail: 0xe8c48a, starColor: 0xffffff, trailStyle: 'comet' },
+    scarab_sun:     { name: 'Scarab Sun',       price: 320, rarity: 'epic',      effect: 'flame',  pattern: 'hex',    color: 0x1fa3a0, glow: 0xffd36b, trail: 0xf2b45a, starColor: 0xfff6d8, burstTrail: true, trailStyle: 'ember' },
+    lantern_lure:   { name: 'Lantern Lure',     price: 250, rarity: 'rare',      effect: 'frost',  pattern: 'ripple', color: 0x0e3557, glow: 0x3ff5d6, trail: 0x2ad8ff, starColor: 0xe0fffa, frostTrail: true, trailStyle: 'frost' },
+    trench_bloom:   { name: 'Trench Bloom',     price: 340, rarity: 'epic',      effect: 'void',   pattern: 'ripple', color: 0x123063, glow: 0xff5fa8, trail: 0x3ff5d6, starColor: 0xffe0f0, burstTrail: true, trailStyle: 'void' },
+    storm_cell:     { name: 'Storm Cell',       price: 250, rarity: 'rare',      effect: 'spark',  pattern: 'bolt',   color: 0x4a5870, glow: 0xffe14a, trail: 0xfff08a, starColor: 0xffffff, trailStyle: 'spark' },
+    thunderhead:    { name: 'Thunderhead',      price: 340, rarity: 'epic',      effect: 'spark',  pattern: 'bolt',   color: 0x2a3160, glow: 0xb7a6ff, trail: 0xffe14a, starColor: 0xffffff, burstTrail: true, trailStyle: 'spark' }
 };
 
 export const TRAIL_STYLE_PROFILES = Object.freeze({

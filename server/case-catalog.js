@@ -71,6 +71,26 @@ const CASES = Object.freeze({
         ['knife', 'ro_sakura', 'rare', 18], ['knife', 'ro_crimson_blade', 'epic', 10], ['knife', 'ro_shogun', 'legendary', 4],
         ['cosmetic', 'gloves_ro_lacquer', 'rare', 18], ['cosmetic', 'gloves_ro_petal', 'rare', 18], ['cosmetic', 'gloves_ro_shogun', 'epic', 10],
         ['ball', 'copper', 'rare', 18], ['ball', 'sakura', 'epic', 10]
+    ] },
+    jade_serpent: { price: 250, drops: [
+        ['knife', 'js_fang', 'rare', 18], ['knife', 'js_coil', 'epic', 10], ['knife', 'js_emperor', 'legendary', 4],
+        ['cosmetic', 'gloves_js_mossgrip', 'rare', 18], ['cosmetic', 'gloves_js_scaleguard', 'rare', 18], ['cosmetic', 'gloves_js_emperor', 'epic', 10],
+        ['ball', 'jade_coil', 'rare', 18], ['ball', 'serpent_eye', 'epic', 10]
+    ] },
+    mirage_dunes: { price: 240, drops: [
+        ['knife', 'md_drift', 'rare', 18], ['knife', 'md_scarab', 'epic', 10], ['knife', 'md_sunspire', 'legendary', 4],
+        ['cosmetic', 'gloves_md_nomad', 'rare', 18], ['cosmetic', 'gloves_md_oasis', 'rare', 18], ['cosmetic', 'gloves_md_scarab', 'epic', 10],
+        ['ball', 'dune_runner', 'rare', 18], ['ball', 'scarab_sun', 'epic', 10]
+    ] },
+    abyssal_lantern: { price: 260, drops: [
+        ['knife', 'al_lure', 'rare', 18], ['knife', 'al_angler', 'epic', 10], ['knife', 'al_leviathan', 'legendary', 4],
+        ['cosmetic', 'gloves_al_kelp', 'rare', 18], ['cosmetic', 'gloves_al_reef', 'rare', 18], ['cosmetic', 'gloves_al_glowfin', 'epic', 10],
+        ['ball', 'lantern_lure', 'rare', 18], ['ball', 'trench_bloom', 'epic', 10]
+    ] },
+    stormcaller: { price: 260, drops: [
+        ['knife', 'sc_static', 'rare', 18], ['knife', 'sc_tempest', 'epic', 10], ['knife', 'sc_thunderhead', 'legendary', 4],
+        ['cosmetic', 'gloves_sc_rainshell', 'rare', 18], ['cosmetic', 'gloves_sc_conductor', 'rare', 18], ['cosmetic', 'gloves_sc_thunderhead', 'epic', 10],
+        ['ball', 'storm_cell', 'rare', 18], ['ball', 'thunderhead', 'epic', 10]
     ] }
 });
 
@@ -88,7 +108,9 @@ const BALL_PRICES = Object.freeze({
     phoenix: 430, cosmic_serpent: 450, prism_king: 480,
     emberfall: 210, glacies: 230, binary_ghost: 310, event_null: 320,
     wildfire_phantom: 440, oblivion_shard: 470,
-    shuriken: 280, baseball: 240, blockball: 260, dark_eater: 500
+    shuriken: 280, baseball: 240, blockball: 260, dark_eater: 500,
+    jade_coil: 240, serpent_eye: 330, dune_runner: 230, scarab_sun: 320,
+    lantern_lure: 250, trench_bloom: 340, storm_cell: 250, thunderhead: 340
 });
 
 const COSMETIC_TYPES = Object.freeze([
@@ -235,7 +257,37 @@ const COSMETIC_DESCRIPTORS = Object.freeze({
     gloves_cel_supernova: Object.freeze({ type: 'gloves', price: 420 }),
     gloves_ro_lacquer: Object.freeze({ type: 'gloves', price: 260 }),
     gloves_ro_petal: Object.freeze({ type: 'gloves', price: 280 }),
-    gloves_ro_shogun: Object.freeze({ type: 'gloves', price: 420 })
+    gloves_ro_shogun: Object.freeze({ type: 'gloves', price: 420 }),
+
+    // Second collection wave — must mirror js/cosmetic-catalog.js COSMETICS exactly (id/price).
+    gloves_js_mossgrip: Object.freeze({ type: 'gloves', price: 260 }),
+    gloves_js_scaleguard: Object.freeze({ type: 'gloves', price: 300 }),
+    gloves_js_emperor: Object.freeze({ type: 'gloves', price: 440 }),
+    gloves_md_nomad: Object.freeze({ type: 'gloves', price: 260 }),
+    gloves_md_oasis: Object.freeze({ type: 'gloves', price: 280 }),
+    gloves_md_scarab: Object.freeze({ type: 'gloves', price: 420 }),
+    gloves_al_kelp: Object.freeze({ type: 'gloves', price: 260 }),
+    gloves_al_reef: Object.freeze({ type: 'gloves', price: 300 }),
+    gloves_al_glowfin: Object.freeze({ type: 'gloves', price: 460 }),
+    gloves_sc_rainshell: Object.freeze({ type: 'gloves', price: 280 }),
+    gloves_sc_conductor: Object.freeze({ type: 'gloves', price: 300 }),
+    gloves_sc_thunderhead: Object.freeze({ type: 'gloves', price: 460 }),
+    mask_jade_serpent_veil: Object.freeze({ type: 'mask', price: 280 }),
+    hat_jade_serpent_crest: Object.freeze({ type: 'hat', price: 400 }),
+    cape_jade_serpent_mantle: Object.freeze({ type: 'cape', price: 440 }),
+    wings_jade_serpent_wyrm: Object.freeze({ type: 'wings', price: 640 }),
+    mask_mirage_dunes_sandwrap: Object.freeze({ type: 'mask', price: 260 }),
+    shoes_mirage_dunes_striders: Object.freeze({ type: 'shoes', price: 300 }),
+    backpack_mirage_dunes_caravan: Object.freeze({ type: 'backpack', price: 380 }),
+    cape_mirage_dunes_sunveil: Object.freeze({ type: 'cape', price: 560 }),
+    hat_abyssal_lantern_lure: Object.freeze({ type: 'hat', price: 300 }),
+    aura_abyssal_lantern_bubbles: Object.freeze({ type: 'aura', price: 420 }),
+    trail_abyssal_lantern_wake: Object.freeze({ type: 'trail', price: 380 }),
+    wings_abyssal_lantern_finwings: Object.freeze({ type: 'wings', price: 620 }),
+    mask_stormcaller_visor: Object.freeze({ type: 'mask', price: 300 }),
+    shoes_stormcaller_boots: Object.freeze({ type: 'shoes', price: 360 }),
+    banner_stormcaller_standard: Object.freeze({ type: 'banner', price: 400 }),
+    cape_stormcaller_stormcloak: Object.freeze({ type: 'cape', price: 580 })
 });
 
 const COSMETIC_PRICES = Object.freeze(Object.fromEntries(

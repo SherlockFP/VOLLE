@@ -33,7 +33,10 @@ export const BALL_PRICES = Object.freeze({
     wildfire_phantom: 440, oblivion_shard: 470,
     // ponytail: model skins (js/ball.js `shape` field) — same shop plumbing, the
     // projectile just renders a different mesh.
-    shuriken: 280, baseball: 240, blockball: 260, dark_eater: 500
+    shuriken: 280, baseball: 240, blockball: 260, dark_eater: 500,
+    // Second collection wave (js/cosmetics.js COLLECTIONS).
+    jade_coil: 240, serpent_eye: 330, dune_runner: 230, scarab_sun: 320,
+    lantern_lure: 250, trench_bloom: 340, storm_cell: 250, thunderhead: 340
 });
 
 const BALL_IDS = Object.keys(BALL_PRICES);

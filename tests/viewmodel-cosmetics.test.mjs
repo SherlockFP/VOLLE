@@ -21,7 +21,8 @@ const { BALL_SKINS, BALL_SHAPES, SHAPE_SPIN } = await import(`data:text/javascri
 
 // weapon-models.js also imports THREE; only the id list is needed here.
 const weaponSource = (await readFile(new URL('../js/weapon-models.js', import.meta.url), 'utf8'))
-    .replace("import * as THREE from 'three';", 'const THREE = {};');
+    .replace("import * as THREE from 'three';", 'const THREE = {};')
+    .replace("import { SKIN_PATTERN_KINDS, paintBallSkinPattern } from './ball-skin-fx.js';", 'const SKIN_PATTERN_KINDS = []; const paintBallSkinPattern = () => null;');
 const { KNIFE_MODELS } = await import(`data:text/javascript;base64,${Buffer.from(weaponSource).toString('base64')}`);
 
 const MODEL_SKINS = {

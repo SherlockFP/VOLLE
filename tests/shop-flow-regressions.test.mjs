@@ -22,7 +22,7 @@ function method(source, name, globals) {
 
 test('new collections contain four distinct products each and combine with slot/search filters', () => {
     const fresh = SHOP_COLLECTIONS.filter(entry => entry.isNew);
-    assert.equal(fresh.length, 2);
+    assert.equal(fresh.length, 4);
     for (const collection of fresh) {
         const entries = Object.values(COSMETICS).filter(item => shopCollectionForItem(item)?.id === collection.id);
         assert.equal(entries.length, 4);
