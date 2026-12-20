@@ -95,6 +95,7 @@ import {
     renderCrosshair
 } from './crosshair.js';
 import { selectMvp, resolveMvpLoadout } from './mvp-select.js';
+import { ADAPTIVE_LEVELS, FrameGovernor, detectDeviceProfile } from './perf-governor.js';
 import { applyI18n, getLanguage, initI18n, localizedName, onLanguageChange, setLanguage, setText, t } from './i18n.js';
 
 const SOCIAL_DISCOVERY_KEY = 'warrball.social.discovery.v1';
@@ -264,6 +265,14 @@ class App {
         // Init systems
         const container = document.getElementById('game-container');
         this.renderer = new Renderer(container);
+        // Phones start on a phone-sized render (DPR cap, cheaper shadows) unless the
+        // player picked a preset; the frame governor then adapts live (autoQuality).
+        this._deviceProfile = detectDeviceProfile(window);
+        this._frameGovernor = new FrameGovernor();
+        if (this.store.get('settings')?.qualityUserSet !== true && this._deviceProfile.mobile) {
+            this.renderer.setDeviceProfile(this._deviceProfile);
+        }
+        this.renderer.setQuality(this._effectiveQuality());
         this.arena = new Arena(this.renderer, 'beach_open', {
             portalsEnabled: this.store.get('portalsEnabled') !== false,
             // Lobby preview weather varies per session; matches re-roll and sync it.
@@ -1395,9 +1404,49 @@ class App {
         this.game.setMusicVolume((settings.musicVolume ?? settings.volume ?? 2) / 100);
     }
 
+    // Saved preset, except that an untouched low-end phone starts on 'low'.
+    _effectiveQuality() {
+        const settings = this.store.get('settings') || {};
+        if (settings.qualityUserSet !== true && this._deviceProfile?.lowEnd) return 'low';
+        return settings.quality || 'medium';
+    }
+
+    // Called once per rendered frame with the wall time since the previous one.
+    _updateFrameGovernor(frameMs) {
+        const governor = this._frameGovernor;
+        const state = this.game.state;
+        const live = state === STATES.PLAYING || state === STATES.COUNTDOWN || state === STATES.ROUND_END
+            || state === STATES.CELEBRATION || state === STATES.SOCIAL_HUB || state === STATES.COSMETIC_PRACTICE;
+        if (!live || this.store.get('settings')?.autoQuality === false) {
+            // Menus keep the learned level; turning the setting off restores full quality.
+            this._governorState = null;
+            if (live && governor.level !== 0) {
+                governor.reset(0);
+                this.renderer.setAdaptiveLevel(ADAPTIVE_LEVELS[0]);
+            }
+            return;
+        }
+        if (this._governorState !== state) {
+            // Map loads and screen swaps stall a few frames; let them pass first.
+            this._governorState = state;
+            governor.reset(governor.level);
+        }
+        const limit = this.store.get('fpsLimit') || 0;
+        governor.setTargetFps(limit > 0 ? Math.min(limit, 60) : 60);
+        // Never resize buffers while a ball is homing in on the local player.
+        const ball = this.game.ball;
+        const hold = state === STATES.PLAYING && ball?.active === true && ball.targetPlayer === this.player;
+        const level = governor.sample(frameMs, hold);
+        if (level !== null) this.renderer.setAdaptiveLevel(ADAPTIVE_LEVELS[level]);
+    }
+
     applyAccessibility() {
         const settings = this.store.get('settings');
-        this.renderer.setQuality(settings.quality || 'medium');
+        this.renderer.setQuality(this._effectiveQuality());
+        if (settings.autoQuality === false && this._frameGovernor?.level) {
+            this._frameGovernor.reset(0);
+            this.renderer.setAdaptiveLevel(ADAPTIVE_LEVELS[0]);
+        }
         const resolution = this.store.get('resolution');
         if (resolution?.w && resolution?.h) this.renderer.setResolutionTarget(resolution.w, resolution.h);
         this.renderer.setRenderScale(this.store.get('renderScale') || 1);
@@ -1414,7 +1463,7 @@ class App {
 
         const values = {
             'setting-fps-limit': this.store.get('fpsLimit') ?? 0,
-            'setting-quality': settings.quality || 'medium',
+            'setting-quality': this._effectiveQuality(),
             'setting-auto-quality': settings.autoQuality !== false,
             'setting-public-diagnostics': settings.publicDiagnostics !== false,
             'setting-music-volume': settings.musicVolume ?? settings.volume ?? 2,
@@ -3286,7 +3335,10 @@ bind('carousel-next', () => {
         bindSetting('setting-quality', e => {
             const s = this.store.get('settings');
             s.quality = e.target.value;
+            s.qualityUserSet = true;
             this.store.set('settings', s);
+            // An explicit preset wins over the phone defaults picked at boot.
+            this.renderer.setDeviceProfile({ mobile: false });
             this.renderer.setQuality(e.target.value);
             this.ui.showMessage?.(t('toast.quality', { value: e.target.selectedOptions?.[0]?.textContent || e.target.value }), 1500);
         });
@@ -9503,6 +9555,7 @@ updateCarousel() {
             requestAnimationFrame(this._nextFrame);
             return;
         }
+        if (this._lastFrameTime) this._updateFrameGovernor(_now - this._lastFrameTime);
         this._lastFrameTime = _now;
         requestAnimationFrame(this._nextFrame);
         const frameSeconds = this.clock.getDelta();

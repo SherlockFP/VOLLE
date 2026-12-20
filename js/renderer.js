@@ -9,7 +9,9 @@ import { toonFragmentShader, outlineFragmentShader } from './shaders/toon.frag.j
 
 export class Renderer {
     constructor(container) {
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        // No context MSAA: every frame goes through the EffectComposer's own (non-MSAA)
+        // render targets, so a multisampled backbuffer only cost memory + a resolve.
+        this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false });
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.shadowMap.enabled = true;
@@ -60,6 +62,66 @@ export class Renderer {
         this._renderScale = 1;
         this._targetResolution = null;
         this._viewport = { width: window.innerWidth, height: window.innerHeight };
+        // Device ceiling on DPR (phones: setDeviceProfile) and the frame governor's
+        // live level (setAdaptiveLevel) — both multiply on top of the quality preset.
+        this._deviceRatioCap = Infinity;
+        this._adaptive = { scale: 1, shadowEvery: 1, bloom: true, shadows: true };
+        this._shadowFrame = 0;
+        // Sun shadow frustum follows the view (setShadowFocus can pin it instead).
+        this._shadowFocus = null;
+        this._shadowRadius = 40;
+        this._shadowFitRadius = 0;
+        this._sunOffset = this.sun.position.clone();
+        this._sunPlaced = this.sun.position.clone();
+        this._shadowScratch = { focus: new THREE.Vector3(), u: new THREE.Vector3(), v: new THREE.Vector3(), d: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) };
+    }
+
+    // Shadow coverage. center null = follow the camera (default: +-radius around
+    // the view, so big courts keep shadows where the player looks without a bigger
+    // shadow map). Pass a court center + half-size to pin it instead.
+    setShadowFocus(center = null, radius = 40) {
+        this._shadowFocus = center ? new THREE.Vector3(center.x || 0, center.y || 0, center.z || 0) : null;
+        this._shadowRadius = Math.min(150, Math.max(10, Number(radius) || 40));
+    }
+
+    // Moves sun + target so the ortho shadow camera is centred on the focus,
+    // snapped to whole shadow texels in light space (no shimmer while moving).
+    _fitShadowFrustum(camera) {
+        const sun = this.sun;
+        if (!sun.castShadow || !this.renderer.shadowMap.enabled) return;
+        // Map lighting (js/arena.js) writes sun.position as an offset from the origin.
+        if (!sun.position.equals(this._sunPlaced)) this._sunOffset.copy(sun.position);
+        const { focus, u, v, d, up } = this._shadowScratch;
+        const r = this._shadowRadius;
+        if (this._shadowFocus) focus.copy(this._shadowFocus);
+        else {
+            camera.getWorldDirection(focus);
+            focus.y = 0;
+            if (focus.lengthSq() > 1e-6) focus.normalize().multiplyScalar(r * 0.45);
+            focus.add(camera.position);
+            focus.y = 0;
+        }
+        d.copy(this._sunOffset).normalize();
+        u.crossVectors(up, d);
+        if (u.lengthSq() < 1e-6) u.set(1, 0, 0);
+        u.normalize();
+        v.crossVectors(d, u);
+        const texel = (2 * r) / sun.shadow.mapSize.x;
+        const a = Math.round(focus.dot(u) / texel) * texel;
+        const b = Math.round(focus.dot(v) / texel) * texel;
+        const c = focus.dot(d);
+        focus.copy(u).multiplyScalar(a).addScaledVector(v, b).addScaledVector(d, c);
+        sun.target.position.copy(focus);
+        sun.target.updateMatrixWorld();
+        sun.position.copy(focus).add(this._sunOffset);
+        this._sunPlaced.copy(sun.position);
+        if (this._shadowFitRadius !== r) {
+            this._shadowFitRadius = r;
+            const cam = sun.shadow.camera;
+            cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r;
+            cam.far = this._sunOffset.length() + r * 2.5;
+            cam.updateProjectionMatrix();
+        }
     }
 
     _initComposer(camera) {
@@ -115,7 +177,8 @@ export class Renderer {
                 this._targetResolution.height / this._viewport.height
             )
             : window.devicePixelRatio;
-        const ratio = Math.min(this._qualityPixelRatioCap, targetRatio * this._renderScale);
+        const ratio = Math.min(this._qualityPixelRatioCap, this._deviceRatioCap ?? Infinity, targetRatio * this._renderScale)
+            * (this._adaptive?.scale ?? 1);
         const pixelRatio = Math.max(0.1, ratio);
         this.renderer.setPixelRatio(pixelRatio);
         // Composer caches DPR independently; resizing its CSS dimensions alone
@@ -161,7 +224,7 @@ export class Renderer {
     _applyBloomStrength() {
         if (!this._bloom) return;
         const quality = Renderer.QUALITY_PRESETS[this._quality]?.bloom ?? 0;
-        const strength = this._hubPerformanceMode || quality === 0
+        const strength = this._hubPerformanceMode || quality === 0 || this._adaptive?.bloom === false || this._deviceNoBloom === true
             ? 0 : (this._bloomProfile.strength ?? quality);
         this._bloom.strength = strength;
         this._bloom.enabled = strength > 0;
@@ -181,8 +244,36 @@ export class Renderer {
         const config = Renderer.QUALITY_PRESETS[this._quality];
         this._qualityPixelRatioCap = config.pixelRatio;
         this._applyPixelRatio();
-        this.renderer.shadowMap.enabled = config.shadows && !this._hubPerformanceMode;
+        this.renderer.shadowMap.enabled = config.shadows && !this._hubPerformanceMode && this._adaptive?.shadows !== false;
         this._applyBloomStrength();
+    }
+
+    // Phones: lower DPR ceiling and a cheaper shadow map. main.js only calls this
+    // when the player has not picked a quality preset themselves. Must run before
+    // the first shadowed frame (shadow map type/size are baked into programs/targets).
+    setDeviceProfile({ mobile = false, lowEnd = false } = {}) {
+        this._deviceRatioCap = mobile ? (lowEnd ? 1 : 1.25) : Infinity;
+        // Bloom is a full-res blur cascade (11 passes) for a 0.05-strength glow: not worth it on a phone.
+        this._deviceNoBloom = mobile;
+        if (mobile) {
+            this.renderer.shadowMap.type = THREE.PCFShadowMap;
+            this.sun.shadow.mapSize.set(1024, 1024);
+            this.sun.shadow.map?.dispose();
+            this.sun.shadow.map = null;
+        }
+        this._applyPixelRatio();
+        this._applyBloomStrength();
+    }
+
+    // Frame-governor level (js/perf-governor.js ADAPTIVE_LEVELS entry).
+    setAdaptiveLevel(level = {}) {
+        const next = { scale: 1, shadowEvery: 1, bloom: true, shadows: true, ...level };
+        const shadowsChanged = next.shadows !== (this._adaptive?.shadows ?? true);
+        this._adaptive = next;
+        this.renderer.shadowMap.autoUpdate = true;
+        this._applyPixelRatio();
+        if (shadowsChanged) this.setQuality(this._quality);
+        else this._applyBloomStrength();
     }
 
     setHubPerformance(active = false) {
@@ -278,6 +369,16 @@ export class Renderer {
 
     render(camera) {
         this._initComposer(camera);
+        if (this._shadowScratch) this._fitShadowFrustum(camera);
+        // Governor step: refresh the shadow map every Nth frame instead of every frame.
+        const every = this._adaptive?.shadowEvery ?? 1;
+        if (every > 1 && this.renderer.shadowMap.enabled) {
+            this.renderer.shadowMap.autoUpdate = false;
+            if (++this._shadowFrame >= every) {
+                this._shadowFrame = 0;
+                this.renderer.shadowMap.needsUpdate = true;
+            }
+        }
         if (this._viewmodel) this._viewmodel.pass.enabled = this._viewmodel.isVisible() === true;
         this._composer.render();
         if (this._vignetteScene && this._vignetteMesh?.material.uniforms.uIntensity.value > 0.01) {
