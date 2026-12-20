@@ -18,6 +18,9 @@ test('crane containers ride flush with the stack walls and never clip static cov
     for (const crane of cranes) {
         assert.ok(stacks.every(s => s.height === crane.height), 'crane top is flush with the double stacks');
         assert.ok(crane.bottom >= 1.8 + 0.4, 'players walk (and the ball flies) under a crane container');
+        // Eased ping-pong peaks at pi * run / period: keep riders near run speed (14 s was ~17 m/s).
+        const run = Math.hypot(crane.path[1].x - crane.path[0].x, crane.path[1].z - crane.path[0].z);
+        assert.ok(Math.PI * run / crane.period <= 9, `crane peak speed ${(Math.PI * run / crane.period).toFixed(1)} m/s`);
         for (const t of [0, ...sampleTimes(crane, 32)]) {
             const p = pathPosition(crane.path, crane.period, t, crane.offset);
             const box = { x: p.x, z: p.z, hw: crane.halfWidth, hd: crane.halfDepth };

@@ -24,6 +24,7 @@ const CRANE_Z = -18;
 const CRANE_REACH = STACK_X - 1.25 - 3.05 - 0.1;
 
 const SEA_Y = -14;
+const WALL_H = 14; // the shell hangs its team banners from this height (y 7..13 at the court edge)
 const HULL = 0x1c2b3a;
 const BULWARK = 0xb9b2a2;
 const DECK = 0x46524e;
@@ -33,7 +34,7 @@ export default Object.freeze({
     id: 'cargo_freighter',
     name: Object.freeze({ en: 'Cargo Freighter', tr: 'Yük Gemisi' }),
     map: Object.freeze({
-        courtWidth: HALF_W * 2, courtLength: HALF_L * 2, wallHeight: 14, ceilingHeight: 0,
+        courtWidth: HALF_W * 2, courtLength: HALF_L * 2, wallHeight: WALL_H, ceilingHeight: 0,
         floorRed: 0xb8402e, floorBlue: 0x23708f, wallColor: BULWARK,
         skyTop: 0x1b2232, skyBottom: 0xc7835a, fogColor: 0x6d6a72,
         floorMaterial: Object.freeze({ roughness: 0.62, metalness: 0.28, emissiveIntensity: 0.06 }),
@@ -81,8 +82,9 @@ export default Object.freeze({
     sky: Object.freeze({ horizonColor: 0xe39a64, sun: true, sunColor: 0xffa060, cloudAmount: 0.8 }),
     presentation: Object.freeze({ exposure: 1.1, sun: 1.7, bloomRadius: 0.2, bloomThreshold: 0.8 }),
     dynamics: Object.freeze([
-        // Crane containers, one per half, shuttling between the stack walls.
-        ...pairZ({ type: 'movingPlatform', halfWidth: 3.05, halfDepth: 1.25, bottom: 2.6, height: 5.2, period: 14,
+        // Crane containers, one per half, shuttling between the stack walls. The
+        // eased ping-pong peaks at pi * 75 m / period: 30 s keeps riders near run speed.
+        ...pairZ({ type: 'movingPlatform', halfWidth: 3.05, halfDepth: 1.25, bottom: 2.6, height: 5.2, period: 30,
             path: [{ x: -CRANE_REACH, z: CRANE_Z }, { x: CRANE_REACH, z: CRANE_Z }], color: 0xd9772b, emissive: 0x2a1004 }),
         // Crosswind over the midship lane (port -> starboard); drifts the ball too.
         Object.freeze({ type: 'windZone', x: 0, z: 0, halfWidth: HALF_W - 2, halfDepth: 7, push: { x: 3.5, z: 0 }, ball: true }),
@@ -132,13 +134,23 @@ function buildFreighterArt(ctx, kit) {
         box(hull, 1.7, 1.4, shipL * 2, s * hullX, SEA_Y + 0.6, 0, 0x8a2a22);       // antifouling at the waterline
         box(hull, 0.35, 1.25, shipL * 2, s * (halfW + 0.35), 0.62, 0, BULWARK);    // bulwark
         box(hull, 0.5, 0.12, shipL * 2, s * (halfW + 0.35), 1.3, 0, 0xd9d2c0);      // capping rail
-        box(hull, 0.5, 0.3, shipL * 2, s * (halfW + 0.4), 0.15, 0, 0xc0392b);       // red scupper band
+        box(hull, 0.4, 0.3, shipL * 2, s * (halfW + 0.33), 0.15, 0, 0xc0392b);      // red scupper band (inner face 5 cm proud)
         for (let z = -shipL + 3; z < shipL; z += 6) box(hull, 0.5, 1.25, 0.28, s * (halfW + 0.7), 0.62, z, 0x8f887a); // stanchions
         // Mooring bollards + fairleads along the rail, outside the court.
         for (const z of [-halfL - 20, -halfL - 44, halfL + 20, halfL + 44]) {
             box(hull, 0.9, 1.0, 0.9, s * (halfW - 2), 0.5, z, 0xf2c230);
             box(hull, 0.9, 1.0, 0.9, s * (halfW - 2), 0.5, z + 1.6, 0xf2c230);
         }
+    }
+    // Signal masts carrying the shell's team banners (3 x 6 m, top 1 m under
+    // the wall height) at mid-side and mid-end; without them they float.
+    for (const [x, z, alongX] of [[-halfW, -halfL / 2], [halfW, -halfL / 2], [-halfW, halfL / 2], [halfW, halfL / 2], [0, -halfL, true], [0, halfL, true]]) {
+        const ox = Math.sign(x) * 0.45;
+        const oz = Math.sign(z) * 0.45;
+        for (const k of [-1.75, 1.75]) {
+            box(hull, 0.3, WALL_H, 0.3, alongX ? k : x + ox, WALL_H / 2, alongX ? z + oz : z + k, 0x8f887a);
+        }
+        box(hull, alongX ? 3.8 : 0.25, 0.25, alongX ? 0.25 : 3.8, alongX ? 0 : x + ox, WALL_H - 0.9, alongX ? z + oz : z, 0x8f887a);
     }
     // Deck past the end lines and the transverse coamings that close each bay.
     for (const s of [-1, 1]) {
