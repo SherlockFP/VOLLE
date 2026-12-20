@@ -3031,7 +3031,7 @@ body.high-contrast #main-menu :is(.ow-topbar, .ow-showcase, .ow-action-panel, .f
 #character-screen .rune-card:hover { transform: translateY(-2px); border-color: rgba(105, 241, 226, .7); }
 #character-screen .skill-card.selected,
 #character-screen .rune-card.selected { border-color: #66f2df; background: linear-gradient(145deg, rgba(27, 111, 119, .62), rgba(7, 44, 60, .9)); box-shadow: 0 0 0 1px rgba(198, 255, 247, .25), 0 16px 35px rgba(26, 223, 206, .16); }
-.loadout-icon { width: 58px; height: 58px; margin-bottom: 10px; border: 1px solid rgba(150, 245, 255, .45); border-radius: 15px; background-image: url('../assets/generated/ui/loadout-icon-atlas-v1.png'); background-size: 400% 400%; background-position: var(--icon-x) var(--icon-y); box-shadow: 0 8px 18px rgba(0, 0, 0, .35); }
+.loadout-icon { width: 58px; height: 58px; margin-bottom: 10px; border: 1px solid rgba(150, 245, 255, .45); border-radius: 15px; background-image: url('../assets/generated/ui/loadout-icon-atlas-v1.webp'); background-size: 400% 400%; background-position: var(--icon-x) var(--icon-y); box-shadow: 0 8px 18px rgba(0, 0, 0, .35); }
 .rune-icon { border-color: rgba(109, 243, 223, .58); }
 .loadout-card-title { color: #f1ffff; font-weight: 900; letter-spacing: .03em; }
 .loadout-card-meta { margin-top: 8px; color: #72efe1; font-size: .7rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
