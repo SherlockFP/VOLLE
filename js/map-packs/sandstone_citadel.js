@@ -143,6 +143,9 @@ function buildCitadelArt(ctx, kit) {
     const { THREE, GeoBatch } = kit;
     const { rng, halfW, halfL } = ctx;
     const low = ctx.tier === 'low';
+    // Matches roll in-court props (Game rollMapProps, mostly off); without the
+    // layout there are no colliders, so the stone that wraps them must go too.
+    const props = ctx.arena.propsEnabled !== false;
 
     // --- textures -------------------------------------------------------------------
     const ashlar = kit.canvasTexture(ctx, 256, 256, (g, w, h) => {
@@ -391,62 +394,68 @@ function buildCitadelArt(ctx, kit) {
     };
 
     // --- Gate Line: piers, pointed arches, wall-walk, the Sun Gate tower ------------
-    for (const p of PIERS) {
+    if (props) buildGateLine();
+    function buildGateLine() {
+        for (const p of PIERS) {
+            for (const sx of [-1, 1]) {
+                const x = sx * p.x;
+                sbox(x, 0, 0, p.hw * 2 + 0.8, 0.9, p.hd * 2 + 0.8, SHADE);
+                const spring = p.x < 20 ? GREAT.spring : FLANK.spring;
+                sbox(x, 0, 0, p.hw * 2 + 0.1, p.h, p.hd * 2 + 0.1, SAND);
+                sbox(x, spring - 0.3, 0, p.hw * 2 + 0.6, 0.5, p.hd * 2 + 0.6, SAND_DEEP);
+                for (const sz of [-1, 1]) banners(x, spring - 0.6, sz * (p.hd + 0.12), p.hw * 1.3, 5, sz < 0 ? Math.PI : 0, sz < 0 ? RED : BLUE);
+            }
+        }
+        const SPAN = 4.6;
+        archSpan(-9, 9, GREAT.spring, GREAT.apex, GREAT.top, SPAN, 0, SAND);
         for (const sx of [-1, 1]) {
-            const x = sx * p.x;
-            sbox(x, 0, 0, p.hw * 2 + 0.8, 0.9, p.hd * 2 + 0.8, SHADE);
-            const spring = p.x < 20 ? GREAT.spring : FLANK.spring;
-            sbox(x, 0, 0, p.hw * 2 + 0.1, p.h, p.hd * 2 + 0.1, SAND);
-            sbox(x, spring - 0.3, 0, p.hw * 2 + 0.6, 0.5, p.hd * 2 + 0.6, SAND_DEEP);
-            for (const sz of [-1, 1]) banners(x, spring - 0.6, sz * (p.hd + 0.12), p.hw * 1.3, 5, sz < 0 ? Math.PI : 0, sz < 0 ? RED : BLUE);
+            const spans = [[14, 27.5], [32.5, 47.5], [52.5, CURTAIN_X - 2]];
+            for (const [a, b] of spans) {
+                const [x0, x1] = sx > 0 ? [a, b] : [-b, -a];
+                archSpan(x0, x1, FLANK.spring, FLANK.apex, FLANK.top, SPAN, 0, SAND);
+            }
+            // Wall-walk cornice + merlons over the flank arches.
+            sbox(sx * 47.5, FLANK.top, 0, 70, 0.4, SPAN + 0.6, SAND_DEEP);
+            for (const sz of [-1, 1]) merlons(sx * 14, sx * (CURTAIN_X - 2), sz * 2.3, FLANK.top + 0.4, true, 0.7);
         }
+        // Attic over the Great Arch, then the Sun Gate tower: visible from both spawns.
+        const A = GREAT.top; // attic base
+        sbox(0, A, 0, 28, 3, SPAN + 0.4, SAND);
+        sbox(0, A + 2.9, 0, 29, 0.4, SPAN + 1, SAND_DEEP);
+        for (const sz of [-1, 1]) merlons(-13.5, 13.5, sz * 2.4, A + 3.3, true, 0.7);
+        sbox(0, A + 3.3, 0, 8, 10.5, 6, ROSE);
+        sbox(0, A + 13.8, 0, 9, 0.6, 7, SAND_DEEP);
+        for (const cx of [-1, 1]) for (const cz of [-1, 1]) sbox(cx * 3.6, A + 14.4, cz * 2.6, 0.8, 4.2, 0.8, SAND);
+        sbox(0, A + 18.6, 0, 9, 0.7, 7, SAND_DEEP);
+        art.add(new THREE.SphereGeometry(4, 20, 10, 0, TAU, 0, Math.PI / 2), 0, A + 19.3, 0, { ...WHITE_UV, color: GOLD, sy: 1.25 });
+        abox(0, A + 24, 0, 0.3, 3.2, 0.3, GOLD);
+        art.add(new THREE.SphereGeometry(0.55, 10, 6), 0, A + 27.4, 0, { ...WHITE_UV, color: GOLD });
+        art.add(new THREE.SphereGeometry(1.3, 12, 8), 0, A + 16, 0, { ...WHITE_UV, color: 0xc88a2a }); // the bell
+        for (const sz of [-1, 1]) plate(A_SUN, 0, A + 8.2, sz * 3.05, 6.2, 6.2, sz < 0 ? Math.PI : 0);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) brazier(sx * 12.6, A + 3.3, sz * 1.6, 0.9);
     }
-    const SPAN = 4.6;
-    archSpan(-9, 9, GREAT.spring, GREAT.apex, GREAT.top, SPAN, 0, SAND);
-    for (const sx of [-1, 1]) {
-        const spans = [[14, 27.5], [32.5, 47.5], [52.5, CURTAIN_X - 2]];
-        for (const [a, b] of spans) {
-            const [x0, x1] = sx > 0 ? [a, b] : [-b, -a];
-            archSpan(x0, x1, FLANK.spring, FLANK.apex, FLANK.top, SPAN, 0, SAND);
-        }
-        // Wall-walk cornice + merlons over the flank arches.
-        sbox(sx * 47.5, FLANK.top, 0, 70, 0.4, SPAN + 0.6, SAND_DEEP);
-        for (const sz of [-1, 1]) merlons(sx * 14, sx * (CURTAIN_X - 2), sz * 2.3, FLANK.top + 0.4, true, 0.7);
-    }
-    // Attic over the Great Arch, then the Sun Gate tower: visible from both spawns.
-    const A = GREAT.top; // attic base
-    sbox(0, A, 0, 28, 3, SPAN + 0.4, SAND);
-    sbox(0, A + 2.9, 0, 29, 0.4, SPAN + 1, SAND_DEEP);
-    for (const sz of [-1, 1]) merlons(-13.5, 13.5, sz * 2.4, A + 3.3, true, 0.7);
-    sbox(0, A + 3.3, 0, 8, 10.5, 6, ROSE);
-    sbox(0, A + 13.8, 0, 9, 0.6, 7, SAND_DEEP);
-    for (const cx of [-1, 1]) for (const cz of [-1, 1]) sbox(cx * 3.6, A + 14.4, cz * 2.6, 0.8, 4.2, 0.8, SAND);
-    sbox(0, A + 18.6, 0, 9, 0.7, 7, SAND_DEEP);
-    art.add(new THREE.SphereGeometry(4, 20, 10, 0, TAU, 0, Math.PI / 2), 0, A + 19.3, 0, { ...WHITE_UV, color: GOLD, sy: 1.25 });
-    abox(0, A + 24, 0, 0.3, 3.2, 0.3, GOLD);
-    art.add(new THREE.SphereGeometry(0.55, 10, 6), 0, A + 27.4, 0, { ...WHITE_UV, color: GOLD });
-    art.add(new THREE.SphereGeometry(1.3, 12, 8), 0, A + 16, 0, { ...WHITE_UV, color: 0xc88a2a }); // the bell
-    for (const sz of [-1, 1]) plate(A_SUN, 0, A + 8.2, sz * 3.05, 6.2, 6.2, sz < 0 ? Math.PI : 0);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) brazier(sx * 12.6, A + 3.3, sz * 1.6, 0.9);
 
     // --- Ramparts: shells, merlons, stair, outer parapet -----------------------------
     for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
             const x = sx * RAMPART.x;
             const z = sz * RAMPART.z;
-            sbox(x, 0, z, RAMPART.hw * 2 + 0.1, RAMPART.h, RAMPART.hd * 2 + 0.1, SAND_DEEP);
-            sbox(x - sx * 0.1, RAMPART.h - 0.3, z, RAMPART.hw * 2 + 0.5, 0.35, RAMPART.hd * 2 + 0.5, SAND);
-            sbox(x - sx * (RAMPART.hw - 0.05), 0, z, 0.3, 0.8, RAMPART.hd * 2 + 0.3, SHADE);
-            for (const mz of MERLON_Z) sbox(sx * 64.5, 0, sz * mz, 1.1, 5.4, 2.5, SAND);
-            for (const s of STEPS) sbox(sx * 65.5, 0, sz * s.z, 4.1, s.h, 3.55, SHADE);
-            sbox(sx * 70.3, 0, z, 0.6, RAMPART.h + 1.1, RAMPART.hd * 2 + 0.4, SAND);
+            if (props) {
+                sbox(x, 0, z, RAMPART.hw * 2 + 0.1, RAMPART.h, RAMPART.hd * 2 + 0.1, SAND_DEEP);
+                sbox(x - sx * 0.1, RAMPART.h - 0.3, z, RAMPART.hw * 2 + 0.5, 0.35, RAMPART.hd * 2 + 0.5, SAND);
+                sbox(x - sx * (RAMPART.hw - 0.05), 0, z, 0.3, 0.8, RAMPART.hd * 2 + 0.3, SHADE);
+                // 1.16 wide: its inner face must not share the rampart shell's plane (z-fighting).
+                for (const mz of MERLON_Z) sbox(sx * 64.5, 0, sz * mz, 1.16, 5.4, 2.5, SAND);
+                for (const s of STEPS) sbox(sx * 65.5, 0, sz * s.z, 4.1, s.h, 3.55, SHADE);
+                sbox(sx * 70.3, 0, z, 0.6, RAMPART.h + 1.1, RAMPART.hd * 2 + 0.4, SAND);
+            }
             // Hanging banners on the curtain wall above each rampart.
             for (const bz of [24, 48]) banners(sx * (CURTAIN_X - 2.05), 9, sz * bz, 2.6, 5, sx > 0 ? -Math.PI / 2 : Math.PI / 2, sz < 0 ? RED : BLUE);
             plate(A_SIGNS[sx < 0 ? 2 : 3], sx * (CURTAIN_X - 2.05), 7.4, sz * 36, 12, 3, sx > 0 ? -Math.PI / 2 : Math.PI / 2);
         }
     }
     // Shelled cover: low courtyard walls and square bastion stubs.
-    for (const s of SCREENS) {
+    for (const s of props ? SCREENS : []) {
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
             const x = sx * s.x;
             const z = sz * s.z;
@@ -455,7 +464,7 @@ function buildCitadelArt(ctx, kit) {
             sbox(x, 0, z, s.hw * 2 + 0.4, 0.6, s.hd * 2 + 0.4, SHADE);
         }
     }
-    for (const [px, pz] of PALMS) for (const sx of [-1, 1]) for (const sz of [-1, 1]) palm(sx * px, 1.28, sz * pz, 6.5 + rng() * 2.5);
+    for (const [px, pz] of props ? PALMS : []) for (const sx of [-1, 1]) for (const sz of [-1, 1]) palm(sx * px, 1.28, sz * pz, 6.5 + rng() * 2.5);
 
     // --- Outer citadel: curtain walls, towers, gatehouses ----------------------------
     const wallTop = 10;
@@ -614,7 +623,7 @@ function buildCitadelArt(ctx, kit) {
         g.fillStyle = 'rgba(255,230,170,0.6)';
         g.font = `900 ${Math.round(s * 1.6)}px Arial, sans-serif`;
         g.textAlign = 'center';
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        for (const sx of props ? [-1, 1] : []) for (const sz of [-1, 1]) {
             g.save();
             g.translate(X(sx * (PAD_X - 4.4)), Z(sz * RAMPART.z));
             g.rotate(sx * Math.PI / 2);

@@ -64,3 +64,51 @@ test('the Great Arch clears the ball serve height and the piers reach the stone 
     const spawnY = pack.map.gameplay.ballSpawnHeight ?? 12;
     assert.ok(spawnY + 0.47 < 14.5, 'served ball starts below the Great Arch apex');
 });
+
+// Most matches roll in-court props off (game.js rollMapProps): no layout, so
+// no colliders. The stone that wraps them must not be drawn then, or players
+// and the ball pass through solid-looking piers, ramparts and walls.
+test('with in-court props off, the art leaves the court empty (no collider-less stone)', async () => {
+    const { registerHooks } = await import('node:module');
+    const vendor = new URL('../vendor/three/', import.meta.url);
+    registerHooks({
+        resolve(specifier, context, nextResolve) {
+            if (specifier === 'three') return { url: new URL('three.module.js', vendor).href, shortCircuit: true };
+            if (specifier.startsWith('three/addons/')) return { url: new URL(`addons/${specifier.slice(13)}`, vendor).href, shortCircuit: true };
+            return nextResolve(specifier, context);
+        }
+    });
+    const { installFakeDocument } = await import('./helpers/fake-canvas.mjs');
+    installFakeDocument();
+    globalThis.window ||= { innerWidth: 1280, innerHeight: 720 };
+    const THREE = await import('three');
+    const { Arena } = await import('../js/arena.js');
+    const art = await import('../js/map-art/index.js');
+    const renderer = {
+        scene: new THREE.Scene(), sun: new THREE.DirectionalLight(), _quality: 'medium',
+        renderer: { setClearColor() {}, toneMappingExposure: 1 },
+        createToonMaterial: color => new THREE.MeshBasicMaterial({ color }),
+        shouldLightDecor: () => true, setBloomProfile() {}
+    };
+    const arena = new Arena(renderer, 'sandstone_citadel');
+    const inCourt = () => {
+        const v = new THREE.Vector3();
+        let n = 0;
+        for (const o of arena.objects.filter(o => o.userData.mapArt && o.geometry)) {
+            o.updateMatrixWorld(true);
+            const pos = o.geometry.getAttribute('position');
+            for (let k = 0; k < pos.count; k++) {
+                v.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld);
+                if (Math.abs(v.x) < 69.9 && Math.abs(v.z) < 89.9 && v.y > 0.1 && v.y < 30) n++;
+            }
+        }
+        return n;
+    };
+    for (const props of [true, false]) {
+        arena.rebuild('sandstone_citadel', { props });
+        art.buildMapArt(arena, 'medium');
+        if (props) assert.ok(inCourt() > 1000, 'props on: the Gate Line and ramparts are drawn');
+        else assert.equal(inCourt(), 0, 'props off: nothing solid-looking stands in the court');
+    }
+    arena.clearMap();
+});
