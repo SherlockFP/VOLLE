@@ -812,6 +812,89 @@ const GAMEPLAY_LAYOUTS = {
             ...mirrorXZ(22, 34, { halfWidth: 3, halfDepth: 0.8, height: 1.3, style: 'planter' }),
             ...mirrorXZ(38, 6, { halfWidth: 1.3, halfDepth: 1.3, height: 1.6, style: 'censer' })
         ]
+    }),
+    // --- 2026-12 pass: the classic "box" maps get real cover, reusing the
+    // part families above (no new art, instanced/batched draw calls).
+    // Factory: a container yard — head-high single boxes near the net, a
+    // two-high stack on each back wing, jersey barriers screening the lanes.
+    industrial: () => ({
+        idea: 'container-yard',
+        blocks: [
+            ...mirrorXZ(12, 10, { halfWidth: 1.25, halfDepth: 3.05, height: 2.6, style: 'container' }),
+            ...mirrorXZ(40, 30, { halfWidth: 3.05, halfDepth: 1.25, height: 5.2, style: 'container-stack' }),
+            ...mirrorXZ(8, 26, { halfWidth: 2.2, halfDepth: 0.5, height: 1.1, style: 'jersey' }),
+            ...mirrorXZ(36, 8, { halfWidth: 1.1, halfDepth: 1.1, height: 1.3, style: 'pallet' })
+        ]
+    }),
+    // Beach: boardwalk carts flank the net, crate stacks dot the wings and
+    // stone wells (low cover) guard the back corners.
+    beach: () => ({
+        idea: 'boardwalk-carts',
+        blocks: [
+            ...mirrorXZ(14, 10, { halfWidth: 1.2, halfDepth: 2.4, height: 1.8, style: 'cart' }),
+            ...mirrorXZ(40, 14, { halfWidth: 1.4, halfDepth: 1.4, height: 1.4, style: 'crate-stack' }),
+            ...mirrorXZ(10, 30, { halfWidth: 1.4, halfDepth: 1.4, height: 1.4, style: 'crate-stack' })
+        ],
+        columns: mirrorXZ(40, 34, { radius: 1.6, height: 2.2, style: 'well', lowCover: true })
+    }),
+    // Neon City: rooftop condensers make alleys either side of the centre
+    // lane; exhaust stacks are full cover on the wings.
+    neon: () => ({
+        idea: 'neon-alleys',
+        blocks: [
+            ...mirrorXZ(14, 12, { halfWidth: 3.4, halfDepth: 1.7, height: 2.4, style: 'ac' }),
+            ...mirrorXZ(38, 32, { halfWidth: 1.8, halfDepth: 3.6, height: 2.6, style: 'ac' })
+        ],
+        columns: mirrorXZ(32, 6, { radius: 1.2, height: 4.2, style: 'stack' })
+    }),
+    // Cyber Grid: data pylons (full cover) frame the centre, energy barriers
+    // on the net wings, cargo blocks on the back wings.
+    cyber: () => ({
+        idea: 'data-pylons',
+        columns: mirrorXZ(12, 12, { radius: 1.4, height: 9, style: 'pylon' }),
+        blocks: [
+            ...mirrorXZ(32, 7, { halfWidth: 3, halfDepth: 0.9, height: 2, style: 'barrier' }),
+            ...mirrorXZ(36, 30, { halfWidth: 1.7, halfDepth: 3.4, height: 2.8, style: 'cargo' })
+        ]
+    }),
+    // Cloud Realm: sky shrines — stone lanterns ring the centre, cloud-rock
+    // rockeries on the wings, low planters in front of each back line.
+    cloud: () => ({
+        idea: 'sky-shrines',
+        columns: mirrorXZ(14, 12, { radius: 1, height: 2.6, style: 'stone-lantern', lowCover: true }),
+        blocks: [
+            ...mirrorXZ(42, 30, { halfWidth: 2.2, halfDepth: 1.6, height: 1.7, style: 'rockery' }),
+            ...mirrorXZ(12, 34, { halfWidth: 3, halfDepth: 0.8, height: 1.3, style: 'planter' })
+        ]
+    }),
+    // Dojo: a small garden court — lanterns by the net, censers on the
+    // wings and hedge planters screening the back corners.
+    dojo: () => ({
+        idea: 'dojo-garden',
+        columns: mirrorXZ(8, 7, { radius: 1, height: 2.6, style: 'stone-lantern', lowCover: true }),
+        blocks: [
+            ...mirrorXZ(33, 3, { halfWidth: 1.3, halfDepth: 1.3, height: 1.6, style: 'censer' }),
+            ...mirrorXZ(34, 15, { halfWidth: 3, halfDepth: 0.8, height: 1.3, style: 'planter' })
+        ]
+    }),
+    // Colosseum: a standing column pair by the net (full cover), broken
+    // stumps on the wings and fallen drums in front of the back line.
+    colosseum: () => ({
+        idea: 'arena-ruins',
+        columns: [
+            ...mirrorXZ(10, 6, { radius: 1.5, height: 8, style: 'ruin' }),
+            ...mirrorXZ(40, 6, { radius: 1.3, height: 3.4, style: 'ruin-broken', lowCover: true })
+        ],
+        blocks: mirrorXZ(34, 20, { halfWidth: 4, halfDepth: 1.1, height: 2.2, style: 'fallen' })
+    }),
+    // Esport Arena: a compact stage — waist barriers either side of the net
+    // and cargo cases on the wings; the centre lane stays a clean duel line.
+    esport_arena: () => ({
+        idea: 'stage-barriers',
+        blocks: [
+            ...mirrorXZ(8, 4, { halfWidth: 3, halfDepth: 0.9, height: 2, style: 'barrier' }),
+            ...mirrorXZ(28, 5, { halfWidth: 1.7, halfDepth: 2.6, height: 2.8, style: 'cargo' })
+        ]
     })
 };
 

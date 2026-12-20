@@ -76,7 +76,9 @@ const MAX_TEAM_SPAWNS = 8;
 const FLAGSHIP_MAPS = ['pillar', 'circuit_dome', 'volcano', 'mecha'];
 const LANDMARK_MAPS = ['sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden'];
 const ART_PASS_MAPS = ['neon_rooftop', 'sunken_temple', 'orbital_station', ...LANDMARK_MAPS];
-const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS];
+// 2026-12 pass: classic maps that got real cover (docs/MAP_REVIEW.md).
+const CLASSIC_LAYOUT_MAPS = ['industrial', 'beach', 'neon', 'cyber', 'cloud', 'dojo', 'colosseum', 'esport_arena'];
+const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS, ...CLASSIC_LAYOUT_MAPS];
 
 function build(id) {
     const config = MAPS[id];
