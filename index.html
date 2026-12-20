@@ -466,8 +466,8 @@
             </div>
             <div class="social-lobby-heading">
                 <span class="social-lobby-kicker">VOLLE WORLD</span>
-                <strong>SOCIAL HUB</strong>
-                <span id="social-lobby-status">Exploring Neon Clubhouse</span>
+                <strong>VOLLE CITY</strong>
+                <span id="social-lobby-status">Exploring VOLLE City</span>
             </div>
             <div class="social-lobby-online-pill" title="Players in this lobby">
                 <span class="social-lobby-online-dot" aria-hidden="true"></span>
@@ -478,20 +478,28 @@
         <section class="social-lobby-map-card" aria-label="Social Hub map">
             <div class="social-lobby-map-heading">
                 <span id="social-lobby-map-title"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"></use></svg> AURORA GRAND PLAZA MAP</span>
-                <small id="social-lobby-map-credit">Neon Clubhouse · Kenney Furniture Kit CC0 props</small>
+                <small id="social-lobby-map-credit">VOLLE City · Kenney CC0 props</small>
             </div>
             <canvas id="social-lobby-map" width="260" height="180"></canvas>
             <div class="social-lobby-map-legend">
                 <span><i class="map-you"></i>You</span>
                 <span><i class="map-player"></i>Players</span>
+                <span><i class="map-practice"></i>Places</span>
             </div>
+        </section>
+
+        <div id="social-lobby-activity" class="social-lobby-activity hidden" role="status" aria-live="polite"></div>
+        <section id="social-lobby-portal" class="social-lobby-portal-card hidden" aria-live="polite">
+            <span id="social-lobby-portal-label" class="social-lobby-portal-label">VOLLE CITY</span>
+            <strong id="social-lobby-prompt">Walk into a glowing ring</strong>
+            <button id="social-lobby-interact" type="button"><kbd id="social-lobby-interact-key">E</kbd><span id="social-lobby-interact-label">Use</span></button>
         </section>
 
         <div class="social-lobby-bottom">
             <section class="social-lobby-controls" aria-label="Social Hub controls">
                 <div class="social-lobby-controls-copy">
                     <span class="social-lobby-kicker">CONTROLS</span>
-                    <p><kbd>WASD</kbd> Move <kbd>Space</kbd> Swim up <kbd>C</kbd> Dive <kbd>Y</kbd> Chat</p>
+                    <p><kbd>WASD</kbd> Move <kbd>Space</kbd> Jump <kbd>E</kbd> Use <kbd>Y</kbd> Chat</p>
                 </div>
                 <div class="social-lobby-actions">
                     <button id="social-lobby-inspect" type="button" aria-label="Inspect nearest player" title="Inspect nearest player">
