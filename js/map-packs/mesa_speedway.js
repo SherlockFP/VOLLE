@@ -18,7 +18,7 @@ const paceLane = (side, offset) => [
     ...pairZ({ type: 'movingCover', halfWidth: 1.3, halfDepth: 2.6, height: 1.5, period: CAR_PERIOD, offset,
         path: [{ x: side * LANE_X, z: -82 }, { x: side * LANE_X, z: -12 }], color: 0xffc21a, emissive: 0x3a2400 }),
     ...pairZ({ type: 'periodicHazard', look: 'pace-car', x: side * LANE_X, z: -47, halfWidth: 3.4, halfDepth: 37.6, height: 1.3,
-        ...HAZARD, offset, damage: 15, knockback: 13, knockDir: { x: -side, z: 0 }, color: 0xff3a1a })
+        ...HAZARD, offset, damage: 15, knockback: 20, knockDir: { x: -side, z: 0 }, color: 0xff3a1a })
 ];
 
 export default Object.freeze({
@@ -26,7 +26,7 @@ export default Object.freeze({
     name: Object.freeze({ en: 'Mesa Speedway', tr: 'Mesa Pisti' }),
     map: Object.freeze({
         courtWidth: W, courtLength: L, wallHeight: 14, ceilingHeight: 0,
-        floorRed: 0xc8643a, floorBlue: 0x2f7fa8, wallColor: 0xe8d2a8,
+        floorRed: 0xb84a30, floorBlue: 0x2f7fa8, wallColor: 0xe8d2a8,
         skyTop: 0x2f6fc8, skyBottom: 0xffd2a0, fogColor: 0xf2c79a,
         floorMaterial: Object.freeze({ roughness: 0.86, metalness: 0.04, emissiveIntensity: 0.05 }),
         openAir: true, size: 'xxl', weather: 'clear',
@@ -55,7 +55,7 @@ export default Object.freeze({
     parkour: Object.freeze({ style: 'block', body: 0x9a4a2c, cap: 0xf4f0e6 }),
     weather: Object.freeze({}),
     backdrop: 'canyon',
-    lighting: Object.freeze({ sun: [-0.55, 0.42, -0.72], sunColor: 0xffc98a, hemiSky: 0xcfe2ff, hemiGround: 0xa0603a,
+    lighting: Object.freeze({ sun: [-0.86, 0.5, 0], sunColor: 0xffc98a, hemiSky: 0xcfe2ff, hemiGround: 0xa0603a,
         hemiIntensity: 0.6, ambient: 0xc09878, ambientIntensity: 0.48, fogNear: 150, fogFar: 560 }),
     sky: Object.freeze({ horizonColor: 0xffb878, sun: true, sunColor: 0xffd090, cloudAmount: 0.15 }),
     dynamics: Object.freeze([
@@ -242,6 +242,9 @@ function buildArt(ctx, kit) {
     }
     s.add(new THREE.BoxGeometry(tiers * 2.2 + 6, 0.5, standLen + 6), standX - tiers * 1.1 + 1.5, 16.2, 0, { rz: -0.08, color: 0xf2ede2 });
     s.add(new THREE.BoxGeometry(0.4, 1.4, standLen + 6), standX + 3.9, 15.7, 0, { color: RED });
+    for (let z = -standLen / 2; z < standLen / 2; z += 12) {
+        s.add(new THREE.BoxGeometry(tiers * 2.2 + 6, 0.1, 6), standX - tiers * 1.1 + 1.52, 16.5, z + 3, { rz: -0.08, color: RED });
+    }
 
     // Pit building along +x: garage block with a control tower at the line.
     const pitX = outerX + 9;
@@ -270,18 +273,14 @@ function buildArt(ctx, kit) {
     s.add(new THREE.BoxGeometry(gantryX * 2 + 3, 1.4, 3), 0, beamY + 1, 0, { color: 0xd8dde2 });
 
     // Tyre walls outside the kerbs: sparse stacks along the corners.
-    const tyre = new THREE.TorusGeometry(0.5, 0.22, 6, 12);
-    const tyres = [];
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         for (let k = 0; k < 14; k++) {
             const along = k < 7;
             const x = along ? sx * (halfW + 3.6) : sx * (halfW - 4 - (k - 7) * 1.5);
             const z = along ? sz * (halfL - 4 - k * 1.5) : sz * (halfL + 3.6);
-            for (let y = 0; y < 3; y++) tyres.push({ x, y: 0.22 + y * 0.44, z, rx: Math.PI / 2, color: y === 1 ? (sz < 0 ? 0xd8452a : 0x2f7fa8) : 0x1d1d20 });
+            for (let y = 0; y < 3; y++) s.add(new THREE.TorusGeometry(0.5, 0.22, 6, 12), x, 0.22 + y * 0.44, z, { rx: Math.PI / 2, color: y === 1 ? (sz < 0 ? 0xd8452a : 0x2f7fa8) : 0x1d1d20 });
         }
     }
-    const tyreMesh = kit.instanced(tyre, lit(), tyres);
-    if (tyreMesh) ctx.add(tyreMesh);
 
     // Hero mesa: a stepped red butte beyond the pit building (seen from both
     // grids), plus a smaller pair behind the grandstand.

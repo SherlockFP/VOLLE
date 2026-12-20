@@ -49,3 +49,12 @@ test('moving parts never overlap static cover', () => {
         }
     }
 });
+
+test('lane hazard knocks a player from the lane centre all the way out of the lane', () => {
+    // map-dynamics _knockback pushes at `knockback` m/s for 0.35 s.
+    for (const h of hazards) assert.ok(h.knockback * 0.35 > h.halfWidth + 0.5, `${h.x},${h.z}`);
+});
+
+test('the sun crosses the court sideways, so neither team plays into it', () => {
+    assert.equal(pack.lighting.sun[2], 0);
+});
