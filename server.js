@@ -192,7 +192,7 @@ const LOBBY_SPORTS = Object.freeze({
 const HOSTABLE_LOBBY_SPORTS = new Set(['dodgeball']);
 const socialHubs = new Map(); // code -> { code, mapId, mapName, hostName, players, updatedAt }
 const SOCIAL_HUB_MAP_NAMES = Object.freeze({
-    plaza: 'Neon Clubhouse'
+    plaza: 'VOLLE City'
 });
 matchAuthority = new MatchAuthority(profiles, { getLobby: code => lobbies.get(code) || null });
 const partyStore = new PartyStore({
