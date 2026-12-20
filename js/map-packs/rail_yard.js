@@ -16,6 +16,12 @@ const HALF_L = 85;
 const TRACK_X = 54;          // main lines (train lanes), one per flank
 const LANE_HW = 2.4;         // hazard half-width: rails + clearance
 const SIDING_X = 42;         // boxcar shunting siding, one per flank
+// Hazard segments tile the lane (the validator keeps 1 m off the end walls).
+// Short segments keep a hit within one pitch (~10 m, 0.23 s) of the drawn
+// train; the 0.5 m gap is the body pad, so padded neighbours touch without
+// overlapping (no double hit on a seam, no safe seam either).
+const SEGS = 16;
+const SEG_PITCH = 2 * (HALF_L - 1) / SEGS;
 
 // One schedule for both lines; the west line is half a period later.
 export const TRAIN = Object.freeze({
@@ -24,7 +30,7 @@ export const TRAIN = Object.freeze({
     speed: 45,     // m/s
     length: 72,    // m, loco + 4 cars (matches the art)
     warnLead: 3,   // s of lights / amber lane before the head enters the court
-    segHalf: 21    // hazard segment half-length (4 segments cover the court)
+    segHalf: SEG_PITCH / 2 - 0.5 // hazard segment half-length
 });
 export const TRACKS = Object.freeze([
     Object.freeze({ x: TRACK_X, dir: 1, offset: 0 }),
@@ -46,7 +52,8 @@ export function trainHeadS(track, t) {
 // them; all of a line's segments start blinking together warnLead s early.
 function trainHazards(track) {
     const out = [];
-    for (const sc of [-63, -21, 21, 63]) {
+    for (let i = 0; i < SEGS; i++) {
+        const sc = -(HALF_L - 1) + SEG_PITCH * (i + 0.5);
         const lead = (sc - TRAIN.segHalf + HALF_L) / TRAIN.speed;
         out.push(Object.freeze({
             type: 'periodicHazard', look: 'train', x: track.x, z: track.dir * sc,
@@ -488,7 +495,7 @@ export default Object.freeze({
         // Signs + floodlight faces (one unlit atlas mesh).
         const signBatch = new kit.GeoBatch();
         for (const gz of [-1, 1]) {
-            signBatch.add(new THREE.PlaneGeometry(12.8, 6.4), 0, 27.4, gz * 3.08, { ry: gz > 0 ? 0 : Math.PI, ...signs.uv(0) });
+            signBatch.add(new THREE.PlaneGeometry(12.8, 6.4), 0, 27.4, gz * 3.2, { ry: gz > 0 ? 0 : Math.PI, ...signs.uv(0) });
         }
         for (const s of signParts) signBatch.add(new THREE.PlaneGeometry(s.w, s.h), s.x, s.y, s.z, { ry: s.ry, ...signs.uv(s.cell) });
         for (const s of glowCells) signBatch.add(new THREE.PlaneGeometry(s.w, s.h), s.x, s.y, s.z, { ry: s.ry, rx: s.rx, ...signs.uv(5) });
@@ -508,7 +515,7 @@ export default Object.freeze({
             g.clearRect(0, 0, w, h);
             for (let i = 0; i < 1500; i++) {
                 const dark = rng() < 0.6;
-                g.fillStyle = dark ? `rgba(28,20,14,${0.18 + rng() * 0.22})` : `rgba(255,244,226,${0.08 + rng() * 0.12})`;
+                g.fillStyle = dark ? `rgba(28,20,14,${0.18 + rng() * 0.22})` : `rgba(255,244,226,${0.04 + rng() * 0.06})`;
                 g.beginPath();
                 g.ellipse(rng() * w, rng() * h, 1.5 + rng() * 3, 1 + rng() * 2.2, rng() * Math.PI, 0, Math.PI * 2);
                 g.fill();
@@ -601,9 +608,27 @@ export default Object.freeze({
             lamps.map(l => ({ ...l, color: 0x3a0e08 })));
         ctx.add(lampMesh);
 
-        // Shunting boxcars (map-dynamics movers): dress the plain boxes as cars.
+        // Amber lane telegraph, one plate per line: covers the lane from the
+        // train's tail to the far court edge while the line is alarmed (the
+        // 32 hazard segment boxes stay hidden: this plate + the train are the look).
+        const laneMat = new THREE.MeshBasicMaterial({
+            color: 0xffb020, transparent: true, opacity: 0.6, depthWrite: false,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+        });
+        const lanePlates = TRACKS.map(track => {
+            const plate = new THREE.Mesh(new THREE.PlaneGeometry(2 * LANE_HW, 1), laneMat);
+            plate.rotation.x = -Math.PI / 2;
+            plate.position.set(track.x, 0.03, 0);
+            plate.visible = false;
+            plate.renderOrder = 2;
+            return ctx.decor(plate, 'amber lane telegraph flush with the floor');
+        });
+
+        // Dynamics dressing: shunting boxcars (movers) get the car skin; the
+        // train hazard boxes are hidden (fallback look if this chunk fails).
         const dressMovers = dynamics => {
             for (const item of dynamics?.items || []) {
+                if (item.el.look === 'train') item.mesh.visible = false;
                 if (item.el.type !== 'movingCover' || item.dressed) continue;
                 carUV(item.mesh.geometry);
                 item.mesh.material.map = carTex;
@@ -613,9 +638,8 @@ export default Object.freeze({
             }
         };
 
-        // Per-frame driver (cheap, no allocation): train position + visibility,
-        // hazard plate only while warning (the train itself is the active
-        // hazard), crossing lamps blink while a line is warned/active.
+        // Per-frame driver (cheap): train position + visibility, amber lane
+        // plate ahead of the train, crossing lamps blink while a line is alarmed.
         const lampColor = new THREE.Color();
         const lampState = [null, null];
         const runway = 170; // m of visible approach / exit outside the court
@@ -634,6 +658,14 @@ export default Object.freeze({
                 const c = cycle(t, TRAIN.period, track.offset);
                 const alarm = c > TRAIN.enter - TRAIN.warnLead && head - TRAIN.length < halfL;
                 const on = alarm && Math.floor(t * 2.6) % 2 === 0;
+                const plate = lanePlates[ti];
+                plate.visible = alarm;
+                if (alarm) {
+                    const s0 = Math.max(-halfL, head - TRAIN.length);
+                    plate.scale.y = Math.max(0.01, halfL - s0);
+                    plate.position.z = track.dir * (s0 + halfL) / 2;
+                    laneMat.opacity = on ? 0.62 : 0.3;
+                }
                 if (lampState[ti] !== on) {
                     lampState[ti] = on;
                     lamps.forEach((l, i) => {
@@ -643,13 +675,8 @@ export default Object.freeze({
                     lampMesh.instanceColor.needsUpdate = true;
                 }
             });
-            for (const item of dynamics.items) {
-                if (item.el.look !== 'train') continue;
-                const el = item.el;
-                const since = cycle(cycle(t, el.period, el.offset) - el.start, el.period, 0);
-                item.mesh.visible = since >= el.period - el.warn;
-            }
         };
+        dressMovers(ctx.arena.dynamics);
     },
     drawCallBudget: 120
 });
