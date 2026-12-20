@@ -112,6 +112,16 @@
 #screen-profile .profile-container { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 28px; overflow-y: auto; }
 #screen-profile .profile-stats { gap: 10px; }
 #screen-profile .profile-stats > div { color: var(--arena-ink); border: 1px solid var(--arena-line); background: var(--arena-card); border-radius: 12px; }
+/* Profile: rank card beside the stat grid; same card language as Locker and Shop. */
+#screen-profile .profile-rank { padding: 18px 16px; border: 1px solid var(--arena-line); border-radius: 16px; background: radial-gradient(90% 70% at 50% 0%, rgb(255 190 90 / .12), transparent 70%), var(--arena-card); }
+#screen-profile .profile-stats .stat-value { font-variant-numeric: tabular-nums; }
+@media (min-width: 761px) {
+    #screen-profile .profile-container { width: min(880px, calc(100vw - 32px)); display: grid; grid-template-columns: minmax(220px, 34%) minmax(0, 1fr); gap: 14px 18px; align-content: start; }
+    #screen-profile .profile-container > h2 { grid-column: 1 / -1; margin: 0; }
+    #screen-profile .profile-rank { grid-column: 1; margin: 0; }
+    #screen-profile .profile-stats { grid-column: 2; margin: 0; align-self: start; }
+    #screen-profile .profile-container > .btn { margin: 0; }
+}
 #leaderboard-screen .leaderboard-filters { gap: 6px; padding: 5px; background: var(--arena-base); border: 1px solid var(--arena-line); border-radius: 11px; }
 #leaderboard-screen .leaderboard-filters button { min-height: 42px; color: var(--arena-muted); border-radius: 7px; background: transparent; }
 #leaderboard-screen .leaderboard-filters button.selected { color: var(--arena-accent); background: var(--arena-card); }
