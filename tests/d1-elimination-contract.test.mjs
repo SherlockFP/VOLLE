@@ -259,6 +259,7 @@ test('round-end copy distinguishes terminal matches without changing timing cons
     });
     const fixture = ({ red = 2, blue = 1, max = false, time = false, overtime = 0 } = {}) => ({
         _overtimeExtends: overtime,
+        _overtimeScore: compileGameMethod('_overtimeScore'),
         _goalRush: false,
         _goalScoreToWin: 5,
         scoreboard: {

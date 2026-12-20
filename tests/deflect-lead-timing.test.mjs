@@ -5,6 +5,7 @@
 // resolution, tests/frame-contact-sim.mjs) using the real
 // Game._resolveFrameContacts/_localDeflectLeadMs, and the host authority path
 // for remote deflects using the real Game.remoteAttack/_remoteDeflectLeadMs.
+import * as netAuthority from '../js/net-authority.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -454,6 +455,7 @@ function hostFixture({ hostBall = new Vector3(1.4, 1.25, 0), speed = 17 } = {}) 
     context._isDeflectFacingBall = compileGameMethod('_isDeflectFacingBall', { DEFLECT_MIN_FACING_DOT: 0.15, Math });
     context._remoteDeflectLeadMs = compileGameMethod('_remoteDeflectLeadMs', { predictContactMs, sanitizeRemoteSwingAgeMs, targetFeetY });
     const remoteAttack = compileGameMethod('remoteAttack', {
+        ...netAuthority,
         STATES: { PLAYING: 'PLAYING', COUNTDOWN: 'COUNTDOWN' },
         THREE: { Vector3 },
         performance: { now: () => now },

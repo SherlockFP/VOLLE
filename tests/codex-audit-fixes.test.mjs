@@ -1,8 +1,13 @@
 // Regressions for the Codex gameplay/netcode audit (2026-12). Each test names its finding.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { Network } from '../js/network.js';
-import { compileGameMethod } from './game-source.mjs';
+import { compileGameMethod, extractGameMethod } from './game-source.mjs';
+import {
+    acceptRemoteStep, clampAttackOrigin, claimMatchSkill, REMOTE_RELOCATE_SAMPLES
+} from '../js/net-authority.js';
 
 const playerHitPacket = compileGameMethod('_playerHitPacket');
 const isPerfectHit = compileGameMethod('_isPerfectHit');
@@ -91,4 +96,190 @@ test('#13 an untouched serve (no attacker) is never tagged PERFECT', () => {
     const packet = playerHitPacket.call({ ...game, ball: { lastPerfectBy: null } },
         victim({}), 'Bot-2', 'Environment', null, 100, true, zone);
     assert.equal(packet.perfectTag, '');
+});
+
+// --- host authority over remote reports (#3 #4 #5 #6) ---
+
+test('#5 legit sprint/long-jump steps pass, a speed hack is rejected and does not drag the anchor', () => {
+    const anchor = {};
+    let t = 0, x = 0;
+    for (let i = 0; i < 30; i++) {
+        x += 16 / 30; t += 1000 / 30; // long-jump speed at 30 Hz
+        assert.equal(acceptRemoteStep(anchor, x, 0, t), true);
+    }
+    // Jittered bunching: two samples 1 ms apart still pass.
+    assert.equal(acceptRemoteStep(anchor, x + 0.5, 0, t + 1), true);
+    const before = anchor.x;
+    t += 33;
+    assert.equal(acceptRemoteStep(anchor, before + 20, 0, t), false); // 600 m/s
+    assert.equal(anchor.x, before);
+});
+
+test('#5 a far relocation (respawn/teleporter) is adopted once samples agree there', () => {
+    const anchor = {};
+    acceptRemoteStep(anchor, 0, 0, 0);
+    let accepted = false;
+    for (let i = 1; i <= REMOTE_RELOCATE_SAMPLES; i++) accepted = acceptRemoteStep(anchor, 40, 40, i * 33);
+    assert.equal(accepted, true);
+    assert.equal(anchor.x, 40);
+    // A hacker oscillating between far points never settles.
+    const hack = {};
+    acceptRemoteStep(hack, 0, 0, 0);
+    for (let i = 1; i < 10; i++) assert.equal(acceptRemoteStep(hack, i % 2 ? 40 : -40, 0, i * 33), false);
+});
+
+test('#3 attack origin is pulled to the host-tracked pose within a latency allowance', () => {
+    const out = {};
+    clampAttackOrigin({ x: 1, y: 1.6, z: 0 }, { x: 0, y: 1.6, z: 0 }, 50, out);
+    assert.deepEqual(out, { x: 1, y: 1.6, z: 0 }); // consistent report kept as-is
+    clampAttackOrigin({ x: 50, y: 1.6, z: 0 }, { x: 0, y: 1.6, z: 0 }, 0, out);
+    assert.ok(out.x > 0 && out.x <= 3.2, `clamped origin ${out.x}`);
+    clampAttackOrigin({ x: 50, y: 1.6, z: 0 }, { x: 0, y: 1.6, z: 0 }, 9999, out);
+    assert.ok(out.x <= 7.2, 'ping allowance is capped');
+    assert.match(extractGameMethod('remoteAttack'), /clampAttackOrigin\(data, hostPose, data\.ping, attackPos\)/);
+});
+
+test('#6 a remote player is locked to one skill per match round', () => {
+    const p = {};
+    assert.equal(claimMatchSkill(p, 'slow', 'm1:1'), true);
+    assert.equal(claimMatchSkill(p, 'slow', 'm1:1'), true);
+    assert.equal(claimMatchSkill(p, 'freeze', 'm1:1'), false);
+    assert.equal(claimMatchSkill(p, 'freeze', 'm1:2'), true);
+    assert.match(extractGameMethod('handleSkillUse'), /if \(!claimMatchSkill\(p, skillId,/);
+});
+
+test('#4 host ignores movement-supplied team; class change limited to once per round', () => {
+    const accept = compileGameMethod('_acceptRemoteCharChange', { STATES: { PLAYING: 'PLAYING' } });
+    const game = { network: { isHost: true }, state: 'PLAYING', scoreboard: { roundNum: 2 } };
+    const p = { _charIdKnown: true };
+    assert.equal(accept.call(game, p), true);
+    assert.equal(accept.call(game, p), false);
+    game.scoreboard.roundNum = 3;
+    assert.equal(accept.call(game, p), true);
+    assert.equal(accept.call(game, { _charIdKnown: false }), true, 'first identity report is always learned');
+    assert.equal(accept.call({ ...game, state: 'LOBBY' }, p), true);
+    assert.match(extractGameMethod('updateRemotePlayer'), /if \(!this\.network\?\.isHost\) p\.team = data\.team \|\| p\.team;/);
+});
+
+function compilePlayerUpdate() {
+    const source = readFileSync(new URL('../js/player.js', import.meta.url), 'utf8');
+    const start = source.indexOf('    update(dt) {');
+    assert.ok(start >= 0);
+    // Only the dead-player prologue matters; cut at its early return.
+    const end = source.indexOf('return;', start);
+    assert.ok(end > start);
+    const body = source.slice(start, end) + 'return;\n        }\n    }';
+    return runInNewContext(`({ ${body} }).update`, {});
+}
+
+test('#7 local player auto-respawns mid-round only in Goal Rush, not in elimination rounds', () => {
+    const update = compilePlayerUpdate();
+    for (const [game, expected] of [
+        [{ state: 'PLAYING' }, 0],
+        [{ state: 'PLAYING', _ffa: true }, 0],
+        [{ state: 'PLAYING', _goalRush: true }, 1],
+        [{ state: 'PAUSED', _goalRush: true }, 0]
+    ]) {
+        let respawns = 0;
+        update.call({ alive: false, deathTimer: 0.01, game, respawn: () => respawns++ }, 0.1);
+        assert.equal(respawns, expected, JSON.stringify(game));
+    }
+});
+
+test('#8 pausing during the ball-return countdown holds it instead of dropping it', () => {
+    const timers = [];
+    const respawn = compileGameMethod('_respawnBall', {
+        STATES: { PLAYING: 'PLAYING', PAUSED: 'PAUSED' },
+        t: key => key,
+        setTimeout: fn => { timers.push(fn); return timers.length; },
+        clearTimeout() {}
+    });
+    let spawns = 0;
+    const game = {
+        state: 'PLAYING',
+        ui: { showMessage() {} },
+        ball: { active: false, spawn() { spawns++; this.active = true; }, setTarget() {} },
+        _applyBallAffix() {},
+        getAllTargets: () => []
+    };
+    respawn.call(game);
+    const run = () => timers.shift()();
+    run(); // 3 -> 2
+    game.state = 'PAUSED';
+    run(); run(); run(); // paused ticks keep re-arming
+    assert.equal(timers.length, 1, 'countdown still armed while paused');
+    assert.equal(spawns, 0);
+    game.state = 'PLAYING';
+    while (timers.length) run();
+    assert.equal(spawns, 1);
+});
+
+function extractIndentedMethod(path, signature) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+    const start = source.indexOf(signature);
+    assert.ok(start >= 0, `${signature} not found in ${path}`);
+    let depth = 0;
+    for (let index = source.indexOf('{', start); index < source.length; index++) {
+        if (source[index] === '{') depth++;
+        if (source[index] === '}' && --depth === 0) return source.slice(start, index + 1).trim();
+    }
+    assert.fail('unterminated method');
+}
+
+const remoteTakeDamage = runInNewContext(
+    `({ ${extractIndentedMethod('../js/game.js', '            takeDamage(amount) {')} }).takeDamage`, {});
+const botTakeDamage = runInNewContext(
+    `({ ${extractIndentedMethod('../js/bot.js', '    takeDamage(amount) {')} }).takeDamage`, {});
+
+test('#10 host-side remote players absorb damage with their shield like bots do', () => {
+    const remote = { hp: 100, shield: 30, runeBonuses: {}, passive: 'none' };
+    assert.equal(remoteTakeDamage.call(remote, 25), false);
+    assert.deepEqual([remote.hp, remote.shield], [100, 5]);
+    remoteTakeDamage.call(remote, 25);
+    assert.deepEqual([remote.hp, remote.shield], [80, 0]);
+    const bot = { hp: 100, shield: 30, runeBonuses: {}, passive: 'none', totalDamageTaken: 0, drawHpBar() {} };
+    botTakeDamage.call(bot, 25); botTakeDamage.call(bot, 25);
+    assert.deepEqual([bot.hp, bot.shield], [remote.hp, remote.shield]);
+});
+
+test('#15 Tank resistance applies once: 100 incoming -> 80 HP lost', async () => {
+    const { calcDamage } = await import('../js/characters.js');
+    const tank = { hp: 200, shield: 0, runeBonuses: {}, passive: 'damage_reduc', totalDamageTaken: 0, drawHpBar() {} };
+    const dmg = calcDamage(100, null, tank);
+    assert.equal(dmg, 100);
+    botTakeDamage.call(tank, dmg);
+    assert.equal(tank.hp, 120);
+});
+
+test('#9 FFA overtime compares the top two individual scores, not the unused team totals', async () => {
+    const { shouldStartOvertime } = await import('../js/competitive-service.js');
+    const overtimeScore = compileGameMethod('_overtimeScore');
+    const players = new Map([['A', { score: 5 }], ['B', { score: 2 }], ['C', { score: 1 }]]);
+    const game = { _ffa: true, scoreboard: { redScore: 0, blueScore: 0, players } };
+    assert.deepEqual({ ...overtimeScore.call(game) }, { redScore: 5, blueScore: 2 });
+    assert.equal(shouldStartOvertime({ ...overtimeScore.call(game), maxRounds: true }), false, 'clear leader: no overtime');
+    players.get('B').score = 5;
+    assert.equal(shouldStartOvertime({ ...overtimeScore.call(game), maxRounds: true }), true, 'tied leaders: overtime');
+    assert.deepEqual({ ...overtimeScore.call({ _ffa: false, scoreboard: { redScore: 3, blueScore: 1, players } }) },
+        { redScore: 3, blueScore: 1 });
+});
+
+test('#11 Hot Potato resets every round and re-arms on the previous (exploded) holder', async () => {
+    const hp = await import('../js/hot-potato.js');
+    assert.match(extractGameMethod('startRound'), /this\._resetHotPotato\(\);/);
+    const updateHotPotato = compileGameMethod('_updateHotPotato', { STATES: { PLAYING: 'PLAYING' }, ...hp });
+    const holder = { playerId: 'p1', name: 'P1', team: 'red', alive: true };
+    const game = {
+        mode: { id: 'hotpotato' }, state: 'PLAYING', _ballExplodeTimer: 5,
+        ball: { active: true, targetPlayer: holder },
+        _hotPotato: hp.createHotPotatoState(5),
+        _hotPotatoEntityId: compileGameMethod('_hotPotatoEntityId')
+    };
+    game._hotPotato.enabled = true;
+    // Previous round's fuse expired on p1 (inactive, holderId still p1).
+    game._hotPotato.holderId = 'p1';
+    game._hotPotato.active = false;
+    assert.equal(updateHotPotato.call(game, 0.016), false);
+    assert.equal(game._hotPotato.active, true, 'countdown re-armed on the same target');
+    assert.ok(game._hotPotato.remaining > 4.9);
 });

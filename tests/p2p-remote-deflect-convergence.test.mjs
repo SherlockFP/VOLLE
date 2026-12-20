@@ -1,3 +1,4 @@
+import * as netAuthority from '../js/net-authority.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -149,6 +150,7 @@ function makeTrace({ currentSpeed, ping = 0 } = {}) {
         targetFeetY
     });
     hostGame.remoteAttack = compileGameMethod('remoteAttack', {
+        ...netAuthority,
         STATES: { PLAYING: 'PLAYING', COUNTDOWN: 'COUNTDOWN' },
         THREE: { Vector3 },
         performance: { now: () => now },

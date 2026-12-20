@@ -1,3 +1,4 @@
+import * as netAuthority from '../js/net-authority.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileGameMethod } from './game-source.mjs';
@@ -36,6 +37,7 @@ function remoteFixture() {
         spawnBlackHole: () => blackHoles.push(true)
     };
     const use = compileGameMethod('handleSkillUse', {
+        ...netAuthority,
         STATES, SKILLS, useSkill, THREE: { Vector3 }, performance: { now: () => 1000 }
     });
     const tick = compileGameMethod('_updateRemoteSkillCooldowns', { STATES, tickSkillCooldowns });
@@ -200,7 +202,7 @@ function positionFixture({ isHost = true, alive = true, hp = 40, queued = false 
     Object.assign(f.game.network, { isHost, playerId: 'local', peer: { id: 'local-peer' }, broadcast: packet => broadcasts.push(packet) });
     f.game.addRemotePlayer = () => f.remote;
     f.game._pushPosBuffer = (...args) => moves.push(args);
-    const update = compileGameMethod('updateRemotePlayer', { performance: { now: () => 1000 } });
+    const update = compileGameMethod('updateRemotePlayer', { ...netAuthority, performance: { now: () => 1000 } });
     return { ...f, broadcasts, moves,
         position: data => update.call(f.game, 'remote', { x: 1, y: 0, z: 2, ...data }, 'remote-peer') };
 }

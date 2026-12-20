@@ -137,8 +137,8 @@ export function calcDamage(base, attacker, target, shot = 'flat') {
     if (attacker?.deflectPower) dmg *= attacker.deflectPower;
     // Sniper spike bonus
     if (shot === 'spike' && attacker?.passive === 'spike_bonus') dmg *= 1.3;
-    // Tank hasar azaltma
-    if (target?.passive === 'damage_reduc') dmg *= 0.8;
+    // Tank resistance (damage_reduc) lives in takeDamage, the one defensive step every
+    // damage source shares; applying it here too made Tanks take 64% instead of 80%.
     return Math.round(dmg);
 }
 

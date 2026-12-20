@@ -1,3 +1,4 @@
+import * as netAuthority from '../js/net-authority.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileGameMethod, extractGameMethod } from './game-source.mjs';
@@ -211,6 +212,7 @@ function hostAttackFixture({ queued = false, alive = true, ballActive = true } =
         targetFeetY
     });
     const method = compileGameMethod('remoteAttack', {
+        ...netAuthority,
         STATES,
         THREE: { Vector3 },
         performance: { now: () => now },

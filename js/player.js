@@ -1067,8 +1067,9 @@ export class Player {
         this.longJumpEvent = null;
         if (!this.alive) {
             this.deathTimer -= dt;
-            // ponytail: auto-respawn after death timer expires (round-mid death)
-            if (this.deathTimer <= 0 && this.game?.state === 'PLAYING' && !this.game?._ffa) {
+            // Mid-round auto-respawn only where the mode respawns (Goal Rush). Elimination
+            // rounds revive at round start / host revive, like bots and remotes.
+            if (this.deathTimer <= 0 && this.game?.state === 'PLAYING' && this.game?._goalRush === true) {
                 this.respawn();
             }
             return;

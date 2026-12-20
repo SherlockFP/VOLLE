@@ -52,6 +52,7 @@ import { teamSwitchMode, botRebalanceMoves, isTeam } from './team-switch.js';
 import { shouldEndOvertime, shouldStartOvertime } from './competitive-service.js';
 import { normalizeNetcode, rewindSnapshot } from './experimental-netcode.js';
 import { RemoteInterp, ballPredictAt, ballErrorDecay, BALL_SMOOTHING } from './net-interp.js';
+import { acceptRemoteStep, clampAttackOrigin, claimMatchSkill } from './net-authority.js';
 import { RuntimeLog } from './runtime-safety.js';
 import { PracticeLabMetrics, predictContactMs, resolvePerfectDeflect, sanitizeRemoteSwingAgeMs, classifyDeflectLead } from './perfect-deflect.js';
 import { getDeflectPresentation } from './deflect-presentation.js';
@@ -1393,6 +1394,7 @@ startGame(skipPreGame = false, matchId = null) {
         this.clearBlackHoles();
         this.clearSplitBalls();
         this._clearRockets();
+        this._resetHotPotato(); // a round never inherits the last round's holder or fuse
         this._hideKillcam();
         this._killPresentationKeys.clear();
         this._hitPresentationKeys?.clear();
@@ -2029,12 +2031,20 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             onMissDeflect() { this.consecutiveMisses++; },
             onSuccessfulDeflect() { this.consecutiveMisses = 0; },
             drawHpBar() {},
+            // Same resistance + shield absorption as Player/Bot takeDamage.
             takeDamage(amount) {
+                const resist = (this.runeBonuses?.dmgResist || 0) + (this.passive === 'damage_reduc' ? 0.2 : 0);
+                amount = Math.max(1, Math.round(amount * (1 - resist)));
+                if (this.shield > 0) {
+                    const absorbed = Math.min(this.shield, amount);
+                    this.shield -= absorbed;
+                    amount -= absorbed;
+                }
                 this.hp = Math.max(0, this.hp - amount);
                 this.animator?.play('hit');
                 return this.hp <= 0;
             },
-            revive() { this.alive = true; this.hp = this.maxHp; this.consecutiveMisses = 0; this.skillCooldowns = {}; this.group.visible = true; },
+            revive() { this.alive = true; this.hp = this.maxHp; this.shield = 0; this.consecutiveMisses = 0; this.skillCooldowns = {}; this.group.visible = true; },
             setTeam(nextTeam) {
                 this.team = nextTeam;
                 this._teamColor = nextTeam === 'red' ? 0xcc3333 : 0x3355cc;
@@ -2533,8 +2543,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 this.endGame();
             } else if (!isClient && this.roundRestartTimer <= 0) {
                 if (this._overtimeExtends > 0 && shouldEndOvertime({
-                    redScore: this.scoreboard.redScore,
-                    blueScore: this.scoreboard.blueScore,
+                    ...this._overtimeScore(),
                     roundsExtended: this._overtimeExtends
                 })) {
                     this.endGame();
@@ -2544,8 +2553,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                     this.endGame();
                 } else if (this.scoreboard.isTimeUp() || this.scoreboard.isMaxRounds()) {
                     if (shouldStartOvertime({
-                        redScore: this.scoreboard.redScore,
-                        blueScore: this.scoreboard.blueScore,
+                        ...this._overtimeScore(),
                         timeUp: this.scoreboard.isTimeUp(),
                         maxRounds: this.scoreboard.isMaxRounds()
                     }) && this._overtimeExtends < 8) {
@@ -4361,13 +4369,19 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         return false;
     }
 
+    // FFA awards individual points only, so its "tie" is the top two players' scores
+    // (the same comparison endGame uses to pick the FFA winner).
+    _overtimeScore() {
+        if (!this._ffa) return { redScore: this.scoreboard.redScore, blueScore: this.scoreboard.blueScore };
+        const [first = 0, second = 0] = [...this.scoreboard.players.values()]
+            .map(entry => entry.score).sort((a, b) => b - a);
+        return { redScore: first, blueScore: second };
+    }
+
     // What the ROUND_END timer will do on expiry — same decisions, same order as
     // the host branch in update(). Only the solo final-round hand-off reads it.
     _roundEndOutcome() {
-        const score = {
-            redScore: this.scoreboard.redScore,
-            blueScore: this.scoreboard.blueScore
-        };
+        const score = this._overtimeScore();
         const timeUp = this.scoreboard.isTimeUp();
         const maxRounds = this.scoreboard.isMaxRounds();
         return roundEndOutcome({
@@ -4383,10 +4397,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
     }
 
     _roundEndStatusText(curSec) {
-        const score = {
-            redScore: this.scoreboard.redScore,
-            blueScore: this.scoreboard.blueScore
-        };
+        const score = this._overtimeScore();
         const overtimeComplete = this._overtimeExtends > 0 && shouldEndOvertime({
             ...score,
             roundsExtended: this._overtimeExtends
@@ -4739,8 +4750,10 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         if (this._respawnTimer) { clearTimeout(this._respawnTimer); this._respawnTimer = null; }
         const countdown = (n) => {
             this.ui.showMessage(t('match.ballReturns', { n }), 1000);
-            this._respawnTimer = setTimeout(() => {
+            const tick = () => {
                 this._respawnTimer = null;
+                // Paused: hold the countdown; dropping it left the resumed round without a ball.
+                if (this.state === STATES.PAUSED) { this._respawnTimer = setTimeout(tick, 250); return; }
                 if (this.state !== STATES.PLAYING) return;
                 if (n <= 1) {
                     if (this.ball.active) return;
@@ -4757,7 +4770,8 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 } else {
                     countdown(n - 1);
                 }
-            }, 1000);
+            };
+            this._respawnTimer = setTimeout(tick, 1000);
         };
         countdown(3);
     }
@@ -6085,6 +6099,15 @@ spawnPowerUp() {
         }
     }
 
+    // Mirrors the local rule (main.js class picker): one class change per round while playing.
+    _acceptRemoteCharChange(p) {
+        if (!this.network?.isHost || this.state !== STATES.PLAYING || !p._charIdKnown) return true;
+        const round = Number(this.scoreboard?.roundNum) || 0;
+        if (p._charChangeRound === round) return false;
+        p._charChangeRound = round;
+        return true;
+    }
+
     updateRemotePlayer(playerId, data, peerId = data.peerId || playerId) {
         if (playerId === this.network?.playerId || peerId === this.network?.peer?.id) return;
         // A spectator is never a remote player, whatever a packet claims.
@@ -6106,11 +6129,18 @@ spawnPowerUp() {
         // Sender host-clock stamp → jitter-free sample time; unstamped packets use arrival.
         const arrival = this.network?.hostNow?.() ?? performance.now();
         const stamp = this.network?.stampToHostTime?.(data.t, arrival);
-        this._pushPosBuffer(p, data.x, data.y, data.z, Number.isFinite(stamp) ? stamp : arrival,
+        const sampleTime = Number.isFinite(stamp) ? stamp : arrival;
+        if (this.network?.isHost) {
+            // Dead players respawn anywhere; alive ones must move at a reachable speed.
+            if (p.alive === false) p._moveAnchor = null;
+            else if (!acceptRemoteStep(p._moveAnchor ||= {}, data.x, data.z, sampleTime)) return;
+        }
+        this._pushPosBuffer(p, data.x, data.y, data.z, sampleTime,
             data.vx, data.vy, data.vz, data.ry, data.vx !== undefined, arrival);
         p.lastPacketTime = performance.now();
         if (!p._interp) p.group.rotation.y = data.ry || 0;
-        p.team = data.team || p.team;
+        // Host owns team assignment (join balance + teamChange); a movement report cannot move teams.
+        if (!this.network?.isHost) p.team = data.team || p.team;
         // Position packets are movement reports, not authority to heal or revive.
         // Guests still reconcile the host's snapshots; the host keeps its own life state.
         if (!this.network?.isHost) {
@@ -6119,10 +6149,11 @@ spawnPowerUp() {
         }
         // A knocked-out body stays up until _updateKnockouts hides it (G6).
         p.group.visible = p.alive || p._koActive === true;
-        if (data.charId && data.charId !== p.charId) {
+        if (data.charId && data.charId !== p.charId && this._acceptRemoteCharChange(p)) {
             p.charId = data.charId;
             p.rig?.setCharacter(data.charId);
         }
+        if (data.charId) p._charIdKnown = true;
         if (data.knifeId && data.knifeId !== p.knifeId && KNIVES[data.knifeId]) {
             p.knifeId = data.knifeId;
             p.setKnifeStyle?.(KNIVES[data.knifeId]);
@@ -6296,7 +6327,12 @@ spawnPowerUp() {
 
         if (hasAim) p.aimDir.set(data.ax, data.ay, data.az).normalize();
 
-        let attackPos = new THREE.Vector3(data.x ?? p.position.x, data.y ?? p.position.y, data.z ?? p.position.z);
+        // The reported origin is a hint: bound it to the host-tracked pose (newest accepted
+        // movement sample) plus a latency allowance.
+        const samples = p._interp?.samples;
+        const hostPose = samples?.length ? samples[samples.length - 1] : p.position;
+        let attackPos = new THREE.Vector3();
+        clampAttackOrigin(data, hostPose, data.ping, attackPos);
         const netcode = normalizeNetcode(this.experimentalNetcode);
         if (netcode.enabled && p._posBuffer?.length > 1) {
             const rewind = rewindSnapshot(p._posBuffer, now, data.ping, netcode.lagCompensationMs);
@@ -6432,6 +6468,7 @@ spawnPowerUp() {
         // Gameplay loadouts are not synchronized yet. Validate the real catalog
         // and cooldown without inventing a default slot that rejects valid skills.
         if (!Object.hasOwn(SKILLS, skillId)) return;
+        if (!claimMatchSkill(p, skillId, `${this.matchId}:${this.scoreboard?.roundNum}`)) return;
         const target = this.ball.targetPlayer;
         // Remote player bir Player instance'ı değil — useSkill fonksiyonunu doğrudan çağır.
         const ok = useSkill(p, skillId, { ball: this.ball, target, game: this });
@@ -6941,7 +6978,9 @@ spawnPowerUp() {
         if (!this._hotPotato) this._resetHotPotato();
         const target = this.ball.active ? this.ball.targetPlayer : null;
         const targetId = this._hotPotatoEntityId(target);
-        if (target?.alive !== false && targetId && targetId !== this._hotPotato.holderId) {
+        // Inactive (exploded/reset) re-arms even when the new target is the old holder.
+        if (target?.alive !== false && targetId
+            && (!this._hotPotato.active || targetId !== this._hotPotato.holderId)) {
             transferHotPotato(this._hotPotato, {
                 id: targetId,
                 name: target.name || this.playerName,

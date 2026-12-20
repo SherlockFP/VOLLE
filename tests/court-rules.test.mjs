@@ -1,5 +1,6 @@
 // Cross-court rule: in team modes players (local, remote-on-host, bots) stay on their
 // own half unless the host allowed crossing. FFA / Goal Rush / practice are free.
+import * as netAuthority from '../js/net-authority.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -56,7 +57,7 @@ test('Game.getCourtConfinementSide follows mode, state and the host setting', ()
 });
 
 test('host clamps a remote player report that crosses the midline (and relays the clamped value)', () => {
-    const update = compileGameMethod('updateRemotePlayer', { clampToCourtHalf, performance: { now: () => 1000 }, KNIVES: {} });
+    const update = compileGameMethod('updateRemotePlayer', { ...netAuthority, clampToCourtHalf, performance: { now: () => 1000 }, KNIVES: {} });
     const pushed = [];
     const relayed = [];
     const remote = { team: 'red', radius: 0.7, alive: true, hp: 100, group: { rotation: {}, visible: true }, aimDir: { set() { return this; }, normalize() {} } };
@@ -75,6 +76,7 @@ test('host clamps a remote player report that crosses the midline (and relays th
     update.call(makeGame(false), 'player-r', { x: 0, y: 1.7, z: 6, team: 'red' }, 'peer-r');
     assert.equal(pushed.at(-1), -0.7);
     assert.equal(relayed.at(-1).z, -0.7, 'spectator relay carries the authoritative position');
+    remote._moveAnchor = null; // separate scenario: a same-instant 6.7 m jump fails the speed check
     update.call(makeGame(true), 'player-r', { x: 0, y: 1.7, z: 6, team: 'red' }, 'peer-r');
     assert.equal(pushed.at(-1), 6, 'crossing allowed');
     update.call(makeGame(false, false), 'player-r', { x: 0, y: 1.7, z: 6, team: 'red' }, 'peer-r');
@@ -82,7 +84,7 @@ test('host clamps a remote player report that crosses the midline (and relays th
 });
 
 test('a remote packet cannot turn a spectator into a player', () => {
-    const update = compileGameMethod('updateRemotePlayer', { clampToCourtHalf, performance: { now: () => 0 }, KNIVES: {} });
+    const update = compileGameMethod('updateRemotePlayer', { ...netAuthority, clampToCourtHalf, performance: { now: () => 0 }, KNIVES: {} });
     let added = 0;
     update.call({
         network: { isHost: true, playerId: 'host', peer: { id: 'hp' } },
