@@ -141,6 +141,7 @@ function buildFoundry(ctx, kit) {
         g.fillStyle = 'rgba(30,24,20,0.8)';
         for (const p of [10, 64, 118]) for (const q of [10, 118]) { g.fillRect(p - 2, q - 2, 4, 4); g.fillRect(q - 2, p - 2, 4, 4); }
     });
+    if (panel) panel.wrapS = panel.wrapT = THREE.RepeatWrapping;
 
     // --- hall apron, walls, columns, roof ------------------------------------------
     const plate = kit.canvasTexture(ctx, 256, 256, (g, w, h) => {
@@ -356,7 +357,7 @@ function buildFoundry(ctx, kit) {
             const d = hd * 2 + 0.06;
             if (skin === 'deck' || skin === 'stair') {
                 steel.add(box(w, h - 0.3, d), x, (h - 0.3) / 2, z, { color: 0x8a7e74 });
-                steel.add(box(w + 0.1, 0.3, d + 0.1), x, h - 0.15, z, { color: 0xb0a8a0 });
+                steel.add(box(w + 0.1, 0.3, d + 0.1), x, h - 0.15, z, { color: 0xb0a8a0, uvScale: [w / 1.5, d / 1.5] });
                 // Hazard-yellow lip on the net-facing edge reads from mid.
                 glow.add(box(w + 0.12, 0.08, 0.22), x, h + 0.01, z - Math.sign(z) * (d / 2 - 0.1), { color: 0xffc030 });
                 if (skin === 'deck') {
