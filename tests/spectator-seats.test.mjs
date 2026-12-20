@@ -21,8 +21,10 @@ const moduleSource = arenaSource
     .replace(/^import \{ getTexture, clearTextureCache \} from '\.\/procedural-textures\.js';?[\r\n]*/m, 'const getTexture = () => null; const clearTextureCache = () => {};\n')
     .replace(/^import \{ withTeamPalette, teamCourtMaterial \} from '\.\/team-colors\.js';?[\r\n]*/m, 'const withTeamPalette = config => config; const teamCourtMaterial = () => null;\n')
     .replace(/^import \{ loadArenaDecor, disposeArenaDecor, preloadTrophyTemplate \} from '\.\/arena-decor\.js';?[\r\n]*/m, 'const loadArenaDecor = async () => null; const disposeArenaDecor = () => {}; const preloadTrophyTemplate = () => {};\n')
-    .replace(/^import \{ loadSkyboxTexture, resolveFogColor \} from '\.\/skybox-loader\.js';?[\r\n]*/m, 'const loadSkyboxTexture = async () => null; const resolveFogColor = (hex) => hex;\n');
-assert.equal(/^import /m.test(moduleSource), false, 'arena.js must stay loadable by the arena test transform');
+    .replace(/^import \{ loadSkyboxTexture, resolveFogColor \} from '\.\/skybox-loader\.js';?[\r\n]*/m, 'const loadSkyboxTexture = async () => null; const resolveFogColor = (hex) => hex;\n')
+    .replace("from './map-packs/index.js'", `from '${new URL('../js/map-packs/index.js', import.meta.url).href}'`);
+// The map-pack layer is import-safe (no three/DOM) and is loaded for real.
+assert.equal(/^import (?!.*map-packs\/index\.js)/m.test(moduleSource), false, 'arena.js must stay loadable by the arena test transform');
 const { MAPS } = await import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`);
 
 const playable = Object.entries(MAPS).filter(([, config]) => !config.practiceOnly && !config.isCosmeticStudio);

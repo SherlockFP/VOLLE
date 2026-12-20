@@ -178,10 +178,24 @@ const MIME = {
 const lobbies = new Map(); // code -> { code, name, players, spectators, map, mode, hostName, updatedAt }
 // Mirrors MAX_LOBBY_SPECTATORS in js/network.js (host-side P2P cap).
 const MAX_LOBBY_SPECTATORS = 16;
+// Map packs are one file per map, named after the id (js/map-packs/<id>.js,
+// docs/MAP_PACKS.md); the client pool is js/sports.js.
+function mapPackIds() {
+    const infra = new Set(['index.js', 'pack-kit.js', 'validate.js']);
+    try {
+        return fs.readdirSync(path.join(__dirname, 'js', 'map-packs'))
+            .filter(file => /^[a-z][a-z0-9_]+\.js$/.test(file) && !infra.has(file))
+            .map(file => file.slice(0, -3));
+    } catch {
+        return [];
+    }
+}
 const LOBBY_SPORTS = Object.freeze({
     dodgeball: Object.freeze({
         rulesets: new Set(['classic', 'speedball', 'lowgrav', 'instagib', 'tanky', 'multiball', 'tiny', 'giant', 'freeze', 'hotpotato', 'ffa', 'competitive', 'rally_duel', 'pinball', 'goal_rush']),
-        maps: new Set(['beach', 'beach_open', 'industrial', 'space', 'neon', 'circuit_dome', 'dojo', 'colosseum', 'volcano', 'ice', 'cloud', 'jungle', 'cyber', 'canyon', 'pillar', 'lava', 'crystal', 'mecha', 'atlantis', 'minecraft', 'esport_arena', 'dropworks', 'grand_stadium', 'mega_pinball', 'temple_sym', 'aquarium', 'museum', 'casino', 'subway']),
+        maps: new Set(['beach', 'beach_open', 'industrial', 'space', 'neon', 'circuit_dome', 'dojo', 'colosseum', 'volcano', 'ice', 'cloud', 'jungle', 'cyber', 'canyon', 'pillar', 'lava', 'crystal', 'mecha', 'atlantis', 'minecraft', 'esport_arena', 'dropworks', 'grand_stadium', 'mega_pinball', 'temple_sym', 'aquarium', 'museum', 'casino', 'subway',
+            'neon_rooftop', 'sunken_temple', 'orbital_station', 'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
+            ...mapPackIds()]),
         defaultRulesetId: 'classic', defaultMapId: 'beach_open', maxPlayers: 8
     }),
     volleyball: Object.freeze({

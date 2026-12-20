@@ -2196,6 +2196,12 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 eliminated = true;
                 continue;
             }
+            // Map-pack hazards chip and knock back but never eliminate (one-hit modes: knockback only).
+            const dynamicDamage = Math.min(this.arena.dynamics?.hazardDamage(player) || 0, (player.hp || 0) - 1);
+            if (dynamicDamage > 0 && this._applyHazardDamage(player, dynamicDamage)) {
+                eliminated = true;
+                continue;
+            }
             const hazard = this.arena.getHazardAt?.(player.getPosition());
             player._hazardMoveMul = hazard?.slow || 1;
             if (hazard?.kind !== 'lava') {
@@ -2206,22 +2212,26 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             player._hazardDamageTimer = (player._hazardDamageTimer || 0) - dt;
             if (player._hazardDamageTimer > 0) continue;
             player._hazardDamageTimer = 0.5;
-            const lethal = player.takeDamage(hazard.damage);
-            player.drawHpBar?.();
             if (player === this.player) this.ui.showMessage?.(t('match.lava'), 500);
-            if (lethal) {
-                player.die?.();
-                player.alive = false;
-                if (player !== this.player && player.group) player.group.visible = false;
-                this.scoreboard.recordDeath(player.name || this.playerName);
-                this.spawnDeathExplosion(player.getPosition(), player.team);
-                eliminated = true;
-            }
+            if (this._applyHazardDamage(player, hazard.damage)) eliminated = true;
         }
         if (eliminated && this._checkTeamElimination()) {
             this.setState(STATES.ROUND_END);
             this.roundRestartTimer = this.roundRestartDelay;
         }
+    }
+
+    // Host-side map hazard hit (lava, map-pack hazards). True when it killed.
+    _applyHazardDamage(player, damage) {
+        const lethal = player.takeDamage(damage);
+        player.drawHpBar?.();
+        if (!lethal) return false;
+        player.die?.();
+        player.alive = false;
+        if (player !== this.player && player.group) player.group.visible = false;
+        this.scoreboard.recordDeath(player.name || this.playerName);
+        this.spawnDeathExplosion(player.getPosition(), player.team);
+        return true;
     }
 
     getEnemyTargets(team, self = null) {
@@ -2445,6 +2455,17 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
 
         // Time scale (console: sv_timescale)
         if (this._timeScale && this._timeScale !== 1) dt *= this._timeScale;
+
+        // Map-pack dynamics (js/map-dynamics.js): state = f(host clock), so every
+        // peer agrees; each peer only pushes the bodies it simulates.
+        if (this.arena.dynamics) {
+            const playing = this.state === STATES.PLAYING;
+            const authority = !this.network?.connected || this.network.isHost;
+            this.arena.dynamics.update((this.network?.hostNow?.() ?? performance.now()) / 1000, dt, {
+                bodies: playing ? (authority ? [this.player, ...this.bots] : [this.player]).filter(p => p?.alive) : [],
+                ball: playing && authority && this.ball?.active ? this.ball : null
+            });
+        }
 
         // ponytail: pending-lethal-hit grace window is timeout-based, handled
         // Tick kill-confirm burn windows (damage bonus after elimination)

@@ -7,9 +7,11 @@ const start = source.indexOf('export const ARENA_PRESENTATION_PROFILES');
 const end = source.indexOf('// Daha b', start);
 assert.ok(start >= 0 && end > start, 'arena presentation profile block missing');
 const profileSource = source.slice(start, end).replaceAll('export ', '');
+// Map packs contribute their profiles via packTable('presentation'); stubbed empty here.
 const { ARENA_PRESENTATION_PROFILES, arenaPresentationProfile } = new Function(
+    'packTable',
     `${profileSource}\nreturn { ARENA_PRESENTATION_PROFILES, arenaPresentationProfile };`
-)();
+)(() => ({}));
 
 test('arena presentation profiles lock the approved exposure, sun, and bloom channels', () => {
     assert.deepEqual(ARENA_PRESENTATION_PROFILES.default,

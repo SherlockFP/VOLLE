@@ -7,8 +7,10 @@ import { getTexture, clearTextureCache } from './procedural-textures.js';
 import { withTeamPalette, teamCourtMaterial } from './team-colors.js';
 import { loadArenaDecor, disposeArenaDecor, preloadTrophyTemplate } from './arena-decor.js';
 import { loadSkyboxTexture, resolveFogColor } from './skybox-loader.js';
+import { MAP_PACKS, packTable, packDisplayName, createMapDynamics } from './map-packs/index.js';
 
 export const ARENA_PRESENTATION_PROFILES = Object.freeze({
+    ...packTable('presentation'),
     default: Object.freeze({ exposure: 1.10, sun: 1.80, bloomRadius: 0.22, bloomThreshold: 0.78 }),
     // Keep the open court vivid without bleaching the ball, players, or net into
     // the bright horizon. Strength remains quality-owned (including low=off).
@@ -891,6 +893,7 @@ const PARKOUR_CHAIN = Object.freeze([
 // quadrant anchor { x, z } (the step's centre) where a map's own props or
 // hazards sit on the default spot; `flip` runs the chain toward the centre.
 export const PARKOUR_THEMES = Object.freeze({
+    ...packTable('parkour'),
     beach: { style: 'wood', body: 0xb98652, cap: 0xf0d7a0 },
     beach_open: { style: 'wood', body: 0xc28e5c, cap: 0xf4c56f, anchor: { x: 11, z: 9 } },
     industrial: { style: 'container', body: 0x5c6b7a, cap: 0xf2b134 },
@@ -1056,6 +1059,24 @@ export const MAP_THEMES = {
     classic:      { '--ui-primary': '#457bca', '--ui-secondary': '#6fa8dc', '--ui-bg': '#0f0f23', '--ui-accent': '#ff8800' }
 };
 
+// Map packs (js/map-packs/, contract in docs/MAP_PACKS.md): the mutable
+// per-map tables are filled here; the frozen ones spread packTable(field) as
+// their first entries. The display name follows the UI language.
+function registerMapPacks() {
+    for (const pack of MAP_PACKS) {
+        if (Object.hasOwn(MAPS, pack.id)) continue;
+        const config = ensureMapMetadata(JSON.parse(JSON.stringify(pack.map)));
+        Object.defineProperty(config, 'name', {
+            enumerable: true, configurable: true,
+            get: () => packDisplayName(pack)
+        });
+        MAPS[pack.id] = config;
+        GAMEPLAY_LAYOUTS[pack.id] = pack.layout;
+        MAP_THEMES[pack.id] = packTable('theme')[pack.id];
+    }
+}
+registerMapPacks();
+
 // Per-map lighting presets (map-art pass). `sun` is the direction TOWARD the
 // sun/moon: it places the shadow-casting DirectionalLight and the sky-dome
 // disc, so shadows and the visible sun agree. Hemisphere/ambient retint the
@@ -1064,6 +1085,7 @@ export const MAP_THEMES = {
 // original rig back on every switch (captured once in _applyLighting).
 // Sun intensity stays owned by ARENA_PRESENTATION_PROFILES.
 export const MAP_LIGHTING = Object.freeze({
+    ...packTable('lighting'),
     beach_open: Object.freeze({ sun: [-0.55, 0.6, -0.58], sunColor: 0xffe2b8, hemiSky: 0x9fd8ff, hemiGround: 0xf2c78f, hemiIntensity: 0.5, ambient: 0x9fb4d8, ambientIntensity: 0.5, fogNear: 70, fogFar: 240 }),
     industrial: Object.freeze({ sun: [0.35, 0.85, 0.4], sunColor: 0xf2f6ff, hemiSky: 0xdfe8f5, hemiGround: 0x8a8f98, hemiIntensity: 0.55, ambient: 0x9aa8bc, ambientIntensity: 0.55, fogNear: 55, fogFar: 210 }),
     neon: Object.freeze({ sun: [-0.3, 0.7, 0.5], sunColor: 0xd2b4ff, hemiSky: 0x8a6ad8, hemiGround: 0x2a1840, hemiIntensity: 0.5, ambient: 0x6a5a9a, ambientIntensity: 0.55, fogNear: 45, fogFar: 180 }),
@@ -1090,6 +1112,7 @@ export function mapLightingPreset(mapId) {
 // ensureMapMetadata): sun/moon disc, cloud cover, optional stars. Merged over
 // config.sky in buildSkybox. Nothing here touches gameplay.
 export const MAP_SKY_STYLE = Object.freeze({
+    ...packTable('sky'),
     beach: Object.freeze({ sun: true, sunColor: 0xfff0c8, cloudAmount: 0.34 }),
     industrial: Object.freeze({ sun: true, sunColor: 0xfff4e0, cloudAmount: 0.45 }),
     space: Object.freeze({ sun: true, sunColor: 0xfff8e8, cloudAmount: 0, stars: 1 }),
@@ -1130,6 +1153,7 @@ export function skyIsNight(horizonColor, topColor) {
 // space, underwater); maps missing here (custom maps) keep config.weather.
 // config.weather stays the map's signature weather for the lobby carousel.
 export const MAP_WEATHER_POOLS = Object.freeze({
+    ...packTable('weather'),
     beach: Object.freeze({ rain: 0.25 }),
     beach_open: Object.freeze({ rain: 0.25 }),
     industrial: Object.freeze({ rain: 0.3 }),
@@ -1204,6 +1228,7 @@ export function rollMapWeather(mapId, seed = 0, config = MAPS[mapId]) {
 // subway) show no outside; the space station and rooftop maps already carry
 // their own horizon art.
 export const MAP_BACKDROPS = Object.freeze({
+    ...packTable('backdrop'),
     beach: 'resort', beach_open: 'resort', industrial: 'factory', space: 'space',
     neon: 'city_night', circuit_dome: 'cyber_city', dojo: 'dojo', colosseum: 'roman',
     volcano: 'volcanic', ice: 'alpine', cloud: 'sky_islands', jungle: 'jungle',
@@ -1220,7 +1245,8 @@ export const MAP_BACKDROPS = Object.freeze({
 // IDENTITY_BUILDERS / POLISH_BUILDERS in js/map-art/index.js.
 export const MAP_ART_IDENTITY = Object.freeze([
     'neon_rooftop', 'sunken_temple', 'orbital_station',
-    'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden'
+    'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
+    ...Object.keys(packTable('art'))
 ]);
 export const MAP_ART_POLISH = Object.freeze([
     'beach_open', 'industrial', 'neon', 'grand_stadium', 'pillar', 'circuit_dome', 'volcano', 'mecha'
@@ -1431,6 +1457,9 @@ export class Arena {
             this.buildGameplayLayout();
             this.buildParkour();
         }
+        // Map-pack dynamics are the map's mechanics: built whether or not the
+        // per-match cover roll (propsEnabled) is on.
+        this.dynamics = createMapDynamics(this, MAP_PACKS.find(pack => pack.id === this.mapId)?.dynamics, THREE);
         if (!this.config.isCosmeticStudio) this.buildSpectatorStands();
         this.buildHazardVisuals();
         // Generic open-world env for open-sided maps without specific theming
@@ -5703,6 +5732,8 @@ varying float vNearFade;`)
         this._embers = null;
         this._sceneParticles = null;
         this._mapAnimators = null;
+        this.dynamics?.dispose();
+        this.dynamics = null;
         this.jumpPads = null;
         this.cosmeticStudio = null;
         if (this.weather) { this.weather.dispose(); this.weather = null; }

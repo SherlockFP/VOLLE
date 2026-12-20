@@ -1,6 +1,7 @@
 // sports.js — canonical top-level sport routing for menus and lobby metadata.
 // Match simulation remains owned by Game/GAME_MODES; Volleyball is intentionally
 // feature-gated until its own authoritative rally controller exists.
+import { MAP_PACK_IDS } from './map-packs/index.js';
 
 export const SPORT_IDS = Object.freeze({
     DODGEBALL: 'dodgeball',
@@ -20,7 +21,8 @@ const DODGEBALL_MAPS = Object.freeze([
     'esport_arena', 'dropworks', 'grand_stadium', 'mega_pinball', 'temple_sym',
     'aquarium', 'museum', 'casino', 'subway',
     'neon_rooftop', 'sunken_temple', 'orbital_station',
-    'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden'
+    'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
+    ...MAP_PACK_IDS
 ]);
 
 export const SPORTS = Object.freeze({

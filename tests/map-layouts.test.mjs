@@ -57,7 +57,8 @@ const moduleSource = source
     .replace(/^import \{ getTexture, clearTextureCache \} from '\.\/procedural-textures\.js';?[\r\n]*/m, 'const getTexture = () => null; const clearTextureCache = () => {};\n')
     .replace(/^import \{ withTeamPalette, teamCourtMaterial \} from '\.\/team-colors\.js';?[\r\n]*/m, 'const withTeamPalette = config => config; const teamCourtMaterial = () => null;\n')
     .replace(/^import \{ loadArenaDecor, disposeArenaDecor, preloadTrophyTemplate \} from '\.\/arena-decor\.js';?[\r\n]*/m, 'const loadArenaDecor = async () => null; const disposeArenaDecor = () => {}; const preloadTrophyTemplate = () => {};\n')
-    .replace(/^import \{ loadSkyboxTexture, resolveFogColor \} from '\.\/skybox-loader\.js';?[\r\n]*/m, 'const loadSkyboxTexture = async () => null; const resolveFogColor = (hex) => hex;\n');
+    .replace(/^import \{ loadSkyboxTexture, resolveFogColor \} from '\.\/skybox-loader\.js';?[\r\n]*/m, 'const loadSkyboxTexture = async () => null; const resolveFogColor = (hex) => hex;\n')
+    .replace("from './map-packs/index.js'", `from '${new URL('../js/map-packs/index.js', import.meta.url).href}'`);
 assert.equal(moduleSource.includes("from 'three'"), false, 'THREE import replaced by the stub');
 
 const {
@@ -76,7 +77,9 @@ const MAX_TEAM_SPAWNS = 8;
 const FLAGSHIP_MAPS = ['pillar', 'circuit_dome', 'volcano', 'mecha'];
 const LANDMARK_MAPS = ['sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden'];
 const ART_PASS_MAPS = ['neon_rooftop', 'sunken_temple', 'orbital_station', ...LANDMARK_MAPS];
-const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS];
+// Map packs (js/map-packs/) each ship a layout too and are held to the same rules.
+const { MAP_PACK_IDS } = await import('../js/map-packs/index.js');
+const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS, ...MAP_PACK_IDS];
 
 function build(id) {
     const config = MAPS[id];

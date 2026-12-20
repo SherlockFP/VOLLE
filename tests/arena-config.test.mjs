@@ -11,7 +11,8 @@ const moduleSource = arenaSource
     .replace(/^import \{ getTexture, clearTextureCache \} from '\.\/procedural-textures\.js';?[\r\n]*/m, 'const getTexture = () => null; const clearTextureCache = () => {};\n')
     .replace(/^import \{ withTeamPalette, teamCourtMaterial \} from '\.\/team-colors\.js';?[\r\n]*/m, 'const withTeamPalette = config => config; const teamCourtMaterial = () => null;\n')
     .replace(/^import \{ loadArenaDecor, disposeArenaDecor, preloadTrophyTemplate \} from '\.\/arena-decor\.js';?[\r\n]*/m, 'const loadArenaDecor = async () => null; const disposeArenaDecor = () => {}; const preloadTrophyTemplate = () => {};\n')
-    .replace(/^import \{ loadSkyboxTexture, resolveFogColor \} from '\.\/skybox-loader\.js';?[\r\n]*/m, 'const loadSkyboxTexture = async () => null; const resolveFogColor = (hex) => hex;\n');
+    .replace(/^import \{ loadSkyboxTexture, resolveFogColor \} from '\.\/skybox-loader\.js';?[\r\n]*/m, 'const loadSkyboxTexture = async () => null; const resolveFogColor = (hex) => hex;\n')
+    .replace("from './map-packs/index.js'", `from '${new URL('../js/map-packs/index.js', import.meta.url).href}'`);
 
 assert.equal(moduleSource.includes("from 'three'"), false);
 assert.equal(moduleSource.includes("from './weather.js'"), false);

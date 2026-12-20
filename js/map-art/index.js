@@ -12,6 +12,8 @@ import { buildSunbakedBazaarArt } from './landmark-bazaar.js';
 import { buildHarborNightworksArt } from './landmark-harbor.js';
 import { buildAlpineResearchArt } from './landmark-alpine.js';
 import { buildJadeGardenArt } from './landmark-jade.js';
+import * as kit from './kit.js';
+import { MAP_PACKS } from '../map-packs/index.js';
 
 // Identity scenery for the new maps is built on every tier (Low gets a static,
 // thinner version); the polish layer for existing maps is medium/high only.
@@ -22,7 +24,9 @@ export const IDENTITY_BUILDERS = Object.freeze({
     sunbaked_bazaar: buildSunbakedBazaarArt,
     harbor_nightworks: buildHarborNightworksArt,
     alpine_research: buildAlpineResearchArt,
-    jade_garden: buildJadeGardenArt
+    jade_garden: buildJadeGardenArt,
+    // Map packs: art(ctx, kit) gets the kit module (THREE, instanced, GeoBatch...).
+    ...Object.fromEntries(MAP_PACKS.filter(pack => pack.art).map(pack => [pack.id, ctx => pack.art(ctx, kit)]))
 });
 
 export function hasMapArt(mapId, tier) {
