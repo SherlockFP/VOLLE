@@ -18,9 +18,25 @@ const jet = (x, z, start, halfWidth, halfDepth) => Object.freeze({
     period: CHIME, start, duration: 1.4, warn: 2, damage: 15, knockback: 15, color: 0x7fdcff
 });
 
+// Fountain on the net: ring jets first, then the centre jet.
+const JETS = Object.freeze([
+    jet(0, 0, 9, 6, 2.5),
+    ...pairZ(jet(-10, -6, 6, 2, 2)),
+    ...pairZ(jet(10, -6, 6, 2, 2))
+]);
+
 const cart = x => pairZ({
     type: 'movingCover', halfWidth: 1.3, halfDepth: 2.6, height: 2.2, period: 14,
     path: [{ x, z: -14 }, { x, z: -44 }], color: 0xc8843c, emissive: 0x4a2408
+});
+
+// Flower barrows roll across each half (z = ±33, x 7..25, clear of all static
+// cover and the auto parkour at x ±32..37): mid cover that is there even when
+// the per-match cover roll is off. Waist-high: blocks a low throw, hop onto it.
+const BARROW_Z = 33;
+const barrow = sx => pairZ({
+    type: 'movingCover', halfWidth: 2, halfDepth: 1.2, height: 1.5, period: 14,
+    path: [{ x: sx * 7, z: -BARROW_Z }, { x: sx * 25, z: -BARROW_Z }], color: 0x8a5a7a, emissive: 0x3a1430
 });
 
 export default Object.freeze({
@@ -33,7 +49,7 @@ export default Object.freeze({
         floorMaterial: Object.freeze({ roughness: 0.7, metalness: 0.05, emissiveIntensity: 0.12 }),
         openAir: true, size: 'xxl', weather: 'clear',
         gameplay: Object.freeze({
-            mechanics: Object.freeze(['fountain-chime-jets', 'market-carts', 'stall-canopies']),
+            mechanics: Object.freeze(['fountain-chime-jets', 'market-carts', 'flower-barrows', 'stall-canopies']),
             fallDeathY: -12, playerSpawnZ: 64
         })
     }),
@@ -60,13 +76,13 @@ export default Object.freeze({
     lighting: Object.freeze({ sun: [0.4, 0.6, 0.65], sunColor: 0xb4c0ff, hemiSky: 0x7a6aaa, hemiGround: 0x6a4428,
         hemiIntensity: 0.85, ambient: 0x8a7a9a, ambientIntensity: 0.8, fogNear: 110, fogFar: 380 }),
     dynamics: Object.freeze([
-        // Fountain on the net: ring jets first, then the centre jet.
-        jet(0, 0, 9, 6, 2.5),
-        ...pairZ(jet(-10, -6, 6, 2, 2)),
-        ...pairZ(jet(10, -6, 6, 2, 2)),
+        ...JETS,
         // Market carts on the flank lanes.
         ...cart(-50),
-        ...cart(50)
+        ...cart(50),
+        // Flower barrows across the mid of each half.
+        ...barrow(-1),
+        ...barrow(1)
     ]),
     art: buildLanternOldTownArt,
     drawCallBudget: 120
@@ -493,20 +509,39 @@ function buildLanternOldTownArt(ctx, kit) {
             g.fillStyle = grad;
             g.fillRect(x - r, y - r, r * 2, r * 2);
         }
-        // Fountain basin: stone rim + water ring around the jets.
+        // Fountain basin: stone rim + water ring, wide enough to hold every jet.
         const cx = w / 2;
         const cy = h / 2;
+        const rx = 16.5 * ppm;
+        const rz = 12 * ppm;
         g.fillStyle = 'rgba(40,120,170,0.5)';
-        g.beginPath(); g.ellipse(cx, cy, 15 * ppm, 10.5 * ppm, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(cx, cy, rx, rz, 0, 0, Math.PI * 2); g.fill();
         g.strokeStyle = 'rgba(232,214,180,0.8)';
         g.lineWidth = 1.2 * ppm;
-        g.beginPath(); g.ellipse(cx, cy, 15 * ppm, 10.5 * ppm, 0, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.ellipse(cx, cy, rx, rz, 0, 0, Math.PI * 2); g.stroke();
         for (let k = 0; k < 24; k++) {
             const a = (k / 24) * Math.PI * 2;
             g.fillStyle = k % 2 ? 'rgba(224,176,80,0.35)' : 'rgba(255,240,210,0.3)';
             g.beginPath();
-            g.arc(cx + Math.cos(a) * 17.4 * ppm, cy + Math.sin(a) * 12.6 * ppm, 0.7 * ppm, 0, Math.PI * 2);
+            g.arc(cx + Math.cos(a) * (rx + 2.4 * ppm), cy + Math.sin(a) * (rz + 2.1 * ppm), 0.7 * ppm, 0, Math.PI * 2);
             g.fill();
+        }
+        // Jet grates: the exact footprint of every jet, so you know where the
+        // water comes up before the (brief) amber telegraph starts.
+        for (const el of JETS) {
+            const x0 = cx + (el.x - el.halfWidth) * ppm;
+            const z0 = cy + (el.z - el.halfDepth) * ppm;
+            const gw = el.halfWidth * 2 * ppm;
+            const gh = el.halfDepth * 2 * ppm;
+            g.fillStyle = 'rgba(14,22,30,0.55)';
+            g.fillRect(x0, z0, gw, gh);
+            g.strokeStyle = 'rgba(190,140,60,0.75)';
+            g.lineWidth = 0.3 * ppm;
+            g.strokeRect(x0, z0, gw, gh);
+            g.lineWidth = 0.12 * ppm;
+            for (let gx = x0 + 0.6 * ppm; gx < x0 + gw; gx += 0.6 * ppm) {
+                g.beginPath(); g.moveTo(gx, z0); g.lineTo(gx, z0 + gh); g.stroke();
+            }
         }
         // Cart lanes: worn wheel ruts along both flanks.
         g.strokeStyle = 'rgba(20,12,10,0.22)';
@@ -515,6 +550,13 @@ function buildLanternOldTownArt(ctx, kit) {
             g.beginPath();
             g.moveTo(w / 2 + (lx + off) * ppm, h / 2 - 47 * ppm);
             g.lineTo(w / 2 + (lx + off) * ppm, h / 2 + 47 * ppm);
+            g.stroke();
+        }
+        // Barrow tracks across each half.
+        for (const bz of [-BARROW_Z, BARROW_Z]) for (const off of [-0.8, 0.8]) for (const sx of [-1, 1]) {
+            g.beginPath();
+            g.moveTo(w / 2 + sx * 5 * ppm, h / 2 + (bz + off) * ppm);
+            g.lineTo(w / 2 + sx * 27 * ppm, h / 2 + (bz + off) * ppm);
             g.stroke();
         }
         g.fillStyle = 'rgba(255,235,200,0.16)';
