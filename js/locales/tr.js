@@ -1016,7 +1016,8 @@ export default {
     },
     earn: {
         promo: 'Tanıtım',
-        title: 'İzle ve Kazan'
+        title: 'İzle ve Kazan',
+        chip: 'İzle ve Kazan: +50 kredi (bugün {remaining}/{cap} hak)'
     },
     matchTips: {
         tip1: 'İpucu: her atıştan sonra yer değiştir.',

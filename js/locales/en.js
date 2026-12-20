@@ -1024,7 +1024,8 @@ export default {
     },
     earn: {
         promo: 'House Promo',
-        title: 'Watch & Earn'
+        title: 'Watch & Earn',
+        chip: 'Watch & Earn: +50 credits ({remaining}/{cap} left today)'
     },
     matchTips: {
         tip1: 'Tip: move after every throw.',

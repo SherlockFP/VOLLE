@@ -26,16 +26,16 @@ export function formatCountdown(ms) {
 }
 
 // offers: [{ offer, item }] resolved live deals; arrivals: catalog items flagged new.
-// Hero = the rarest unowned deal (ties: biggest discount), else the rarest new arrival.
-export function pickStorefrontHero(offers = [], arrivals = [], isOwned = () => false) {
-    const deals = offers.filter(entry => entry?.item && !isOwned(entry));
-    if (deals.length) {
-        const best = [...deals].sort((a, b) => rarityRank(b.item.rarity) - rarityRank(a.item.rarity)
-            || (Number(b.offer?.discount) || 0) - (Number(a.offer?.discount) || 0))[0];
-        return { ...best, source: 'deal' };
-    }
-    const fresh = arrivals.filter(item => item && !isOwned({ item }));
-    if (!fresh.length) return null;
-    const item = [...fresh].sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity) || (Number(b.price) || 0) - (Number(a.price) || 0))[0];
-    return { item, source: 'arrival' };
+// Hero carousel: unowned deals rarest first (ties: biggest discount), then the rarest
+// unowned new arrivals, one slot per item, at most `count`.
+export function pickStorefrontHeroes(offers = [], arrivals = [], isOwned = () => false, count = 3) {
+    const deals = offers.filter(entry => entry?.item && !isOwned(entry))
+        .sort((a, b) => rarityRank(b.item.rarity) - rarityRank(a.item.rarity)
+            || (Number(b.offer?.discount) || 0) - (Number(a.offer?.discount) || 0))
+        .map(entry => ({ ...entry, source: 'deal' }));
+    const fresh = arrivals.filter(item => item && !isOwned({ item }))
+        .sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity) || (Number(b.price) || 0) - (Number(a.price) || 0))
+        .map(item => ({ item, source: 'arrival' }));
+    const seen = new Set();
+    return [...deals, ...fresh].filter(entry => !seen.has(entry.item.id) && seen.add(entry.item.id)).slice(0, Math.max(0, count));
 }

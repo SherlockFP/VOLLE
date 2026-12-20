@@ -3,7 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formatCountdown, nextRotationAt, pickStorefrontHero, rarityRank } from '../js/shop-storefront.js';
+import { formatCountdown, nextRotationAt, pickStorefrontHeroes, rarityRank } from '../js/shop-storefront.js';
+
+const pickStorefrontHero = (offers, arrivals = [], isOwned = () => false) => pickStorefrontHeroes(offers, arrivals, isOwned, 1)[0] || null;
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -34,6 +36,16 @@ test('hero is the rarest unowned deal, ties broken by discount, else the rarest 
     assert.deepEqual([fallback.source, fallback.item.id], ['arrival', 'x']);
     assert.equal(pickStorefrontHero([], [], () => false), null);
     assert.ok(rarityRank('legendary') > rarityRank('epic') && rarityRank('nope') === 0);
+});
+
+test('hero carousel: deals first, then arrivals, no duplicates, capped', () => {
+    const deal = (id, rarity, discount) => ({ offer: { id, discount }, item: { id, rarity }, kind: 'cosmetic' });
+    const offers = [deal('a', 'rare', 30), deal('b', 'epic', 10)];
+    const arrivals = [{ id: 'b', rarity: 'legendary' }, { id: 'x', rarity: 'legendary' }, { id: 'y', rarity: 'rare' }];
+    const slots = pickStorefrontHeroes(offers, arrivals, () => false, 3);
+    assert.deepEqual(slots.map(slot => [slot.source, slot.item.id]), [['deal', 'b'], ['deal', 'a'], ['arrival', 'x']]);
+    assert.equal(pickStorefrontHeroes(offers, arrivals, () => false, 10).length, 4);
+    assert.deepEqual(pickStorefrontHeroes([], [], () => false), []);
 });
 
 test('shop opens on Featured, and the 3D stage only runs on tabs that show it', () => {
