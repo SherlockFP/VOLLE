@@ -10,11 +10,13 @@ test('encoding negotiation prefers brotli, honours q=0, falls back to identity',
     assert.equal(negotiateEncoding(undefined), null);
 });
 
-test('only text assets above 1 KiB are compressed; media passes through', () => {
+test('only text assets and GLB models above 1 KiB are compressed; media passes through', () => {
     assert.equal(shouldCompress('.js', 5000), true);
     assert.equal(shouldCompress('.js', 200), false);
     assert.equal(shouldCompress('.png', 500000), false);
-    assert.equal(shouldCompress('.glb', 500000), false);
+    assert.equal(shouldCompress('.mp3', 500000), false);
+    // GLB vertex buffers are uncompressed binary (3-12x smaller with brotli).
+    assert.equal(shouldCompress('.glb', 500000), true);
 });
 
 test('compressed output round-trips and is cached by content', () => {

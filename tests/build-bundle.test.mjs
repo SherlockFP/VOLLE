@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { resolveEntryHtml, isImmutableAsset, resolvePublicPath } = require('../server/static-policy.js');
+const { resolveEntryHtml, isImmutableAsset, resolvePublicPath, cacheControlFor } = require('../server/static-policy.js');
 
 test('rewriteIndexHtml drops the import map and dev entries and points at the bundle', async () => {
     const { rewriteIndexHtml } = await import('../scripts/build.mjs');
@@ -35,4 +35,13 @@ test('only hashed bundle files are immutable; dist is public, source maps includ
     assert.equal(isImmutableAsset('/js/main.js'), false);
     assert.ok(resolvePublicPath(process.cwd(), '/dist/app/volle-X.js'));
     assert.equal(resolvePublicPath(process.cwd(), '/dist/../data/accounts.db'), null);
+});
+
+test('cache policy: hashed bundle immutable, media cached with revalidation, pages always revalidated', () => {
+    assert.match(cacheControlFor('/dist/app/volle-XRLNFJEJ.js'), /immutable/);
+    assert.match(cacheControlFor('/assets/generated/volle-logo-512.png'), /max-age=3600, stale-while-revalidate/);
+    assert.match(cacheControlFor('/music/1.sfx'), /max-age=3600/);
+    for (const page of ['/index.html', '/css/style.css', '/js/main.js', '/sw.js', '/dist/index.html']) {
+        assert.equal(cacheControlFor(page), 'no-cache', page);
+    }
 });

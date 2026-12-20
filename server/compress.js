@@ -1,12 +1,16 @@
 'use strict';
 // Static-file compression (Node built-in zlib — no dependency). Text assets are
 // brotli- or gzip-encoded once and cached by content hash, so a 2 MB bundle costs one
-// compression per deploy, not per request. Media (png/webp/ogg/mp3/glb) is already
-// compressed and is sent as-is.
+// compression per deploy, not per request. Media (png/webp/ogg/mp3) is already
+// compressed and is sent as-is. GLB is not: its raw vertex buffers shrink 3-12x
+// (trophy 443 -> 99 KB, gym props 742 -> 62 KB).
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 
-const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.map', '.webmanifest', '.txt', '.md']);
+const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.map', '.webmanifest', '.txt', '.md', '.glb']);
+// Brotli 9 on a multi-MB model blocks the event loop for seconds; 5 is ~0.25 s/8 MB
+// and within ~2% of the size. Runs once per file per deploy (cached below).
+const LARGE_BYTES = 1024 * 1024;
 const MIN_BYTES = 1024;
 const CACHE_LIMIT_BYTES = 64 * 1024 * 1024;
 
@@ -46,8 +50,8 @@ class CompressionCache {
             return { body: cached, encoding };
         }
         const body = encoding === 'br'
-            ? zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } })
-            : zlib.gzipSync(data, { level: 9 });
+            ? zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: data.length > LARGE_BYTES ? 5 : 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } })
+            : zlib.gzipSync(data, { level: data.length > LARGE_BYTES ? 6 : 9 });
         if (body.length >= data.length) return { body: data, encoding: null };
         this.entries.set(key, body);
         this.bytes += body.length;
