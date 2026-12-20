@@ -7,7 +7,8 @@
 // Zones (per team): spawn lobby -> reception desks -> contested mid (revolving
 // doors on the centre lane, planters beside it); flanks carry escalator cars
 // (moving 1.3 m platforms, the always-on height option) and travelators
-// (speed strips toward mid). With the cover roll on, desks, kiosks and
+// (speed strips toward mid); sliding lobby screens give moving full cover
+// in the back court. With the cover roll on, desks, kiosks and
 // planters add cover and the parkour perches a second height option.
 // Layout uses instanced landmark styles only (decks/pylons cost ~10 calls each).
 import { mirrorXZ, pairZ } from './pack-kit.js';
@@ -19,10 +20,21 @@ const SIDE_X = 84;        // mezzanine front edge (outside court + stands)
 const END_Z = 104;        // end curtain walls
 const ROOF_Y = 46;
 const LEVELS = [9.5, 19, 28.5];
+// Travelator lanes sit outside the parkour chain (x 30..38 at z +/-32), so a
+// boosted run never ends face-first in the perch.
+const TRAVEL_X = 44;
+// Sliding lobby screens: full-height moving cover so the court is never bare
+// when the cover roll is off (70% of matches). Each half has a pair that
+// closes toward the centre lane together and never enters it.
+const SCREEN_Z = 28;
+const SCREEN_X = [8, 24];   // centre travel, |x|; half-width 3 -> 5..27
 
 // Revolving door: two bars through one pivot, a quarter turn apart = 4 wings.
 const door = (offset) => ({ type: 'rotatingBarrier', x: 0, z: -20, length: 3.4, radius: 0.5,
     height: 1.4, period: 9, offset, spin: 1, color: 0xffd070 });
+
+const screen = (sx) => ({ type: 'movingCover', halfWidth: 3, halfDepth: 0.5, height: 2.2, period: 14, offset: 0,
+    path: [{ x: sx * SCREEN_X[1], z: -SCREEN_Z }, { x: sx * SCREEN_X[0], z: -SCREEN_Z }], color: 0xd8c49a, emissive: 0x2a1e0c });
 
 export default Object.freeze({
     id: 'skyline_atrium',
@@ -33,9 +45,9 @@ export default Object.freeze({
         skyTop: 0x050a18, skyBottom: 0x1d2448, fogColor: 0x161c30,
         floorMaterial: Object.freeze({ roughness: 0.28, metalness: 0.2, emissiveIntensity: 0.08 }),
         openAir: false, size: 'xxl', weather: 'indoor',
-        callouts: Object.freeze(['Halo', 'Revolving Doors', 'Reception', 'Escalators', 'Travelator', 'Kiosks', 'Planters', 'Lobby']),
+        callouts: Object.freeze(['Halo', 'Revolving Doors', 'Reception', 'Escalators', 'Travelator', 'Screens', 'Kiosks', 'Planters', 'Lobby']),
         gameplay: Object.freeze({
-            mechanics: Object.freeze(['revolving-doors', 'escalator-cars', 'travelators', 'reception-desks', 'open-center-lane']),
+            mechanics: Object.freeze(['revolving-doors', 'escalator-cars', 'sliding-screens', 'travelators', 'reception-desks', 'open-center-lane']),
             fallDeathY: -12, playerSpawnZ: SPAWN_Z
         })
     }),
@@ -69,9 +81,12 @@ export default Object.freeze({
             path: [{ x: -58, z: -62 }, { x: -58, z: -16 }], color: 0xcfd8e4, emissive: 0x1c2a3a }),
         ...pairZ({ type: 'movingPlatform', halfWidth: 2.2, halfDepth: 3.2, height: 1.3, period: 16, offset: 8,
             path: [{ x: 58, z: -62 }, { x: 58, z: -16 }], color: 0xcfd8e4, emissive: 0x1c2a3a }),
+        // Lobby screens: brass-framed partitions on floor tracks.
+        ...pairZ(screen(-1)),
+        ...pairZ(screen(1)),
         // Travelators: speed strips from the back court toward mid.
-        ...pairZ({ type: 'speedPad', x: -36, z: -46, halfWidth: 1.4, halfDepth: 9, dir: { x: 0, z: 1 }, boost: 11, color: 0x5fd8ff }),
-        ...pairZ({ type: 'speedPad', x: 36, z: -46, halfWidth: 1.4, halfDepth: 9, dir: { x: 0, z: 1 }, boost: 11, color: 0x5fd8ff })
+        ...pairZ({ type: 'speedPad', x: -TRAVEL_X, z: -46, halfWidth: 1.4, halfDepth: 9, dir: { x: 0, z: 1 }, boost: 11, color: 0x5fd8ff }),
+        ...pairZ({ type: 'speedPad', x: TRAVEL_X, z: -46, halfWidth: 1.4, halfDepth: 9, dir: { x: 0, z: 1 }, boost: 11, color: 0x5fd8ff })
     ]),
     art: buildSkylineAtrium,
     drawCallBudget: 120
@@ -91,7 +106,7 @@ function buildSkylineAtrium(ctx, kit) {
 
     // --- polished stone floor around the court ---------------------------------
     const marble = tex(256, 256, (g, w, h) => {
-        g.fillStyle = '#2a2f3c';
+        g.fillStyle = '#4a5368'; // darker read as a black void beside the court at night
         g.fillRect(0, 0, w, h);
         for (let i = 0; i < 40; i++) {
             g.strokeStyle = `rgba(200,210,235,${0.03 + ctx.rng() * 0.05})`;
@@ -290,10 +305,13 @@ function buildSkylineAtrium(ctx, kit) {
         const drop = 1.5 + ((i * 7) % 5) * 0.7;
         h.add(box(0.14, drop, 0.14), Math.cos(a) * 16, HALO_Y - drop / 2, Math.sin(a) * 16, { color: i % 2 ? 0xfff2d0 : 0xffc870 });
     }
-    for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const cable = ROOF_Y - HALO_Y;
-        h.add(box(0.06, cable, 0.06), Math.cos(a) * 16, HALO_Y + cable / 2, Math.sin(a) * 16, { color: 0x6a6a70 });
+    // Hangers to the roof: six on the outer ring, three each on the inner rings.
+    for (const [r, y, n] of [[16, HALO_Y, 6], [10, HALO_Y + 3, 3], [4, HALO_Y + 5.5, 3]]) {
+        for (let i = 0; i < n; i++) {
+            const a = ((i + 0.5) / n) * Math.PI * 2;
+            const cable = ROOF_Y - y;
+            h.add(box(0.06, cable, 0.06), Math.cos(a) * r, y + cable / 2, Math.sin(a) * r, { color: 0x6a6a70 });
+        }
     }
     const halo = h.build(kit.animate(new THREE.MeshBasicMaterial({ color: 0xffffff }), ctx, { mode: 'pulse', amp: 0.75, speed: 1.2, freq: 0.15 }));
     halo.name = 'skyline-halo';
@@ -342,7 +360,12 @@ function buildSkylineAtrium(ctx, kit) {
                     g.beginPath(); g.moveTo(x0, z0); g.lineTo(x0, z1); g.stroke();
                 }
                 g.setLineDash([]);
-                const [tx, tz] = at(sx * 36, sz * 46);
+                // Brass floor track under each sliding screen.
+                const [rx0, rz] = at(sx * (SCREEN_X[0] - 3.4), sz * SCREEN_Z);
+                const [rx1] = at(sx * (SCREEN_X[1] + 3.4), 0);
+                g.fillStyle = 'rgba(232,194,122,0.5)';
+                g.fillRect(Math.min(rx0, rx1), rz - 0.7 * ppm, Math.abs(rx1 - rx0), 1.4 * ppm);
+                const [tx, tz] = at(sx * TRAVEL_X, sz * 46);
                 g.fillStyle = 'rgba(95,216,255,0.12)';
                 g.fillRect(tx - 1.9 * ppm, tz - 9.5 * ppm, 3.8 * ppm, 19 * ppm);
             }
