@@ -143,3 +143,24 @@ test('low quality and hub performance keep bloom off even with a map strength ov
     renderer.setHubPerformance(false);
     assert.equal(renderer._bloom.enabled, true);
 });
+
+test('phone profile caps DPR and drops bloom; governor levels scale on top and restore cleanly', t => {
+    const renderer = fixture(t, 3);
+    renderer.sun = new THREE.DirectionalLight();
+    renderer._initComposer(new THREE.PerspectiveCamera());
+    renderer.setDeviceProfile({ mobile: true, lowEnd: false });
+    assertTargets(renderer, 1.25);
+    assert.equal(renderer._bloom.enabled, false, 'no bloom cascade on phones');
+    assert.equal(renderer.sun.shadow.mapSize.x, 1024);
+    renderer.setAdaptiveLevel({ scale: 0.8 });
+    assertTargets(renderer, 1);
+    renderer.setAdaptiveLevel({ scale: 1, shadows: false });
+    assert.equal(renderer.renderer.shadowMap.enabled, false);
+    renderer.setAdaptiveLevel({});
+    assert.equal(renderer.renderer.shadowMap.enabled, true);
+    // An explicit preset choice lifts the phone ceiling.
+    renderer.setDeviceProfile({ mobile: false });
+    renderer.setQuality('high');
+    assertTargets(renderer, 2);
+    assert.equal(renderer._bloom.enabled, true);
+});
