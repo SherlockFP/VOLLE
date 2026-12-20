@@ -897,6 +897,105 @@ export function buildColliderGrid(colliders, cellSize = COLLIDER_GRID_CELL, pad 
     };
 }
 
+// --- Static batching ----------------------------------------------------------
+// The legacy per-map builders add one Mesh (and one material) per prop part, so
+// a map costs one draw call per part. After the synchronous build, top-level
+// static meshes whose materials are equivalent are merged into one mesh per
+// material (world transforms baked in). A mesh is left alone when anything may
+// touch it later: it is referenced from an arena field (animated props,
+// portals, ocean...), is a breakable collider, has a name, children, onBeforeRender,
+// a customised shader (onBeforeCompile) or userData.noBatch. Lazily loaded
+// layers (map-art, GLB decor) and weather are added later and never batched.
+// `userData.batchedBoxes` keeps each source's world AABB for the solid-prop test.
+const BATCH_SKIP_MATERIAL_KEYS = new Set(['uuid', 'name', 'id', 'version', 'userData', 'uniforms', 'defines', 'type']);
+
+function batchValueKey(value) {
+    if (value === null || value === undefined) return 'n';
+    const t = typeof value;
+    if (t === 'number' || t === 'boolean' || t === 'string') return `${t[0]}${value}`;
+    if (t === 'function') return null;
+    if (value.isColor) return `c${value.getHex()}`;
+    if (value.isTexture) return `x${value.uuid}`;
+    if (typeof value.toArray === 'function') return `v${value.toArray().join(',')}`;
+    // Plain option bags (ShaderMaterial.extensions, defaultAttributeValues).
+    if (Object.getPrototypeOf(value) === Object.prototype) {
+        try { return `j${JSON.stringify(value)}`; } catch { return undefined; }
+    }
+    return undefined; // unknown object: not batchable
+}
+
+// Equivalence key for a material, or null if it must not be shared.
+export function batchMaterialKey(material) {
+    if (!material || Array.isArray(material) || Object.hasOwn(material, 'onBeforeCompile')
+        || Object.hasOwn(material, 'customProgramCacheKey') || material.userData?.noBatch) return null;
+    const parts = [material.type];
+    for (const key of Object.keys(material)) {
+        if (BATCH_SKIP_MATERIAL_KEYS.has(key) || key.startsWith('_')) continue;
+        const value = batchValueKey(material[key]);
+        if (value === null) continue;
+        if (value === undefined) {
+            // Plain clipping/plane arrays etc. Only an empty array is harmless.
+            if (Array.isArray(material[key]) && material[key].length === 0) continue;
+            return null;
+        }
+        parts.push(`${key}=${value}`);
+    }
+    if (material.isShaderMaterial) {
+        parts.push(material.vertexShader, material.fragmentShader, JSON.stringify(material.defines || {}));
+        for (const [name, uniform] of Object.entries(material.uniforms || {})) {
+            const value = batchValueKey(uniform?.value);
+            if (value === null || value === undefined) return null;
+            parts.push(`u${name}=${value}`);
+        }
+    }
+    return parts.join('|');
+}
+
+function batchGeometryKey(geometry) {
+    // Draw groups only matter for multi-material meshes (never batched), so
+    // BoxGeometry's six face groups are simply dropped in the merge.
+    if (!geometry?.isBufferGeometry || geometry.morphAttributes?.position) return null;
+    const attrs = Object.keys(geometry.attributes).sort();
+    if (!attrs.includes('position')) return null;
+    const desc = attrs.map(name => {
+        const a = geometry.attributes[name];
+        return a.isInterleavedBufferAttribute ? null : `${name}:${a.itemSize}:${a.normalized}:${a.array.constructor.name}`;
+    });
+    return desc.includes(null) ? null : `${desc.join(',')}|${geometry.index ? 'i' : 'n'}`;
+}
+
+// Merge same-layout geometries already in world space (no addon import: the
+// arena module must load without the three/addons import map in tests).
+function mergeWorldGeometries(geometries) {
+    const merged = new THREE.BufferGeometry();
+    const first = geometries[0];
+    for (const name of Object.keys(first.attributes)) {
+        const src = first.attributes[name];
+        const total = geometries.reduce((n, g) => n + g.attributes[name].array.length, 0);
+        const array = new src.array.constructor(total);
+        let offset = 0;
+        for (const g of geometries) { array.set(g.attributes[name].array, offset); offset += g.attributes[name].array.length; }
+        merged.setAttribute(name, new THREE.BufferAttribute(array, src.itemSize, src.normalized));
+    }
+    if (first.index) {
+        const count = geometries.reduce((n, g) => n + g.index.count, 0);
+        const vertices = merged.attributes.position.count;
+        const index = new (vertices > 65535 ? Uint32Array : Uint16Array)(count);
+        let offset = 0;
+        let base = 0;
+        for (const g of geometries) {
+            const src = g.index.array;
+            for (let i = 0; i < src.length; i++) index[offset + i] = src[i] + base;
+            offset += src.length;
+            base += g.attributes.position.count;
+        }
+        merged.setIndex(new THREE.BufferAttribute(index, 1));
+    }
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    return merged;
+}
+
 // Deterministic per-map RNG (mulberry32 over an FNV-1a hash of the map id).
 // Every prop that registers a collider must be placed with it — never with the
 // unseeded global RNG — so all clients in a lobby build identical collision.
@@ -1450,6 +1549,7 @@ export class Arena {
             this.buildMinecraft();
             if (this.propsEnabled) this.buildParkour();
             this._registerDeckBallColliders();
+        this._batchStaticMeshes();
             this.buildNet();
             this.buildSkybox();
             this.buildPortals();
@@ -1518,6 +1618,7 @@ export class Arena {
         if (this.goalRushEnabled) this.buildGoalZones();
         this._buildDecorations();
         this._registerDeckBallColliders();
+        this._batchStaticMeshes();
         // Default bounds.y for weather system
         if (!this.bounds.maxY) this.bounds.maxY = this.ceilingHeight || 30;
         // Weather — rolled per build from the map's weather pool + weatherSeed
@@ -1526,6 +1627,84 @@ export class Arena {
         this.addAmbientParticles(this._ambientParticleType());
         this._loadArenaDecor();
         this._loadMapArt();
+    }
+
+    // Arena fields that point at scene objects (animated props, portals...):
+    // those objects stay unbatched. Scans fields, arrays/Maps/Sets and plain
+    // objects up to three levels deep.
+    _referencedObjects() {
+        const refs = new Set();
+        const skip = new Set(['objects', 'scene', 'renderer', 'config', 'collidables', 'platforms', '_colliderGrid']);
+        const visit = (value, depth) => {
+            if (!value || typeof value !== 'object' || depth > 3) return;
+            if (value.isObject3D) { refs.add(value); return; }
+            if (Array.isArray(value) || value instanceof Set) { for (const v of value) visit(v, depth + 1); return; }
+            if (value instanceof Map) { for (const v of value.values()) visit(v, depth + 1); return; }
+            const proto = Object.getPrototypeOf(value);
+            if (proto !== Object.prototype && proto !== null) return;
+            for (const v of Object.values(value)) visit(v, depth + 1);
+        };
+        for (const [key, value] of Object.entries(this)) if (!skip.has(key)) visit(value, 0);
+        // Collider meshes are only touched again when breakable (pinball glass).
+        for (const c of this.collidables) if (c.mesh && c.breakable) refs.add(c.mesh);
+        return refs;
+    }
+
+    // See "Static batching" above. Returns the number of meshes merged away.
+    _batchStaticMeshes() {
+        const refs = this._referencedObjects();
+        const groups = new Map();
+        for (const mesh of this.objects) {
+            if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.children.length || mesh.name
+                || refs.has(mesh) || mesh.userData.noBatch || Object.hasOwn(mesh, 'onBeforeRender')) continue;
+            const materialKey = batchMaterialKey(mesh.material);
+            const geometryKey = materialKey && batchGeometryKey(mesh.geometry);
+            if (!geometryKey) continue;
+            mesh.updateMatrixWorld(true);
+            if (mesh.matrixWorld.determinant() <= 0) continue;
+            const key = [materialKey, geometryKey, mesh.visible, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder,
+                mesh.frustumCulled, mesh.layers.mask, !!mesh.userData.passThrough, !!mesh.userData.nonColliding,
+                !!mesh.userData.presentationOnly].join('#');
+            const list = groups.get(key);
+            if (list) list.push(mesh); else groups.set(key, [mesh]);
+        }
+        const solidMeshes = new Set(this.collidables.filter(c => Number.isFinite(c.top) && c.mesh).map(c => c.mesh));
+        let merged = 0;
+        for (const meshes of groups.values()) {
+            if (meshes.length < 2) continue;
+            const boxes = [];
+            const geometries = meshes.map(mesh => {
+                const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+                g.computeBoundingBox();
+                const box = g.boundingBox.clone();
+                if (solidMeshes.has(mesh)) box.registered = true; // had its own exact collider
+                boxes.push(box);
+                return g;
+            });
+            const first = meshes[0];
+            const batch = new THREE.Mesh(mergeWorldGeometries(geometries), first.material);
+            for (const g of geometries) g.dispose();
+            batch.castShadow = first.castShadow;
+            batch.receiveShadow = first.receiveShadow;
+            batch.renderOrder = first.renderOrder;
+            batch.frustumCulled = first.frustumCulled;
+            batch.visible = first.visible;
+            batch.layers.mask = first.layers.mask;
+            for (const flag of ['passThrough', 'nonColliding', 'presentationOnly']) {
+                if (first.userData[flag]) batch.userData[flag] = true;
+            }
+            batch.userData.batchedBoxes = boxes;
+            batch.matrixAutoUpdate = false;
+            for (const mesh of meshes) {
+                this.remove(mesh);
+                mesh.geometry.dispose();
+                if (mesh.material !== first.material) mesh.material.dispose?.();
+            }
+            this.add(batch);
+            merged += meshes.length - 1;
+        }
+        this._batchMergedCount = merged;
+        return merged;
     }
 
     // Ambient particle flavour: map theme first, then the rolled weather.

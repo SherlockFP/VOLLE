@@ -71,6 +71,8 @@ function arenaFor(id) {
 const vertex = new THREE.Vector3();
 const instanceMatrix = new THREE.Matrix4();
 function meshBoxes(mesh) {
+    // Static batches (Arena._batchStaticMeshes) keep each source mesh's world box.
+    if (mesh.userData?.batchedBoxes) return mesh.userData.batchedBoxes;
     const position = mesh.geometry?.getAttribute?.('position');
     if (!position) return [];
     const boxes = [];
@@ -124,6 +126,7 @@ function uncoveredSolids(arena) {
             const materials = Array.isArray(object.material) ? object.material : [object.material];
             if (materials.every(m => m?.transparent && m.opacity < 0.5)) return;
             for (const box of meshBoxes(object)) {
+                if (box.registered) continue; // batched source that registered its own collider
                 const bottom = Math.max(0, box.min.y);
                 if (box.max.y < 0.5 || box.min.y > 3.5 || box.max.y - bottom < 0.5) continue;
                 const sx = box.max.x - box.min.x;
@@ -306,4 +309,39 @@ test('playArea size knob: a large court gets matching bounds, spawns and bot wal
     } finally {
         delete MAPS.test_xl;
     }
+});
+
+test('static batching merges equivalent static meshes and leaves referenced/animated ones alone', () => {
+    const arena = new Arena(makeRenderer(), 'subway');
+    const meshCount = arena.objects.filter(o => o.isMesh).length;
+    assert.ok(arena._batchMergedCount > 100, `subway merges its per-part meshes (${arena._batchMergedCount})`);
+    assert.ok(meshCount < 80, `subway mesh count after batching: ${meshCount}`);
+    // Anything an arena field points at (animated props, portals, ocean...) is still a live scene object.
+    for (const ref of arena._referencedObjects()) {
+        if (ref.isMesh && !ref.parent) assert.fail('a referenced mesh was batched away');
+    }
+    for (const batch of arena.objects.filter(o => o.userData.batchedBoxes)) {
+        assert.equal(batch.matrixAutoUpdate, false);
+        assert.ok(batch.userData.batchedBoxes.length >= 2);
+        const box = new THREE.Box3().setFromBufferAttribute(batch.geometry.attributes.position);
+        for (const source of batch.userData.batchedBoxes) assert.ok(box.containsBox(source), 'world transforms are baked in');
+    }
+    arena.clearMap();
+});
+
+test('batchMaterialKey: equal shader/standard materials share a key; customised ones never batch', async () => {
+    const { batchMaterialKey } = await import('../js/arena.js');
+    const toon = color => new THREE.ShaderMaterial({
+        vertexShader: 'void main(){}', fragmentShader: 'void main(){}',
+        uniforms: { uColor: { value: new THREE.Color(color) }, uTexture: { value: null }, uLightDir: { value: new THREE.Vector3(1, 2, 3) } }
+    });
+    assert.ok(batchMaterialKey(toon(0x33aa33)));
+    assert.equal(batchMaterialKey(toon(0x33aa33)), batchMaterialKey(toon(0x33aa33)));
+    assert.notEqual(batchMaterialKey(toon(0x33aa33)), batchMaterialKey(toon(0x33aa34)));
+    assert.equal(batchMaterialKey(new THREE.MeshStandardMaterial({ color: 1, roughness: 0.4 })), batchMaterialKey(new THREE.MeshStandardMaterial({ color: 1, roughness: 0.4 })));
+    assert.notEqual(batchMaterialKey(new THREE.MeshStandardMaterial({ roughness: 0.4 })), batchMaterialKey(new THREE.MeshStandardMaterial({ roughness: 0.5 })));
+    const custom = new THREE.MeshStandardMaterial();
+    custom.onBeforeCompile = () => {};
+    assert.equal(batchMaterialKey(custom), null);
+    assert.equal(batchMaterialKey([new THREE.MeshBasicMaterial()]), null);
 });
