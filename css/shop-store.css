@@ -41,6 +41,18 @@
 #shop-screen .cosmetic-card > .shop-card-actions { grid-area: actions; margin: 8px 0 0; padding: 0; }
 #shop-screen .cosmetic-card > .shop-shortfall-note { grid-area: note; }
 #shop-screen .cosmetic-card > .shop-card-price { display: none; }
+/* Skin cards: figure on top, copy below (the side-by-side layout squeezed names on phones).
+   The figure keeps its 82px width: its pixel face is positioned in px. */
+#shop-screen .avatar-skin-card { min-height: 0; padding: 12px; }
+#shop-screen .avatar-skin-card .shop-preview-select {
+    min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; gap: 6px; align-items: start;
+}
+#shop-screen .avatar-skin-card .shop-preview-select .skin-preview {
+    grid-row: auto; justify-self: center; width: 82px; height: 116px;
+    box-shadow: 0 0 0 6px rgb(255 255 255 / .02), 0 14px 26px -18px var(--r, transparent);
+}
+#shop-screen .avatar-skin-card .shop-preview-label { justify-self: start; }
+#shop-screen .avatar-skin-card .shop-card-price { margin-top: 6px; }
 /* Shortfall reads under the price button instead of covering the item name. */
 #shop-screen .shop-card .shop-shortfall-note {
     position: static; justify-self: start; max-width: none; margin: 6px 0 0; padding: 0;
