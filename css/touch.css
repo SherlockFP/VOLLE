@@ -212,3 +212,6 @@ body.touch-controls-on #hud:not(.hidden) ~ #chat-log { width: 260px; max-height:
     body.touch-controls-on .hud-speed-text { top: 8px; right: calc(12px + env(safe-area-inset-right, 0px)); min-width: 96px; padding: 5px 8px; font-size: 0.95em; }
     body.touch-controls-on #hud:not(.hidden) ~ #chat-log { width: 220px; font-size: 0.8em; }
 }
+
+/* Social hub: walk/jump/dash only; the hub HUD owns Use and Exit. */
+body.social-hub-active .touch-btn:not([data-touch-btn="jump"]):not([data-touch-btn="dash"]) { display: none !important; }
