@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+const { readJsonFile, rollbackRecords, saveRecords, isPlainObject } = require('./json-file');
 const { BALL_PRICES, CASES, COSMETIC_PRICES, KNIFE_CATALOG } = require('./case-catalog');
 const { TYPES: COSMETIC_TYPES, normalizeEquippedCosmetics } = require('./cosmetic-entitlement');
 const {
@@ -260,15 +259,11 @@ class ProfileStore {
     }
 
     _read() {
-        try {
-            const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
-            if (!parsed || typeof parsed !== 'object') return {};
-            return Object.fromEntries(Object.entries(parsed)
-                .filter(([, record]) => record && typeof record === 'object')
-                .map(([id, record]) => [id, this._normalizeRecord({ ...record, id })]));
-        } catch {
-            return {};
-        }
+        // Normalization errors propagate: one bad record must not discard the whole store.
+        const parsed = readJsonFile(this.filePath, { isValid: isPlainObject, empty: () => ({}) });
+        return Object.fromEntries(Object.entries(parsed)
+            .filter(([, record]) => record && typeof record === 'object')
+            .map(([id, record]) => [id, this._normalizeRecord({ ...record, id })]));
     }
 
     _normalizeRecord(record) {
@@ -371,10 +366,26 @@ class ProfileStore {
     }
 
     _save() {
-        fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-        const temp = `${this.filePath}.tmp`;
-        fs.writeFileSync(temp, JSON.stringify(this.records, null, 2));
-        fs.renameSync(temp, this.filePath);
+        if (this._txDepth) { this._txDirty = true; return; }
+        saveRecords(this.filePath, this.records);
+    }
+
+    // Runs fn with its saves batched into one write. If fn or that write throws,
+    // memory is rolled back to the last persisted state (all-or-nothing).
+    transaction(fn) {
+        if (this._txDepth) return fn();
+        this._txDepth = 1;
+        this._txDirty = false;
+        let result;
+        try { result = fn(); }
+        catch (error) {
+            this._txDepth = 0;
+            rollbackRecords(this.records, this.filePath);
+            throw error;
+        }
+        this._txDepth = 0;
+        if (this._txDirty) this._save();
+        return result;
     }
 
     _hash(token) {
@@ -436,7 +447,7 @@ class ProfileStore {
             if (rolled) { record.updatedAt = now; this._save(); }
             return { status: 200, replayed: true, coins: requestReceipt.coins, xpGranted: requestReceipt.xpGranted, profile: this._public(record) };
         }
-        const challengeReceipt = state.claimReceipts.find(item => item.challengeId === challengeId);
+        const challengeReceipt = state.claimReceipts.find(item => item.challengeId === challengeId && item.date === state.date);
         if (challengeReceipt) {
             if (rolled) { record.updatedAt = now; this._save(); }
             return { status: 200, replayed: true, coins: challengeReceipt.coins, xpGranted: challengeReceipt.xpGranted, profile: this._public(record) };
@@ -467,7 +478,7 @@ class ProfileStore {
             ...state,
             challenges,
             bonusGranted: state.bonusGranted === true || completionBonus,
-            claimReceipts: [...state.claimReceipts, { requestId, challengeId, coins, xpGranted }].slice(-24)
+            claimReceipts: [...state.claimReceipts, { requestId, challengeId, coins, xpGranted, date: state.date }].slice(-24)
         };
         record.economyRevision = Math.max(0, Number(record.economyRevision) || 0) + 1;
         record.updatedAt = now;

@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+const { readJsonFile, saveRecords } = require('./json-file');
 
 const MAP_KEYS = ['version', 'name', 'dimensions', 'colors', 'weather', 'flags', 'props'];
 const DIMENSION_KEYS = ['width', 'length', 'wallHeight', 'ceilingHeight'];
@@ -174,19 +173,11 @@ class CreatorMapStore {
     }
 
     _read() {
-        try {
-            const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
-            return isRecord(parsed) ? parsed : {};
-        } catch {
-            return {};
-        }
+        return readJsonFile(this.filePath, { isValid: value => !!isRecord(value), empty: () => ({}) });
     }
 
     _save() {
-        fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-        const temp = `${this.filePath}.tmp`;
-        fs.writeFileSync(temp, JSON.stringify(this.records, null, 2));
-        fs.renameSync(temp, this.filePath);
+        saveRecords(this.filePath, this.records);
     }
 
     _checksum(config) {

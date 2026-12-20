@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+const { readJsonFile, writeJsonAtomic } = require('./json-file');
 
 const CLIENT_PRODUCT_EVENT_NAMES = new Set([
     'session_start', 'session_end', 'session_heartbeat',
@@ -76,10 +75,10 @@ class ProductAnalyticsStore {
     }
 
     _read() {
-        try {
-            const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
-            return Array.isArray(parsed) ? parsed : Array.isArray(parsed.events) ? parsed.events : [];
-        } catch { return []; }
+        const parsed = readJsonFile(this.filePath, {
+            isValid: value => Array.isArray(value) || Array.isArray(value?.events), empty: () => []
+        });
+        return Array.isArray(parsed) ? parsed : parsed.events;
     }
 
     _prune(now) {
@@ -88,10 +87,7 @@ class ProductAnalyticsStore {
     }
 
     _save() {
-        fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-        const temp = this.filePath + '.tmp';
-        fs.writeFileSync(temp, JSON.stringify(this.events));
-        fs.renameSync(temp, this.filePath);
+        writeJsonAtomic(this.filePath, this.events);
     }
 
     ingest(profileId, input) {

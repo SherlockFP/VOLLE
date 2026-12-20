@@ -345,7 +345,7 @@ function allowRequest(req, res, bucketName) {
     return false;
 }
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
     const urlPath = req.url.split('?')[0];
 
     if (urlPath === '/healthz' && req.method === 'GET') {
@@ -701,9 +701,14 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         const profile = requireAuth(req, res, body)?.profile;
         if (!profile) return;
-        const offer = findLiveOffer(CATALOG, body.offerId);
-        if (!offer) { sendJson(res, { error: 'offer unavailable' }, 404); return; }
         const requestId = req.headers['idempotency-key'] || body.requestId;
+        // A retry whose original purchase succeeded replays from its receipt even
+        // after the market rotated at UTC midnight (offer ids embed the day).
+        const receipt = typeof requestId === 'string' && profile.purchaseReceipts?.find(item => item.requestId === requestId);
+        const offer = findLiveOffer(CATALOG, body.offerId)
+            || (receipt && String(body.offerId || '').endsWith(`:${receipt.kind}:${receipt.id}`)
+                ? { kind: receipt.kind, itemId: receipt.id, price: receipt.price } : null);
+        if (!offer) { sendJson(res, { error: 'offer unavailable' }, 404); return; }
         const result = profiles.purchase(profile, offer.kind, offer.itemId, requestId, offer.price);
         sendJson(res, result.error ? { error: result.error } : {
             profile: result.profile,
@@ -1306,29 +1311,42 @@ const server = http.createServer(async (req, res) => {
     if (!fullPath) {
         res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('404 Not Found'); return;
     }
-    fs.readFile(fullPath, (err, data) => {
-        if (err) {
-            res.writeHead(404, { 'Content-Type': 'text/plain' });
-            res.end('404 Not Found: ' + filePath);
-            console.log('404', filePath);
-            return;
-        }
-        const ext = path.extname(fullPath).toLowerCase();
-        const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
-        if (isImmutableAsset(urlPath)) {
-            headers['Cache-Control'] = 'public, max-age=31536000, immutable';
-        } else if (ext === '.html' || ext === '.css' || ext === '.js') {
-            headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
-        }
-        const { body, encoding } = staticCompression.encode(data, ext, req.headers['accept-encoding']);
-        if (encoding) {
-            headers['Content-Encoding'] = encoding;
-            headers['Vary'] = 'Accept-Encoding';
-        }
-        headers['Content-Length'] = body.length;
-        res.writeHead(200, headers);
-        res.end(body);
-    });
+    let data;
+    try { data = await fs.promises.readFile(fullPath); }
+    catch {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('404 Not Found: ' + filePath);
+        console.log('404', filePath);
+        return;
+    }
+    const ext = path.extname(fullPath).toLowerCase();
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+    if (isImmutableAsset(urlPath)) {
+        headers['Cache-Control'] = 'public, max-age=31536000, immutable';
+    } else if (ext === '.html' || ext === '.css' || ext === '.js') {
+        headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
+    }
+    const { body, encoding } = staticCompression.encode(data, ext, req.headers['accept-encoding']);
+    if (encoding) {
+        headers['Content-Encoding'] = encoding;
+        headers['Vary'] = 'Accept-Encoding';
+    }
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers);
+    res.end(body);
+}
+
+// Request-level exception boundary: one failing request gets a 500 and is
+// logged; the process keeps serving everyone else.
+function failRequest(req, res, error) {
+    console.error(`[server] ${req.method} ${String(req.url).split('?')[0]} failed:`, error);
+    if (res.writableEnded) return;
+    if (res.headersSent) { res.destroy(); return; }
+    try { sendJson(res, { error: 'internal server error' }, 500); } catch { res.destroy(); }
+}
+
+const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch(error => failRequest(req, res, error));
 });
 
 // --- WebSocket lobby relay (fallback when WebRTC cannot connect) ---
@@ -1376,6 +1394,7 @@ function shutdown(signal) {
 }
 
 if (require.main === module) {
+    process.on('unhandledRejection', error => console.error('[server] unhandled promise rejection:', error));
     process.once('SIGTERM', () => shutdown('SIGTERM'));
     process.once('SIGINT', () => shutdown('SIGINT'));
     server.listen(PORT, () => {

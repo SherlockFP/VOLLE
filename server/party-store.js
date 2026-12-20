@@ -40,6 +40,9 @@ class PartyStore {
             if (party.queueState?.expiresAt <= now) party.queueState = null;
             if (party.lobbyTarget?.expiresAt <= now) party.lobbyTarget = null;
         }
+        for (const [pairKey, sentAt] of this.lastInviteByPair) {
+            if (now - sentAt >= PARTY_INVITE_COOLDOWN_MS) this.lastInviteByPair.delete(pairKey);
+        }
         return now;
     }
 

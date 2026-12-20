@@ -48,9 +48,20 @@ function isChallenge(value) {
         && Number.isInteger(value.reward) && value.reward > 0;
 }
 
+const isReceipt = receipt => receipt && typeof receipt === 'object' && typeof receipt.requestId === 'string';
+
 function normalizeDailyState(raw, now = Date.now()) {
     const fresh = createDailyState(now);
-    if (!raw || typeof raw !== 'object' || raw.date !== fresh.date || !Array.isArray(raw.challenges)) return fresh;
+    if (!raw || typeof raw !== 'object' || raw.date !== fresh.date || !Array.isArray(raw.challenges)) {
+        // Carry the previous day's receipts over the rollover so a claim retried
+        // just after UTC midnight still replays its original result.
+        if (raw && typeof raw.date === 'string' && raw.date < fresh.date && Array.isArray(raw.claimReceipts)) {
+            fresh.claimReceipts = raw.claimReceipts.filter(receipt => isReceipt(receipt) && (receipt.date || raw.date) === raw.date)
+                .map(receipt => ({ ...receipt, date: raw.date }))
+                .slice(-MAX_RECEIPTS);
+        }
+        return fresh;
+    }
     const saved = new Map(raw.challenges.filter(isChallenge).map(challenge => [challenge.id, challenge]));
     const challenges = fresh.challenges.map(challenge => {
         const old = saved.get(challenge.id);
@@ -62,8 +73,9 @@ function normalizeDailyState(raw, now = Date.now()) {
     });
     const allowedIds = new Set(challenges.map(challenge => challenge.id));
     const claimReceipts = Array.isArray(raw.claimReceipts) ? raw.claimReceipts
-        .filter(receipt => receipt && typeof receipt === 'object'
-            && typeof receipt.requestId === 'string' && allowedIds.has(receipt.challengeId))
+        .filter(receipt => isReceipt(receipt)
+            && ((receipt.date && receipt.date !== fresh.date) || allowedIds.has(receipt.challengeId)))
+        .map(receipt => ({ ...receipt, date: receipt.date || fresh.date }))
         .slice(-MAX_RECEIPTS) : [];
     return {
         date: fresh.date,

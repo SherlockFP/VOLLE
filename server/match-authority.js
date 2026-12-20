@@ -30,6 +30,9 @@ class MatchAuthority {
         const now = this.now(); this._clean(now);
         if (!profile || !this._valid(matchId, mode)) return { httpStatus: 400, error: 'invalid match lifecycle' };
         const key = this._key(profile, matchId, mode);
+        // A retried start of a finished match must not re-open it (the player would stay "active" until expiry).
+        const known = this.finalized.get(key);
+        if (known) return known.required.has(profile.id) ? { ...this._public(known, profile), httpStatus: 200, replayed: true } : { httpStatus: 409, error: 'match already finalized' };
         const active = this.activeByProfile.get(profile.id);
         if (active && active !== key) return { httpStatus: 409, error: 'profile already has an active match' };
         let match = this.matches.get(key);
@@ -56,7 +59,8 @@ class MatchAuthority {
     }
     status(profile, matchId) {
         const key = this.activeByProfile.get(profile?.id);
-        const match = (key && (this.matches.get(key) || this.finalized.get(key)))
+        const current = key && (this.matches.get(key) || this.finalized.get(key));
+        const match = (current?.id === matchId ? current : null)
             || [...this.finalized.values()].find(item => item.id === matchId && item.required.has(profile?.id));
         if (!match || match.id !== matchId || !match.required.has(profile.id)) return { httpStatus: 404, error: 'match not found' };
         return { ...this._public(match, profile), httpStatus: 200 };
@@ -75,9 +79,14 @@ class MatchAuthority {
             return { httpStatus: 403, error: 'not a frozen match participant' };
         }
         if (match.started.size !== match.required.size || !match.readyAt || now - match.readyAt < this.minDurationMs) return { httpStatus: 409, error: 'match is not ready to complete' };
+        // Settlement is all-or-nothing on disk: profile writes are batched into one save.
+        const settle = fn => this.profiles.transaction ? this.profiles.transaction(fn) : fn();
         if (mode === 'solo') {
-            if (!this.profiles.hasRewardedMatch(profile, matchId) && !this.profiles.claimSoloReward(profile, matchId, now)) return { httpStatus: 429, error: 'daily solo reward limit reached' };
-            const reward = this.profiles.reward(profile, { matchId, won: false, score: 0, deflections: 0 }, now);
+            const reward = settle(() => {
+                if (!this.profiles.hasRewardedMatch(profile, matchId) && !this.profiles.claimSoloReward(profile, matchId, now)) return null;
+                return this.profiles.reward(profile, { matchId, won: false, score: 0, deflections: 0 }, now);
+            });
+            if (!reward) return { httpStatus: 429, error: 'daily solo reward limit reached' };
             match.completions = new Map([[profile.id, reward]]); this._finish(match);
             return { ...this._public(match, profile), httpStatus: 200, replayed: reward.replayed === true };
         }
@@ -87,10 +96,10 @@ class MatchAuthority {
         if (match.reports.size !== match.required.size) return { ...this._public(match, profile), httpStatus: 202, pending: true };
         if (!this._coherent(match)) return { httpStatus: 409, error: 'incoherent match results' };
         const ids = [...match.required]; const completions = new Map();
-        if (mode === 'ranked') {
+        settle(() => { if (mode === 'ranked') {
             const [a, b] = ids; const ranked = this.profiles.finalizeRankedMatch(this.profiles.getById(a), this.profiles.getById(b), { matchId, firstResult: match.reports.get(a).result, secondResult: match.reports.get(b).result, playedAt: now });
             for (const id of ids) { const record = this.profiles.getById(id); const reward = this.profiles.reward(record, { matchId, won: match.reports.get(id).result === 'win', score: 0, deflections: 0 }, now); completions.set(id, { ...reward, rankedState: ranked[id] }); }
-        } else for (const id of ids) { const record = this.profiles.getById(id); completions.set(id, this.profiles.reward(record, { matchId, won: match.reports.get(id).result === 'win', score: 0, deflections: 0 }, now)); }
+        } else for (const id of ids) { const record = this.profiles.getById(id); completions.set(id, this.profiles.reward(record, { matchId, won: match.reports.get(id).result === 'win', score: 0, deflections: 0 }, now)); } });
         match.completions = completions; this._finish(match);
         return { ...this._public(match, profile), httpStatus: 200, replayed: false };
     }
