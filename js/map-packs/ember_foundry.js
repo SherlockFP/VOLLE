@@ -411,8 +411,8 @@ function buildFoundry(ctx, kit) {
     for (const sz of [-1, 1]) {
         const z = sz * (backZ - 0.7);
         const ry = sz < 0 ? 0 : Math.PI;
-        sign(0, 0, 30, z, ry, 30);
-        sign(sz < 0 ? 3 : 4, 0, 26.6, z, ry, 12);
+        sign(0, 0, 33.5, z, ry, 30);
+        sign(sz < 0 ? 3 : 4, 0, 21.8, z, ry, 12);   // hangs under the bay-door lintel
         for (const sx of [-1, 1]) sign(6, sx * 14, GIRDER_Y, sz * (CRANE_Z + 1.66), sz < 0 ? Math.PI : 0, 5);
         for (const sx of [-1, 1]) sign(7, sx * 50, 10, z, ry, 9);
     }
