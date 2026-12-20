@@ -41,6 +41,9 @@ import {
 } from './battlepass.js';
 import { Daily, DAILY_CHALLENGE_XP, DAILY_ALL_COMPLETE_BONUS_XP, dailyXpAward } from './daily.js';
 import { applyAccountXp, xpForLevel } from './prestige.js';
+import { advanceWeekly, normalizeWeeklyState, weeklyComplete, WEEKLY_CHEST } from './weekly-missions.js';
+import { normalizeMapMastery, recordMapMastery, masteryStatus } from './map-mastery.js';
+import { resolveFlair } from './level-road.js';
 import { account } from './account.js';
 import {
     DEFAULT_CARD_COLLECTION,
@@ -197,6 +200,9 @@ const DEFAULTS = {
     arenaCache: { earned: 0, opened: 0, lastMatchId: '' },
     seasonContracts: createSeasonContractState(),
     movementTrials: { best: {}, rewarded: [] },
+    weeklyMissions: null,   // guest copy; accounts read the server profile's
+    mapMastery: {},         // { [mapId]: { games, wins } } (js/map-mastery.js)
+    flair: { title: '', frame: '' }, // equipped Level Road rewards (js/level-road.js)
     customMaps: [],
     crosshairSettings: {
         style: 'dot',
@@ -332,6 +338,8 @@ class StoreClass {
                     rewarded: Array.isArray(parsed.movementTrials?.rewarded) ? parsed.movementTrials.rewarded : []
                 },
                 socialProfile: createSocialProfile(parsed.socialProfile),
+                mapMastery: normalizeMapMastery(parsed.mapMastery),
+                flair: { title: String(parsed.flair?.title || ''), frame: String(parsed.flair?.frame || '') },
                 experimentalNetcode: normalizeNetcode(parsed.experimentalNetcode)
             };
         } catch {
@@ -390,7 +398,8 @@ class StoreClass {
             'currency', 'gems', 'ownedBalls',
             'ownedSkills', 'ownedItems', 'ownedAvatarSkins', 'ownedKnives',
             'ownedCosmetics', 'casePity', 'earnedCases', 'caseDropDrought', 'equippedWearables', 'economyRevision', 'adRewards', 'dailyStreak', 'dailyChallenges', 'dailyFreeCaseDay',
-            'cardCollection', 'equippedCards', 'arenaCache', 'rankedState', 'battlepass', 'battlepassBoosts', 'battlepassActiveBoost'
+            'cardCollection', 'equippedCards', 'arenaCache', 'rankedState', 'battlepass', 'battlepassBoosts', 'battlepassActiveBoost',
+            'weeklyMissions', 'soloRewardsLeft'
         ];
         fields.forEach(field => {
             if (profile[field] !== undefined) this.data[field] = profile[field];
@@ -547,6 +556,9 @@ class StoreClass {
                 body: JSON.stringify({ matchId, mode: ['ranked', 'casual', 'solo'].includes(match.mode) ? match.mode : 'casual', lobbyCode: match.lobbyCode || '' })
             });
             const result = await response.json().catch(() => ({}));
+            // 429 = this account's daily solo rewards are used up. The match still
+            // plays; the caller shows that instead of waiting on a settlement.
+            if (response.status === 429 && match.mode === 'solo') this.lastMatchStartRefusal = { matchId, error: result.error || 'limit' };
             if (!response.ok) return false;
             if (result.profile) this._applyRemoteProfile(result.profile);
             return { ok: true, ...result };
@@ -1022,6 +1034,84 @@ class StoreClass {
         return { level: this.data.level, xp: this.data.xp, prestige: this.data.prestige || 0 };
     }
 
+    // Coin rewards decided in the browser (achievements, season contracts,
+    // movement trials). Accounts' coins are server-owned and a local grant is
+    // overwritten by the next profile sync, so accounts get the same amount as
+    // account XP instead. Returns what was actually granted.
+    grantLocalReward(amount) {
+        const value = Math.max(0, Math.floor(Number(amount) || 0));
+        if (!value) return { coins: 0, xp: 0 };
+        if (this.remoteReady) {
+            const result = this.grant({ xp: value });
+            return { coins: 0, xp: value, ...result };
+        }
+        this.grant({ currency: value });
+        return { coins: value, xp: 0 };
+    }
+
+    localRewardUnit() { return this.remoteReady ? 'xp' : 'coins'; }
+
+    // ===== Weekly Missions (js/weekly-missions.js) =====
+    getWeeklyMissions(now = Date.now()) {
+        return normalizeWeeklyState(this.data.weeklyMissions, now);
+    }
+
+    // Guests only: accounts advance on the server when the match settles.
+    _advanceWeeklyLocal(fact) {
+        if (this.remoteReady) return;
+        this.data.weeklyMissions = advanceWeekly(this.data.weeklyMissions, fact);
+        this.save();
+    }
+
+    recordWeeklyMatch() { this._advanceWeeklyLocal('match'); }
+
+    async claimWeeklyChest() {
+        const state = this.getWeeklyMissions();
+        if (state.chestClaimed || !weeklyComplete(state)) return { ok: false, error: 'not ready' };
+        if (!this.remoteReady) {
+            this.data.weeklyMissions = { ...state, chestClaimed: true };
+            this.data.currency += WEEKLY_CHEST.coins;
+            this.data.earnedCases = { ...(this.data.earnedCases || {}), [WEEKLY_CHEST.caseId]: Math.max(0, Number(this.data.earnedCases?.[WEEKLY_CHEST.caseId]) || 0) + 1 };
+            this.save();
+            return { ok: true, coins: WEEKLY_CHEST.coins, caseId: WEEKLY_CHEST.caseId };
+        }
+        try {
+            const response = await fetch('/api/profile/weekly/claim', {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${this.sessionToken}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ requestId: `weekly:${state.week}:${this.remoteAccountId || 'me'}`.slice(0, 128) })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (result.profile) this._applyRemoteProfile(result.profile);
+            return response.ok ? { ok: true, coins: result.coins, caseId: result.caseId } : { ok: false, error: result.error || 'claim failed' };
+        } catch {
+            return { ok: false, error: 'offline' };
+        }
+    }
+
+    // ===== Map mastery (js/map-mastery.js) — local flair, no currency =====
+    recordMapMastery(mapId, won) {
+        const before = masteryStatus(this.data.mapMastery?.[mapId]);
+        this.data.mapMastery = recordMapMastery(this.data.mapMastery, mapId, won);
+        this.save();
+        return { before, after: masteryStatus(this.data.mapMastery[mapId]) };
+    }
+
+    getMapMastery() { return normalizeMapMastery(this.data.mapMastery); }
+
+    // ===== Level Road flair (js/level-road.js) =====
+    getFlair() { return resolveFlair(this.getAccount(), this.data.flair); }
+
+    setFlair(kind, id) {
+        if (kind !== 'title' && kind !== 'frame') return false;
+        const next = { ...(this.data.flair || {}), [kind]: String(id || '') };
+        // resolveFlair drops anything locked, so only an unlocked id (or '' to clear) sticks.
+        if (id && !resolveFlair(this.getAccount(), next)[kind]) return false;
+        this.data.flair = next;
+        this.save();
+        return true;
+    }
+
     owns(id) {
         return this.data.ownedItems.includes(id)
             || this.data.unlockedChars.includes(id)
@@ -1357,9 +1447,8 @@ class StoreClass {
         const result = claimSeasonContract(this.data.seasonContracts, contractId);
         if (!result.reward) return 0;
         this.data.seasonContracts = result.state;
-        this.data.currency += result.reward;
-        this.save();
-        return result.reward;
+        const granted = this.grantLocalReward(result.reward);
+        return granted.coins || granted.xp;
     }
 
     getMovementTrialBest(trialId) {
@@ -1388,11 +1477,10 @@ class StoreClass {
         }
         const firstClear = !trials.rewarded.includes(trial.id);
         if (firstClear) trials.rewarded.push(trial.id);
-        const reward = firstClear ? trial.reward : 0;
-        this.data.currency += reward;
         this.data.movementTrials = trials;
+        const granted = this.grantLocalReward(firstClear ? trial.reward : 0);
         this.save();
-        return { personalBest, reward };
+        return { personalBest, reward: granted.coins || granted.xp };
     }
 
     getDailyRewardState(now = new Date()) {
@@ -1474,6 +1562,7 @@ class StoreClass {
         const coins = Daily.claim(challengeId);
         if (!coins) return null;
         this.grant({ currency: coins });
+        this._advanceWeeklyLocal('daily');
         const completionBonus = Daily.claimCompletionBonus();
         // Daily claims predate account-authoritative Battle Pass progression.
         // Guests retain the existing bridge; authenticated accounts must not

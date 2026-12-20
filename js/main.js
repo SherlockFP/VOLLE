@@ -49,6 +49,7 @@ import { CAMERA_MODES, Spectator } from './spectator.js';
 import { JOINED_SPECTATOR_MODES } from './spectator.js';
 import { BALL_SKINS, ballShapeParts } from './ball.js';
 import { accountRankLabel, MATCH_XP, matchXp, prestigeTitle } from './prestige.js';
+import { openProgressPanel, paintMenuFlair, renderMenuProgressChip, renderPostGameProgress } from './progress-panel.js';
 import { Console } from './console.js';
 import { tournament } from './tournament.js';
 import { Friends } from './friends.js';
@@ -1444,6 +1445,8 @@ class App {
 
     refreshMetaStats() {
         this.ui.updateMetaStats?.(this.store);
+        renderMenuProgressChip(this.store, () => this._openProgress());
+        paintMenuFlair(this.store);
         // Progressive disclosure: competitive/meta surfaces unlock after match one.
         document.body.classList.toggle('is-new-player', isNewPlayerProfile(this.store.data));
         const showcase = document.getElementById('menu-character-showcase');
@@ -1666,6 +1669,18 @@ class App {
         badge.appendChild(label);
     }
 
+    // Progress overlay (Level Road / Weekly Missions / Map Mastery), js/progress-panel.js.
+    _openProgress() {
+        openProgressPanel(this.store, {
+            mapName: id => Arena.MAPS[id]?.name || id,
+            onChange: result => {
+                if (result?.ok) this.ui.showMessage?.(t('progress.chestDone', { coins: result.coins }), 2600);
+                else if (result?.error) this.ui.showMessage?.(t('progress.chestFailed'), 2400);
+                this.refreshMetaStats();
+            }
+        });
+    }
+
     async _claimRetentionStreak() {
         const badge = document.getElementById('menu-streak-badge');
         if (!badge || badge.disabled) return;
@@ -1726,6 +1741,8 @@ class App {
         const draw = winner === 'DRAW';
         const matchId = this.game.matchId || createMatchId();
         const isRanked = this._activeMatchMode === 'ranked';
+        // Progress snapshot before anything is granted, for the post-match Progress block.
+        const progressBefore = { account: this.store.getAccount(), weekly: this.store.getWeeklyMissions() };
         const matchResult = draw ? 'draw' : won ? 'win' : 'loss';
         const ranked = !this.store.remoteReady && isRanked
             ? this.store.recordRankedMatch({
@@ -1795,6 +1812,22 @@ class App {
         // local presentation/progression while the economy profile is synced
         // from the lifecycle completion response.
         const result = this.store.grant({ currency: this.store.remoteReady ? 0 : rewardCalc.total, xp });
+        this.store.recordWeeklyMatch();
+        const mapId = this.arena.mapId;
+        const mapMastery = this.store.recordMapMastery(mapId, won);
+        const paintProgress = (soloCapped = false) => {
+            if (this.game.matchId !== matchId) return;
+            renderPostGameProgress({
+                before: progressBefore.account,
+                after: this.store.getAccount(),
+                weeklyBefore: progressBefore.weekly,
+                weeklyAfter: this.store.getWeeklyMissions(),
+                mastery: mapMastery,
+                mapLabel: Arena.MAPS[mapId]?.name || mapId,
+                soloCapped
+            });
+        };
+        paintProgress();
         // Account profiles receive their cache result only from the server's
         // idempotent match-reward record. Local fallback remains for legacy
         // offline development profiles.
@@ -1802,6 +1835,8 @@ class App {
         if (!this.store.remoteReady) cardReward = this.store.awardArenaCache({ matchId, won, leveledUp: result.leveledUp });
         this.ui._lastMatchReward = { ...rewardCalc, kills: myStat.score || 0, deflects: myStat.deflections || 0 };
         const started = await this._matchAuthorityReady;
+        // Daily solo rewards used up: say so instead of "settling" forever.
+        const soloCapped = !started && this.store.remoteReady && this.store.lastMatchStartRefusal?.matchId === matchId;
         const synced = started && await this.store.grantMatchRemote({
             matchId,
             mode: this._activeMatchMode || (isRanked ? 'ranked' : 'solo'),
@@ -1857,7 +1892,7 @@ class App {
             this.ui.queueToast?.(t('toast.levelUp', { label: accountRankLabel(result) }), 2200);
         }
         newAch.forEach(a => {
-            this.ui.queueToast?.(t('toast.achievement', { name: a.name, reward: a.reward }), 2000);
+            this.ui.queueToast?.(t('toast.achievement' + (this.store.localRewardUnit() === 'xp' ? 'Xp' : ''), { name: a.name, reward: a.reward }), 2000);
         });
         if (mastery.masteryLeveledUp) {
             this.ui.queueToast?.(t('toast.mastery', { name: CHARACTERS[this.player.charId]?.name || 'Rally', level: mastery.masteryLevel }), 2000);
@@ -1884,7 +1919,8 @@ class App {
         // The report receives a receipt only after this player's local or
         // authoritative settlement. A pending remote completion stays pending;
         // it must not borrow the host's P2P economy or invent a total.
-        const settledReceipt = this.store.remoteReady && (!synced || synced.pending) ? null : {
+        paintProgress(soloCapped);
+        const settledReceipt = this.store.remoteReady && !soloCapped && (!synced || synced.pending) ? null : {
             xp,
             xpSources,
             coins: synced ? {
@@ -1892,9 +1928,9 @@ class App {
                 bonus: synced.bonus,
                 firstOfDay: synced.firstOfDay,
                 total: synced.coins
-            } : rewardCalc,
-            battlepassXp: synced ? synced.battlepassXp : xp,
-            dailies: synced ? synced.dailyRows : Daily.takeLastMatchProgress?.()
+            } : soloCapped ? { base: 0, bonus: 0, firstOfDay: 0, total: 0 } : rewardCalc,
+            battlepassXp: synced ? synced.battlepassXp : soloCapped ? 0 : xp,
+            dailies: synced ? synced.dailyRows : soloCapped ? [] : Daily.takeLastMatchProgress?.()
         };
         // An async remote result may arrive after the post-game overlay rendered.
         // Never let that receipt paint onto a new rematch or a non-terminal game.
@@ -1907,7 +1943,7 @@ class App {
             const dailies = this.store.getDailyChallenges?.() || Daily.getChallenges?.() || [];
             this.ui.setPostGameDailyNudge?.(matchId, nearestDailyNudge(dailies));
         }
-        if (settledReceipt && synced?.replayed !== true) this.ui.queueToast?.(t('toast.rewardsSummary', { coins: settledReceipt.coins.total, xp }), 2000);
+        if (settledReceipt && !soloCapped && synced?.replayed !== true) this.ui.queueToast?.(t('toast.rewardsSummary', { coins: settledReceipt.coins.total, xp }), 2000);
 
         // Replay kaydet
         const replay = Replay.stopRecording();
@@ -4040,7 +4076,7 @@ updateCSLobbyInfo();
             const contractClaim = e.target.closest('.contract-claim');
             if (contractClaim) {
                 const reward = this.store.claimSeasonContract(contractClaim.dataset.id);
-                this.ui.showMessage?.(reward ? t('toast.contractDone', { reward }) : t('toast.contractNotReady'));
+                this.ui.showMessage?.(reward ? t(this.store.localRewardUnit() === 'xp' ? 'toast.contractDoneXp' : 'toast.contractDone', { reward }) : t('toast.contractNotReady'));
                 this.ui.renderCareer(this.store);
                 this.refreshMetaStats();
                 return;
@@ -6855,7 +6891,7 @@ updateCarousel() {
         }
         if (state.status === 'completed') {
             const result = this.store.saveMovementTrialResult(state.trial, state.record);
-            const suffix = `${result.personalBest ? ' - NEW PB' : ''}${result.reward ? ` - +${result.reward} coins` : ''}`;
+            const suffix = `${result.personalBest ? ' - NEW PB' : ''}${result.reward ? ` - +${result.reward} ${this.store.localRewardUnit() === 'xp' ? 'XP' : 'coins'}` : ''}`;
             this.ui.showMessage?.(`${state.trial.name}: ${(state.elapsed / 1000).toFixed(2)}s${suffix}`, 4200);
             this.refreshMetaStats();
         } else if (state.status === 'failed') {

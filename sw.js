@@ -4,7 +4,7 @@
 // PeerJS/WebRTC signaling and /api/* calls are never intercepted — P2P
 // networking and the account/lobby backend must always hit the network live.
 // New deploy? bump CACHE_V1 so clients drop the stale shell.
-const CACHE_V1 = 'volle-shell-v13';
+const CACHE_V1 = 'volle-shell-v14';
 
 const SHELL_URLS = [
     './',
@@ -27,6 +27,7 @@ const SHELL_URLS = [
     'css/spectator.css',
     'css/postgame.css',
     'css/touch.css',
+    'css/progress.css',
     'css/menu-arena.css',
     'css/locker.css',
     // TR/EN string tables: tiny and needed by the first paint of any localised page.

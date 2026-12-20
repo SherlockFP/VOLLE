@@ -787,6 +787,20 @@ const server = http.createServer(async (req, res) => {
         }, result.status);
         return;
     }
+    if (urlPath === '/api/profile/weekly/claim' && req.method === 'POST') {
+        if (!allowRequest(req, res, 'dailyChallenge')) return;
+        const body = await readBody(req, 1024);
+        const profile = requireAuth(req, res, body)?.profile;
+        if (!profile) return;
+        const result = profiles.claimWeeklyChest(profile, req.headers['idempotency-key'] || body.requestId);
+        sendJson(res, result.error ? { error: result.error } : {
+            coins: result.coins,
+            caseId: result.caseId,
+            replayed: result.replayed === true,
+            profile: result.profile
+        }, result.status);
+        return;
+    }
     if (urlPath === '/api/matches/complete' && req.method === 'POST') {
         if (!allowRequest(req, res, 'matchAuthority')) return;
         const b = await readBody(req, 4096);

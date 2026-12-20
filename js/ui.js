@@ -4603,7 +4603,7 @@ export class UI {
             card.innerHTML = `
                 <div class="achievement-mark" aria-hidden="true"><svg class="ui-icon"><use href="#i-trophy"></use></svg><span>${String(index + 1).padStart(2, '0')}</span></div>
                 <div class="achievement-copy"><span class="achievement-state">${isUnlocked ? 'UNLOCKED' : 'LOCKED'}</span><div class="ach-name">${a.name}</div><div class="ach-desc">${a.desc}</div></div>
-                <div class="ach-reward"><svg class="ui-icon" aria-hidden="true"><use href="#i-coins"></use></svg>${a.reward}</div>
+                <div class="ach-reward">${store.localRewardUnit?.() === 'xp' ? `${a.reward} XP` : `<svg class="ui-icon" aria-hidden="true"><use href="#i-coins"></use></svg>${a.reward}`}</div>
             `;
             grid.appendChild(card);
         });
@@ -4752,7 +4752,7 @@ export class UI {
                         return `<article class="career-contract ${ready ? 'ready' : ''} ${contract.claimed ? 'claimed' : ''}">
                             <div><strong>${contract.name}</strong><span>${contract.description}</span></div>
                             <div class="career-contract-track"><i style="width:${pct}%"></i></div>
-                            <small>${Math.floor(contract.progress)}/${contract.target} - ${contract.reward} coins</small>
+                            <small>${Math.floor(contract.progress)}/${contract.target} - ${contract.reward} ${store?.localRewardUnit?.() === 'xp' ? 'XP' : 'coins'}</small>
                             ${ready ? `<button class="btn btn-primary btn-small contract-claim" data-id="${contract.id}">Claim</button>` : ''}
                             ${contract.claimed ? '<b class="contract-complete">COMPLETED</b>' : ''}
                         </article>`;

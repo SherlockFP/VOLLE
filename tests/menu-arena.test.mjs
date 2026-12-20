@@ -30,7 +30,7 @@ test('menu-arena.css loads after every older sheet, is precached, and no extra w
     assert.doesNotMatch(css, /Big Shoulders|JetBrains Mono/);
     assert.match(sw, /'css\/menu-arena\.css'/);
     assert.doesNotMatch(sw, /menu-overdrive/);
-    assert.match(sw, /CACHE_V1\s*=\s*'volle-shell-v13'/, 'shell list changed, so the cache name must be bumped');
+    assert.match(sw, /CACHE_V1\s*=\s*'volle-shell-v14'/, 'shell list changed, so the cache name must be bumped');
     assert.match(sw, /'css\/locker\.css'/);
     assert.equal(fs.existsSync(new URL('../js/menu-overdrive.js', import.meta.url)), false);
     assert.doesNotMatch(main, /menu-overdrive|initMenuOverdrive/);

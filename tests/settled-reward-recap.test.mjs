@@ -55,7 +55,9 @@ test('P2P client terminal data never carries economy and waits for its own recei
     const broadcast = game.slice(game.indexOf("type: 'gameOver'"), game.indexOf('playerStats', game.indexOf("type: 'gameOver'")) + 20);
     assert.doesNotMatch(broadcast, /\bxp\b|coins|reward|drop/i);
     assert.match(game, /rewardsPending: true,[\s\S]*?matchId: this\.matchId/);
-    assert.match(main, /this\.store\.remoteReady && \(!synced \|\| synced\.pending\) \? null/);
+    assert.match(main, /this\.store\.remoteReady && !soloCapped && \(!synced \|\| synced\.pending\) \? null/);
+    // soloCapped only comes from a refused *solo* start, never a P2P match.
+    assert.match(store, /response\.status === 429 && match\.mode === 'solo'/);
 });
 
 test('late, replayed, or rematch receipts cannot repaint the new report or duplicate a settlement', () => {
