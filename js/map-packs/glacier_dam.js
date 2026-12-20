@@ -186,22 +186,19 @@ function buildGlacierDamArt(ctx, kit) {
     box(lit, 22, 1, 4, -(crestX + 11), 0.2, 0, 0x9aa2aa);                                       // access bridge
     for (const sz of [-1, 1]) box(lit, 22, 1, 0.2, -(crestX + 11), 1.2, sz * 2, 0x48525c);
 
-    // Gate gantry crane spanning the court at the net: the landmark.
-    const gantryY = 22;   // name board sits below the phone HUD from both spawns
+    // Gate gantry crane spanning the court at the net: the landmark. The beam's
+    // underside sits just above the ball ceiling (arena bounds.maxY = 24 on
+    // open-air maps), so no lob ever passes through it or its name boards.
+    const gantryY = 24.5;
     const legX = crestX - 3;
     for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) box(lit, 1.4, gantryY, 1.4, sx * legX, gantryY / 2, sz * 5, 0xe8a21c, { rx: -sz * 0.08 });
         box(lit, 2.2, 3, 12, sx * legX, 1.5, 0, 0x56616c);
         box(lit, 1.2, 0.8, 10, sx * legX, gantryY * 0.5, 0, 0xe8a21c);
     }
-    const beam = new GeoBatch({ colors: true });   // over the court: decorative, high above play
-    box(beam, legX * 2 + 3, 2.6, 3.2, 0, gantryY + 1, 0, 0xe8a21c);
-    box(beam, legX * 2 + 3, 0.4, 3.6, 0, gantryY + 2.5, 0, 0x2f343b);
-    box(beam, 7, 4, 6, 18, gantryY + 4.7, 0, 0xd8dde2);                                          // hoist trolley
-    box(beam, 0.2, 6, 0.2, 18, gantryY - 2.8, 0, 0x2f343b);
-    for (const sx of [-1, 1]) box(beam, 0.5, 5, 3, sx * 13, gantryY - 2.4, 0, 0x2f343b);        // board hangers
-    const beamMesh = beam.build(new THREE.MeshLambertMaterial({ color: 0xffffff }));
-    if (beamMesh) ctx.decor(beamMesh, 'gate gantry beam 20 m above the court, never reached in play');
+    box(lit, legX * 2 + 3, 2.6, 3.2, 0, gantryY + 1, 0, 0xe8a21c);                              // beam: underside at y 24.2
+    box(lit, legX * 2 + 3, 0.4, 3.6, 0, gantryY + 2.5, 0, 0x2f343b);
+    box(lit, 7, 4, 6, 18, gantryY + 4.7, 0, 0xd8dde2);                                           // hoist trolley
 
     // Abutments: rock shoulders at both ends of the gorge, tunnel portals in them.
     for (const sz of [-1, 1]) {
@@ -213,8 +210,9 @@ function buildGlacierDamArt(ctx, kit) {
         rock(crestX + faceRun + 50, -58, z + sz * 6, 50, 130, 40);
         box(lit, 26, 15, 6, 0, 7.5, z, 0xa7aeb5);
         box(lit, 28, 1.6, 7, 0, 15.6, z, 0x56616c);
-        box(lit, 12, 9, 1, 0, 4.5, z + sz * 0.6, 0x1a1e24);                                       // portal mouth
-        box(glow, 13, 0.6, 0.2, 0, 9.6, z - sz * 2.6, sz < 0 ? 0xff5a4a : 0x4aa8ff);          // team light band
+        // Mouth, band and lamps stand proud of the court-facing face (z - sz * 3).
+        box(lit, 12, 9, 1, 0, 4.5, z - sz * 2.7, 0x1a1e24);                                       // portal mouth
+        box(glow, 13, 0.6, 0.2, 0, 9.6, z - sz * 3.1, sz < 0 ? 0xff5a4a : 0x4aa8ff);          // team light band
         for (const sx of [-1, 1]) box(glow, 0.5, 0.5, 0.2, sx * 9, 11.8, z - sz * 3.1, 0xffe6b0);
     }
     // Snow ground on the abutments (|z| beyond the portals), a plug where the
@@ -289,21 +287,24 @@ function buildGlacierDamArt(ctx, kit) {
     });
     const signs = new GeoBatch();
     for (const sz of [-1, 1]) {
-        signs.add(new THREE.PlaneGeometry(30, 7.5), 0, gantryY - 3.2, sz * 1.65, { ry: sz < 0 ? Math.PI : 0, ...atlas.uv(0) });
+        // Fascia boards on the beam faces (y 24.3 to 29.3): above the ball ceiling, below the phone HUD from each spawn.
+        signs.add(new THREE.PlaneGeometry(20, 5), 0, gantryY + 2.3, sz * 1.85, { ry: sz < 0 ? Math.PI : 0, ...atlas.uv(0) });
         signs.add(new THREE.PlaneGeometry(10, 2.5), 0, 13, sz * (portalZ - 3.1), { ry: sz < 0 ? 0 : Math.PI, ...atlas.uv(sz < 0 ? 3 : 4) });
     }
-    signs.add(new THREE.PlaneGeometry(12, 3), towerX + 8.6, 30.8, 0, { ry: Math.PI / 2, ...atlas.uv(1) });
-    for (const z of [-30, 30]) signs.add(new THREE.PlaneGeometry(8, 2), crestX + 0.42, 8.6, z + 7.5, { ry: -Math.PI / 2, ...atlas.uv(2) });
-    for (const z of [-48, 48]) signs.add(new THREE.PlaneGeometry(5, 1.25), -crestX + 0.62, 2.2, z, { ry: Math.PI / 2, ...atlas.uv(5) });
+    signs.add(new THREE.PlaneGeometry(12, 3), towerX + 8.75, 30.8, 0, { ry: Math.PI / 2, ...atlas.uv(1) });
+    // SPILLWAY on the hoist houses of the z = +-30 piers (above their window strip).
+    for (const z of [-30, 30]) signs.add(new THREE.PlaneGeometry(4, 1), crestX + 0.4, 9.5, z, { ry: -Math.PI / 2, ...atlas.uv(2) });
+    // THIN ICE on the lake parapet's inner face, level with the ice slides.
+    for (const z of [-48, 48]) signs.add(new THREE.PlaneGeometry(4, 1), -crestX + 0.6, 0.62, z, { ry: Math.PI / 2, ...atlas.uv(5) });
     const signMesh = signs.build(new THREE.MeshBasicMaterial({ map: atlas.texture, color: atlas.texture ? 0xffffff : 0x14324a, side: THREE.DoubleSide }));
-    if (signMesh) ctx.decor(signMesh, 'name boards on the gantry beam above the court');
+    if (signMesh) ctx.add(signMesh);
 
     // Aviation beacons: gantry, intake mast, portals.
     const beacons = [{ x: 0, y: gantryY + 3, z: 0 }, { x: -legX, y: gantryY + 3, z: 0 }, { x: legX, y: gantryY + 3, z: 0 },
         { x: towerX, y: 53.2, z: 0 }, { x: 0, y: 16.8, z: -portalZ }, { x: 0, y: 16.8, z: portalZ }];
     const beaconMesh = instanced(new THREE.SphereGeometry(0.6, 8, 6),
         animate(new THREE.MeshBasicMaterial({ color: 0xff2a1a }), ctx, { mode: 'blink', amp: 0.12, speed: 0.7 }), beacons);
-    if (beaconMesh) ctx.decor(beaconMesh, 'gantry beacon lamps high above the court');
+    if (beaconMesh) ctx.add(beaconMesh);
 
     if (live) {
         // Snow-laden pines on the abutments and along the lake shore.
@@ -321,6 +322,8 @@ function buildGlacierDamArt(ctx, kit) {
         for (let i = 0; i < (ctx.high ? 160 : 110); i++) {
             const z = (rng() < 0.5 ? -1 : 1) * (portalZ + 8 + rng() * 120);
             const x = -(halfW + 120) + rng() * (halfW + 200);
+            // Inside the gorge band the snow ground runs x = -(halfW + 90)..crestX: no pines floating over the drop.
+            if (Math.abs(z) < halfL + 92 && (x > crestX - 3 || x < -(halfW + 88))) continue;
             pines.push({ x, y: Math.abs(z) < halfL + 92 ? 0.5 : 0, z, s: 1 + rng() * 1.4, ry: rng() * 6 });
         }
         if (treeGeo) {
