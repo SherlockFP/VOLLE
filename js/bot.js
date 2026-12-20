@@ -670,7 +670,10 @@ export class Bot {
         if (piece && (x < piece.x - piece.halfWidth || x > piece.x + piece.halfWidth
             || z < piece.z - piece.halfDepth || z > piece.z + piece.halfDepth)) return false;
         const radius = this.radius || 0.5;
-        for (const prop of this.arena.collidables || []) {
+        const point = this._standProbe || (this._standProbe = { x: 0, z: 0 });
+        point.x = x; point.z = z;
+        const nearby = this.arena.getNearbyCollidables?.(point, radius) || this.arena.collidables || [];
+        for (const prop of nearby) {
             if (prop.broken || prop.ballOnly) continue;
             if (Number.isFinite(prop.minX)) {
                 if (y + 1.9 <= prop.minY || y >= prop.maxY) continue;
@@ -738,7 +741,7 @@ export class Bot {
         const radius = this.radius || 0.5;
         const bounds = this.arena.bounds;
         for (let pass = 0; pass < 3; pass++) {
-            for (const prop of this.arena.collidables) {
+            for (const prop of this.arena.getNearbyCollidables?.(position, radius) || this.arena.collidables) {
                 if (prop.broken || prop.ballOnly) continue;
                 if (Number.isFinite(prop.minX)) {
                     if (position.y + 1.9 <= prop.minY || position.y >= prop.maxY) continue;
@@ -1135,7 +1138,7 @@ export class Bot {
         const position = this.position;
         const radius = this.radius || 0.5;
         const y = position.y;
-        const collidables = this.arena.collidables;
+        const collidables = this.arena.getNearbyCollidables?.(position, radius + 0.35) || this.arena.collidables;
         let blocker = null;
         let nearest = radius + 0.35;
         for (let i = 0; collidables && i < collidables.length; i++) {

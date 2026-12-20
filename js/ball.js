@@ -1261,7 +1261,11 @@ export class Ball {
         this._propClock += dt;
         const propBouncesBefore = this.bounceCount;
         if (this.arena.collidables && !(this._propGhost > 0 && this.targetPlayer)) {
-            for (const c of this.arena.collidables) {
+            const prev = this._prevPosition || this.position;
+            const travel = Math.hypot(this.position.x - prev.x, this.position.z - prev.z);
+            const nearby = this.arena.getNearbyCollidables?.(this.position, travel + this.radius)
+                || this.arena.collidables;
+            for (const c of nearby) {
                 if (c.breakable && c.broken) continue;
                 // Solid props (exact box / capped-cylinder extents, see
                 // js/arena.js): swept from last frame so no rally speed tunnels,

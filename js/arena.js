@@ -605,7 +605,25 @@ export const MAPS = {
     }
 };
 
+// Play-area size knob. A map entry sets either courtWidth/courtLength (full
+// extents, metres) or `playArea: { halfWidth, halfDepth }` (half extents from
+// the centre spot; depth runs along z, the team axis). playArea wins and is
+// clamped to 20..300 m (MAP_LIMITS in js/map-config.js). Everything else derives from the
+// court size: arena.bounds (players, bots, ball), spawn depth, walls, floor,
+// spectator bounds, parkour anchors and the fog floor (applyMapLighting).
+export function applyPlayArea(config) {
+    const area = config.playArea;
+    if (area && typeof area === 'object') {
+        const width = Number(area.halfWidth) * 2;
+        const length = Number(area.halfDepth) * 2;
+        if (Number.isFinite(width)) config.courtWidth = Math.min(300, Math.max(20, width));
+        if (Number.isFinite(length)) config.courtLength = Math.min(300, Math.max(20, length));
+    }
+    return config;
+}
+
 function ensureMapMetadata(config) {
+    applyPlayArea(config);
     const halfW = config.courtWidth / 2;
     const halfL = config.courtLength / 2;
     const maxY = config.ceilingHeight > 0 ? config.ceilingHeight : Math.max(config.wallHeight, 24);
@@ -796,6 +814,89 @@ const GAMEPLAY_LAYOUTS = {
             ...mirrorXZ(22, 34, { halfWidth: 3, halfDepth: 0.8, height: 1.3, style: 'planter' }),
             ...mirrorXZ(38, 6, { halfWidth: 1.3, halfDepth: 1.3, height: 1.6, style: 'censer' })
         ]
+    }),
+    // --- 2026-12 pass: the classic "box" maps get real cover, reusing the
+    // part families above (no new art, instanced/batched draw calls).
+    // Factory: a container yard — head-high single boxes near the net, a
+    // two-high stack on each back wing, jersey barriers screening the lanes.
+    industrial: () => ({
+        idea: 'container-yard',
+        blocks: [
+            ...mirrorXZ(12, 10, { halfWidth: 1.25, halfDepth: 3.05, height: 2.6, style: 'container' }),
+            ...mirrorXZ(40, 30, { halfWidth: 3.05, halfDepth: 1.25, height: 5.2, style: 'container-stack' }),
+            ...mirrorXZ(8, 26, { halfWidth: 2.2, halfDepth: 0.5, height: 1.1, style: 'jersey' }),
+            ...mirrorXZ(36, 8, { halfWidth: 1.1, halfDepth: 1.1, height: 1.3, style: 'pallet' })
+        ]
+    }),
+    // Beach: boardwalk carts flank the net, crate stacks dot the wings and
+    // stone wells (low cover) guard the back corners.
+    beach: () => ({
+        idea: 'boardwalk-carts',
+        blocks: [
+            ...mirrorXZ(14, 10, { halfWidth: 1.2, halfDepth: 2.4, height: 1.8, style: 'cart' }),
+            ...mirrorXZ(40, 14, { halfWidth: 1.4, halfDepth: 1.4, height: 1.4, style: 'crate-stack' }),
+            ...mirrorXZ(10, 30, { halfWidth: 1.4, halfDepth: 1.4, height: 1.4, style: 'crate-stack' })
+        ],
+        columns: mirrorXZ(40, 34, { radius: 1.6, height: 2.2, style: 'well', lowCover: true })
+    }),
+    // Neon City: rooftop condensers make alleys either side of the centre
+    // lane; exhaust stacks are full cover on the wings.
+    neon: () => ({
+        idea: 'neon-alleys',
+        blocks: [
+            ...mirrorXZ(14, 12, { halfWidth: 3.4, halfDepth: 1.7, height: 2.4, style: 'ac' }),
+            ...mirrorXZ(38, 32, { halfWidth: 1.8, halfDepth: 3.6, height: 2.6, style: 'ac' })
+        ],
+        columns: mirrorXZ(32, 6, { radius: 1.2, height: 4.2, style: 'stack' })
+    }),
+    // Cyber Grid: data pylons (full cover) frame the centre, energy barriers
+    // on the net wings, cargo blocks on the back wings.
+    cyber: () => ({
+        idea: 'data-pylons',
+        columns: mirrorXZ(12, 12, { radius: 1.4, height: 9, style: 'pylon' }),
+        blocks: [
+            ...mirrorXZ(32, 7, { halfWidth: 3, halfDepth: 0.9, height: 2, style: 'barrier' }),
+            ...mirrorXZ(36, 30, { halfWidth: 1.7, halfDepth: 3.4, height: 2.8, style: 'cargo' })
+        ]
+    }),
+    // Cloud Realm: sky shrines — stone lanterns ring the centre, cloud-rock
+    // rockeries on the wings, low planters in front of each back line.
+    cloud: () => ({
+        idea: 'sky-shrines',
+        columns: mirrorXZ(14, 12, { radius: 1, height: 2.6, style: 'stone-lantern', lowCover: true }),
+        blocks: [
+            ...mirrorXZ(42, 30, { halfWidth: 2.2, halfDepth: 1.6, height: 1.7, style: 'rockery' }),
+            ...mirrorXZ(12, 34, { halfWidth: 3, halfDepth: 0.8, height: 1.3, style: 'planter' })
+        ]
+    }),
+    // Dojo: a small garden court — lanterns by the net, censers on the
+    // wings and hedge planters screening the back corners.
+    dojo: () => ({
+        idea: 'dojo-garden',
+        columns: mirrorXZ(8, 7, { radius: 1, height: 2.6, style: 'stone-lantern', lowCover: true }),
+        blocks: [
+            ...mirrorXZ(33, 3, { halfWidth: 1.3, halfDepth: 1.3, height: 1.6, style: 'censer' }),
+            ...mirrorXZ(34, 15, { halfWidth: 3, halfDepth: 0.8, height: 1.3, style: 'planter' })
+        ]
+    }),
+    // Colosseum: a standing column pair by the net (full cover), broken
+    // stumps on the wings and fallen drums in front of the back line.
+    colosseum: () => ({
+        idea: 'arena-ruins',
+        columns: [
+            ...mirrorXZ(10, 6, { radius: 1.5, height: 8, style: 'ruin' }),
+            ...mirrorXZ(40, 6, { radius: 1.3, height: 3.4, style: 'ruin-broken', lowCover: true })
+        ],
+        blocks: mirrorXZ(34, 20, { halfWidth: 4, halfDepth: 1.1, height: 2.2, style: 'fallen' })
+    }),
+    // Esport Arena: a compact stage — waist barriers either side of the net
+    // and cargo cases on the wings; the centre lane stays a clean duel line.
+    esport_arena: () => ({
+        idea: 'stage-barriers',
+        blocks: [
+            ...mirrorXZ(8, 4, { halfWidth: 3, halfDepth: 0.9, height: 2, style: 'barrier' }),
+            ...mirrorXZ(28, 5, { halfWidth: 1.7, halfDepth: 2.6, height: 2.8, style: 'cargo' })
+        ]
     })
 };
 
@@ -837,6 +938,147 @@ export function blockCollider(block) {
         minX: x - hw, maxX: x + hw, minY: bottom, maxY: h, minZ: z - hd, maxZ: z + hd,
         bottom, top: h
     };
+}
+
+// --- Collider broadphase -------------------------------------------------------
+// Uniform XZ grid over arena.collidables. Each collider is filed in every cell
+// its footprint (box extents, or pos +/- radius) touches, grown by
+// COLLIDER_GRID_PAD, so a query point within PAD metres of a collider always
+// lands in one of its cells. Callers whose reach exceeds PAD get the full list.
+// Collidables are static once built (nothing moves pos after load), so the grid
+// is rebuilt only when the list is replaced or grows (Arena.getNearbyCollidables).
+export const COLLIDER_GRID_CELL = 8;
+export const COLLIDER_GRID_PAD = 4;
+const EMPTY_COLLIDERS = Object.freeze([]);
+
+export function buildColliderGrid(colliders, cellSize = COLLIDER_GRID_CELL, pad = COLLIDER_GRID_PAD) {
+    const cells = new Map();
+    const overflow = [];
+    for (const c of colliders) {
+        const r = Number(c.radius) || 0;
+        const minX = Number.isFinite(c.minX) ? c.minX : c.pos?.x - r;
+        const maxX = Number.isFinite(c.maxX) ? c.maxX : c.pos?.x + r;
+        const minZ = Number.isFinite(c.minZ) ? c.minZ : c.pos?.z - r;
+        const maxZ = Number.isFinite(c.maxZ) ? c.maxZ : c.pos?.z + r;
+        if (![minX, maxX, minZ, maxZ].every(Number.isFinite)) { overflow.push(c); continue; }
+        const x0 = Math.floor((minX - pad) / cellSize), x1 = Math.floor((maxX + pad) / cellSize);
+        const z0 = Math.floor((minZ - pad) / cellSize), z1 = Math.floor((maxZ + pad) / cellSize);
+        for (let x = x0; x <= x1; x++) {
+            for (let z = z0; z <= z1; z++) {
+                const key = x * 65536 + z;
+                const list = cells.get(key);
+                if (list) list.push(c); else cells.set(key, [c]);
+            }
+        }
+    }
+    // Colliders without a usable footprint are checked everywhere.
+    if (overflow.length) for (const list of cells.values()) list.push(...overflow);
+    const fallback = overflow.length ? overflow : EMPTY_COLLIDERS;
+    return {
+        list: colliders, count: colliders.length, cellSize, pad,
+        query(x, z) {
+            return cells.get(Math.floor(x / cellSize) * 65536 + Math.floor(z / cellSize)) || fallback;
+        }
+    };
+}
+
+// --- Static batching ----------------------------------------------------------
+// The legacy per-map builders add one Mesh (and one material) per prop part, so
+// a map costs one draw call per part. After the synchronous build, top-level
+// static meshes whose materials are equivalent are merged into one mesh per
+// material (world transforms baked in). A mesh is left alone when anything may
+// touch it later: it is referenced from an arena field (animated props,
+// portals, ocean...), is a breakable collider, has a name, children, onBeforeRender,
+// a customised shader (onBeforeCompile) or userData.noBatch. Lazily loaded
+// layers (map-art, GLB decor) and weather are added later and never batched.
+// `userData.batchedBoxes` keeps each source's world AABB for the solid-prop test.
+const BATCH_SKIP_MATERIAL_KEYS = new Set(['uuid', 'name', 'id', 'version', 'userData', 'uniforms', 'defines', 'type']);
+
+function batchValueKey(value) {
+    if (value === null || value === undefined) return 'n';
+    const t = typeof value;
+    if (t === 'number' || t === 'boolean' || t === 'string') return `${t[0]}${value}`;
+    if (t === 'function') return null;
+    if (value.isColor) return `c${value.getHex()}`;
+    if (value.isTexture) return `x${value.uuid}`;
+    if (typeof value.toArray === 'function') return `v${value.toArray().join(',')}`;
+    // Plain option bags (ShaderMaterial.extensions, defaultAttributeValues).
+    if (Object.getPrototypeOf(value) === Object.prototype) {
+        try { return `j${JSON.stringify(value)}`; } catch { return undefined; }
+    }
+    return undefined; // unknown object: not batchable
+}
+
+// Equivalence key for a material, or null if it must not be shared.
+export function batchMaterialKey(material) {
+    if (!material || Array.isArray(material) || Object.hasOwn(material, 'onBeforeCompile')
+        || Object.hasOwn(material, 'customProgramCacheKey') || material.userData?.noBatch) return null;
+    const parts = [material.type];
+    for (const key of Object.keys(material)) {
+        if (BATCH_SKIP_MATERIAL_KEYS.has(key) || key.startsWith('_')) continue;
+        const value = batchValueKey(material[key]);
+        if (value === null) continue;
+        if (value === undefined) {
+            // Plain clipping/plane arrays etc. Only an empty array is harmless.
+            if (Array.isArray(material[key]) && material[key].length === 0) continue;
+            return null;
+        }
+        parts.push(`${key}=${value}`);
+    }
+    if (material.isShaderMaterial) {
+        parts.push(material.vertexShader, material.fragmentShader, JSON.stringify(material.defines || {}));
+        for (const [name, uniform] of Object.entries(material.uniforms || {})) {
+            const value = batchValueKey(uniform?.value);
+            if (value === null || value === undefined) return null;
+            parts.push(`u${name}=${value}`);
+        }
+    }
+    return parts.join('|');
+}
+
+function batchGeometryKey(geometry) {
+    // Draw groups only matter for multi-material meshes (never batched), so
+    // BoxGeometry's six face groups are simply dropped in the merge.
+    if (!geometry?.isBufferGeometry || geometry.morphAttributes?.position) return null;
+    const attrs = Object.keys(geometry.attributes).sort();
+    if (!attrs.includes('position')) return null;
+    const desc = attrs.map(name => {
+        const a = geometry.attributes[name];
+        return a.isInterleavedBufferAttribute ? null : `${name}:${a.itemSize}:${a.normalized}:${a.array.constructor.name}`;
+    });
+    return desc.includes(null) ? null : `${desc.join(',')}|${geometry.index ? 'i' : 'n'}`;
+}
+
+// Merge same-layout geometries already in world space (no addon import: the
+// arena module must load without the three/addons import map in tests).
+function mergeWorldGeometries(geometries) {
+    const merged = new THREE.BufferGeometry();
+    const first = geometries[0];
+    for (const name of Object.keys(first.attributes)) {
+        const src = first.attributes[name];
+        const total = geometries.reduce((n, g) => n + g.attributes[name].array.length, 0);
+        const array = new src.array.constructor(total);
+        let offset = 0;
+        for (const g of geometries) { array.set(g.attributes[name].array, offset); offset += g.attributes[name].array.length; }
+        merged.setAttribute(name, new THREE.BufferAttribute(array, src.itemSize, src.normalized));
+    }
+    if (first.index) {
+        const count = geometries.reduce((n, g) => n + g.index.count, 0);
+        const vertices = merged.attributes.position.count;
+        const index = new (vertices > 65535 ? Uint32Array : Uint16Array)(count);
+        let offset = 0;
+        let base = 0;
+        for (const g of geometries) {
+            const src = g.index.array;
+            for (let i = 0; i < src.length; i++) index[offset + i] = src[i] + base;
+            offset += src.length;
+            base += g.attributes.position.count;
+        }
+        merged.setIndex(new THREE.BufferAttribute(index, 1));
+    }
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    return merged;
 }
 
 // Deterministic per-map RNG (mulberry32 over an FNV-1a hash of the map id).
@@ -914,7 +1156,7 @@ export const PARKOUR_THEMES = Object.freeze({
     mecha: { style: 'container', body: 0x556677, cap: 0x88aacc, anchor: { x: 28, z: 24 } },
     atlantis: { style: 'stone', body: 0x2f7f86, cap: 0x6ee0dc },
     minecraft: { style: 'block', body: 0x8a6a3a, cap: 0x7cb342 },
-    esport_arena: { style: 'pad', body: 0x1d2230, cap: 0x4fc3ff, glow: true },
+    esport_arena: { style: 'pad', body: 0x3d5274, cap: 0x4fc3ff, glow: true },
     dropworks: { style: 'container', body: 0x4f5961, cap: 0xffb347 },
     grand_stadium: { style: 'stone', body: 0xe6e9ee, cap: 0x2e7d32 },
     mega_pinball: { style: 'pad', body: 0x1a2a44, cap: 0x70ddff, glow: true },
@@ -1300,7 +1542,7 @@ export class Arena {
         this.objects = [];
         this.collidables = [];  // ball collision objects: {mesh, radius, pos}
         // In-court gameplay props (parkour + cover layout). Matches roll this per
-        // map load (mostly off, see Game._rollMapProps); menus/tests keep them on.
+        // map load (always on, see MAP_PROPS_CHANCE in game.js); menus/tests keep them on.
         this.propsEnabled = true;
         this.hazardZones = [];
         this.portals = [];
@@ -1355,6 +1597,20 @@ export class Arena {
         this.collidables.push({ mesh, pos: pos.clone(), radius });
     }
 
+    // Broadphase: the collidables that can touch a body at `position` whose
+    // reach (radius + this frame's travel) is `reach`. Same objects, same order
+    // as this.collidables, just fewer. See buildColliderGrid.
+    getNearbyCollidables(position, reach = 0) {
+        const list = this.collidables;
+        if (!list?.length || !(reach <= COLLIDER_GRID_PAD)
+            || !Number.isFinite(position?.x) || !Number.isFinite(position?.z)) return list;
+        let grid = this._colliderGrid;
+        if (!grid || grid.list !== list || grid.count !== list.length) {
+            grid = this._colliderGrid = buildColliderGrid(list);
+        }
+        return grid.query(position.x, position.z);
+    }
+
     // Seeded random for prop placement (Math.random fallback for bare hosts).
     _random() {
         return this._rand ? this._rand() : Math.random();
@@ -1402,6 +1658,7 @@ export class Arena {
             this.buildMinecraft();
             if (this.propsEnabled) this.buildParkour();
             this._registerDeckBallColliders();
+        this._batchStaticMeshes();
             this.buildNet();
             this.buildSkybox();
             this.buildPortals();
@@ -1473,6 +1730,7 @@ export class Arena {
         if (this.goalRushEnabled) this.buildGoalZones();
         this._buildDecorations();
         this._registerDeckBallColliders();
+        this._batchStaticMeshes();
         // Default bounds.y for weather system
         if (!this.bounds.maxY) this.bounds.maxY = this.ceilingHeight || 30;
         // Weather — rolled per build from the map's weather pool + weatherSeed
@@ -1481,6 +1739,84 @@ export class Arena {
         this.addAmbientParticles(this._ambientParticleType());
         this._loadArenaDecor();
         this._loadMapArt();
+    }
+
+    // Arena fields that point at scene objects (animated props, portals...):
+    // those objects stay unbatched. Scans fields, arrays/Maps/Sets and plain
+    // objects up to three levels deep.
+    _referencedObjects() {
+        const refs = new Set();
+        const skip = new Set(['objects', 'scene', 'renderer', 'config', 'collidables', 'platforms', '_colliderGrid']);
+        const visit = (value, depth) => {
+            if (!value || typeof value !== 'object' || depth > 3) return;
+            if (value.isObject3D) { refs.add(value); return; }
+            if (Array.isArray(value) || value instanceof Set) { for (const v of value) visit(v, depth + 1); return; }
+            if (value instanceof Map) { for (const v of value.values()) visit(v, depth + 1); return; }
+            const proto = Object.getPrototypeOf(value);
+            if (proto !== Object.prototype && proto !== null) return;
+            for (const v of Object.values(value)) visit(v, depth + 1);
+        };
+        for (const [key, value] of Object.entries(this)) if (!skip.has(key)) visit(value, 0);
+        // Collider meshes are only touched again when breakable (pinball glass).
+        for (const c of this.collidables) if (c.mesh && c.breakable) refs.add(c.mesh);
+        return refs;
+    }
+
+    // See "Static batching" above. Returns the number of meshes merged away.
+    _batchStaticMeshes() {
+        const refs = this._referencedObjects();
+        const groups = new Map();
+        for (const mesh of this.objects) {
+            if (!mesh.isMesh || mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.children.length || mesh.name
+                || refs.has(mesh) || mesh.userData.noBatch || Object.hasOwn(mesh, 'onBeforeRender')) continue;
+            const materialKey = batchMaterialKey(mesh.material);
+            const geometryKey = materialKey && batchGeometryKey(mesh.geometry);
+            if (!geometryKey) continue;
+            mesh.updateMatrixWorld(true);
+            if (mesh.matrixWorld.determinant() <= 0) continue;
+            const key = [materialKey, geometryKey, mesh.visible, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder,
+                mesh.frustumCulled, mesh.layers.mask, !!mesh.userData.passThrough, !!mesh.userData.nonColliding,
+                !!mesh.userData.presentationOnly].join('#');
+            const list = groups.get(key);
+            if (list) list.push(mesh); else groups.set(key, [mesh]);
+        }
+        const solidMeshes = new Set(this.collidables.filter(c => Number.isFinite(c.top) && c.mesh).map(c => c.mesh));
+        let merged = 0;
+        for (const meshes of groups.values()) {
+            if (meshes.length < 2) continue;
+            const boxes = [];
+            const geometries = meshes.map(mesh => {
+                const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+                g.computeBoundingBox();
+                const box = g.boundingBox.clone();
+                if (solidMeshes.has(mesh)) box.registered = true; // had its own exact collider
+                boxes.push(box);
+                return g;
+            });
+            const first = meshes[0];
+            const batch = new THREE.Mesh(mergeWorldGeometries(geometries), first.material);
+            for (const g of geometries) g.dispose();
+            batch.castShadow = first.castShadow;
+            batch.receiveShadow = first.receiveShadow;
+            batch.renderOrder = first.renderOrder;
+            batch.frustumCulled = first.frustumCulled;
+            batch.visible = first.visible;
+            batch.layers.mask = first.layers.mask;
+            for (const flag of ['passThrough', 'nonColliding', 'presentationOnly']) {
+                if (first.userData[flag]) batch.userData[flag] = true;
+            }
+            batch.userData.batchedBoxes = boxes;
+            batch.matrixAutoUpdate = false;
+            for (const mesh of meshes) {
+                this.remove(mesh);
+                mesh.geometry.dispose();
+                if (mesh.material !== first.material) mesh.material.dispose?.();
+            }
+            this.add(batch);
+            merged += meshes.length - 1;
+        }
+        this._batchMergedCount = merged;
+        return merged;
     }
 
     // Ambient particle flavour: map theme first, then the rolled weather.
@@ -5842,8 +6178,12 @@ varying float vNearFade;`)
             ambient.intensity = preset?.ambientIntensity ?? base.ambientIntensity ?? ambient.intensity;
         }
         if (scene.fog && Number.isFinite(base.fogNear)) {
-            scene.fog.near = preset?.fogNear ?? base.fogNear;
-            scene.fog.far = preset?.fogFar ?? base.fogFar;
+            // Fog never swallows the far end of the court: enemies and the ball
+            // stay readable however large playArea makes it.
+            const diagonal = Math.hypot(this.config?.courtWidth || 0, this.config?.courtLength || 0);
+            const far = Math.max(preset?.fogFar ?? base.fogFar, diagonal * 1.1);
+            scene.fog.far = far;
+            scene.fog.near = Math.min(preset?.fogNear ?? base.fogNear, far * 0.6);
         }
     }
 

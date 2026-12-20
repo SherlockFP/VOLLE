@@ -71,6 +71,8 @@ function arenaFor(id) {
 const vertex = new THREE.Vector3();
 const instanceMatrix = new THREE.Matrix4();
 function meshBoxes(mesh) {
+    // Static batches (Arena._batchStaticMeshes) keep each source mesh's world box.
+    if (mesh.userData?.batchedBoxes) return mesh.userData.batchedBoxes;
     const position = mesh.geometry?.getAttribute?.('position');
     if (!position) return [];
     const boxes = [];
@@ -124,6 +126,7 @@ function uncoveredSolids(arena) {
             const materials = Array.isArray(object.material) ? object.material : [object.material];
             if (materials.every(m => m?.transparent && m.opacity < 0.5)) return;
             for (const box of meshBoxes(object)) {
+                if (box.registered) continue; // batched source that registered its own collider
                 const bottom = Math.max(0, box.min.y);
                 if (box.max.y < 0.5 || box.min.y > 3.5 || box.max.y - bottom < 0.5) continue;
                 const sx = box.max.x - box.min.x;
@@ -255,4 +258,90 @@ test('ground-level GLB decor is pushed clear of the court (it never collides)', 
 
 test.after(() => {
     for (const arena of built.values()) arena.clearMap();
+});
+
+test('collider broadphase: every collider within the pad of a point is in that point\'s grid cell', async () => {
+    const { COLLIDER_GRID_PAD } = await import('../js/arena.js');
+    const near = COLLIDER_GRID_PAD - 0.01;
+    for (const id of DODGEBALL_MAPS) {
+        const arena = arenaFor(id);
+        const all = arena.collidables;
+        assert.equal(arena.getNearbyCollidables({ x: 0, z: 0 }, COLLIDER_GRID_PAD + 1), all, `${id}: long reach falls back to the full list`);
+        for (const c of all) {
+            const r = Number(c.radius) || 0;
+            const minX = Number.isFinite(c.minX) ? c.minX : c.pos.x - r;
+            const maxX = Number.isFinite(c.maxX) ? c.maxX : c.pos.x + r;
+            const minZ = Number.isFinite(c.minZ) ? c.minZ : c.pos.z - r;
+            const maxZ = Number.isFinite(c.maxZ) ? c.maxZ : c.pos.z + r;
+            for (const [x, z] of [[minX - near, minZ - near], [maxX + near, maxZ + near], [(minX + maxX) / 2, maxZ + near], [minX - near, (minZ + maxZ) / 2]]) {
+                assert.ok(arena.getNearbyCollidables({ x, z }, COLLIDER_GRID_PAD).includes(c), `${id}: collider missing near (${x}, ${z})`);
+            }
+        }
+        // Order is preserved (ball.js stops at the first solid hit).
+        const cell = arena.getNearbyCollidables({ x: 0, z: 0 }, 1);
+        const indexes = cell.map(c => all.indexOf(c));
+        assert.deepEqual(indexes, [...indexes].sort((a, b) => a - b), `${id}: grid keeps collidables order`);
+    }
+});
+
+test('playArea size knob: a large court gets matching bounds, spawns and bot walk limits', async () => {
+    const { applyPlayArea } = await import('../js/arena.js');
+    const { Bot } = await import('../js/bot.js');
+    MAPS.test_xl = applyPlayArea({ ...MAPS.pillar, name: 'XL test', playArea: { halfWidth: 110, halfDepth: 140 }, gameplay: { mechanics: [], fallDeathY: -12 } });
+    try {
+        assert.equal(MAPS.test_xl.courtWidth, 220);
+        assert.equal(MAPS.test_xl.courtLength, 280);
+        assert.equal(applyPlayArea({ playArea: { halfWidth: 999, halfDepth: 1 } }).courtWidth, 300, 'clamped to MAP_LIMITS');
+        const arena = new Arena(makeRenderer(), 'test_xl');
+        assert.deepEqual([arena.bounds.minX, arena.bounds.maxX, arena.bounds.minZ, arena.bounds.maxZ], [-110, 110, -140, 140]);
+        const red = arena.getPlayerSpawn('red');
+        const blue = arena.getPlayerSpawn('blue');
+        assert.ok(red.z < 0 && blue.z > 0 && Math.abs(red.z) < 140 && Math.abs(red.z) > 60, 'spawns scale with depth');
+        const bot = new Bot({ ...makeRenderer(), createOutlineMesh: g => new THREE.Mesh(g), createTargetOutline: () => ({ userData: { materials: [], setVisible() {}, dispose() {} } }) }, arena, 'bot-xl', 'red', 'medium');
+        bot._gameRef = { _ffa: false, _skillsDisabled: true, getCourtConfinementSide: team => (team === 'red' ? -1 : 1) };
+        bot.skillChance = 0;
+        bot.respawn();
+        const ball = { active: true, position: new THREE.Vector3(30, 1, 100), velocity: new THREE.Vector3(0, 0, 0), targetPlayer: null, currentSpeed: 17, attackRange: 3 };
+        const start = bot.position.clone();
+        for (let i = 0; i < 600; i++) bot.update(1 / 60, ball);
+        assert.ok(bot.position.x >= -110 && bot.position.x <= 110 && bot.position.z >= -140 && bot.position.z < 0, `bot stays on its half: ${bot.position.toArray()}`);
+        assert.ok(bot.position.distanceTo(start) > 1, 'bot moves on a large court');
+    } finally {
+        delete MAPS.test_xl;
+    }
+});
+
+test('static batching merges equivalent static meshes and leaves referenced/animated ones alone', () => {
+    const arena = new Arena(makeRenderer(), 'subway');
+    const meshCount = arena.objects.filter(o => o.isMesh).length;
+    assert.ok(arena._batchMergedCount > 100, `subway merges its per-part meshes (${arena._batchMergedCount})`);
+    assert.ok(meshCount < 80, `subway mesh count after batching: ${meshCount}`);
+    // Anything an arena field points at (animated props, portals, ocean...) is still a live scene object.
+    for (const ref of arena._referencedObjects()) {
+        if (ref.isMesh && !ref.parent) assert.fail('a referenced mesh was batched away');
+    }
+    for (const batch of arena.objects.filter(o => o.userData.batchedBoxes)) {
+        assert.equal(batch.matrixAutoUpdate, false);
+        assert.ok(batch.userData.batchedBoxes.length >= 2);
+        const box = new THREE.Box3().setFromBufferAttribute(batch.geometry.attributes.position);
+        for (const source of batch.userData.batchedBoxes) assert.ok(box.containsBox(source), 'world transforms are baked in');
+    }
+    arena.clearMap();
+});
+
+test('batchMaterialKey: equal shader/standard materials share a key; customised ones never batch', async () => {
+    const { batchMaterialKey } = await import('../js/arena.js');
+    const toon = color => new THREE.ShaderMaterial({
+        vertexShader: 'void main(){}', fragmentShader: 'void main(){}',
+        uniforms: { uColor: { value: new THREE.Color(color) }, uTexture: { value: null }, uLightDir: { value: new THREE.Vector3(1, 2, 3) } }
+    });
+    assert.ok(batchMaterialKey(toon(0x33aa33)));
+    assert.equal(batchMaterialKey(toon(0x33aa33)), batchMaterialKey(toon(0x33aa33)));
+    assert.notEqual(batchMaterialKey(toon(0x33aa33)), batchMaterialKey(toon(0x33aa34)));
+    assert.equal(batchMaterialKey(new THREE.MeshStandardMaterial({ color: 1, roughness: 0.4 })), batchMaterialKey(new THREE.MeshStandardMaterial({ color: 1, roughness: 0.4 })));
+    assert.notEqual(batchMaterialKey(new THREE.MeshStandardMaterial({ roughness: 0.4 })), batchMaterialKey(new THREE.MeshStandardMaterial({ roughness: 0.5 })));
+    const custom = new THREE.MeshStandardMaterial();
+    custom.onBeforeCompile = () => {};
+    assert.equal(batchMaterialKey(custom), null);
+    assert.equal(batchMaterialKey([new THREE.MeshBasicMaterial()]), null);
 });
