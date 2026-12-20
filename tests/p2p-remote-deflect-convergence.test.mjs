@@ -127,6 +127,7 @@ function makeTrace({ currentSpeed, ping = 0 } = {}) {
         getAimedEnemy: () => null,
         _claimOpeningOwner() {},
         _pushDeflectHistory() {},
+        _recordShotOrigin() {},
         _applyRallyHeat() {},
         scoreboard: { recordDeflection() {} },
         matchAnalytics: { recordDeflect() {} },

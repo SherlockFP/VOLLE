@@ -158,6 +158,7 @@ const PLAYER_THREAT_SAMPLE_INTERVAL = 0.05;
 const OVERDRIVE_RALLY_RESET_RATIO = 2;
 const OPENING_WARMUP_VISIBLE_MS = 1500;
 const OPENING_LOCAL_MIN_ETA_SECONDS = 1;
+const BEGINNER_FIRST_INCOMING_ETA_SECONDS = 2.2;
 
 export function openingServeSpeed(distance, currentSpeed, minimumEtaSeconds = OPENING_LOCAL_MIN_ETA_SECONDS) {
     const safeDistance = Math.max(0, Number(distance) || 0);
@@ -873,11 +874,14 @@ addBot(team, { name: preferredName = null } = {}) {
         this._activeBlackHoles = [];
     }
 
-    spawnSplitBall(ball, life = 5) {
+    // owner: the entity whose deflect split the ball (credit + friendly-fire filter).
+    spawnSplitBall(ball, life = 5, owner = null) {
         const perp = new THREE.Vector3(-ball.velocity.z, 0.3, ball.velocity.x).normalize();
         const pos = ball.position.clone();
         const vel = perp.multiplyScalar(ball.currentSpeed * 0.5).add(new THREE.Vector3(0, 3, 0));
-        this._createSplitBallMesh(pos, vel, life);
+        const sb = this._createSplitBallMesh(pos, vel, life);
+        sb.owner = owner;
+        sb.shotBy = owner ? (owner === this.player ? this.playerName : owner.name) : null;
         // ponytail: broadcast so clients render split ball at same pos/vel
         if (this.network?.isHost) this.network.broadcastSplitBallSpawn(pos.x, pos.y, pos.z, vel.x, vel.y, vel.z);
     }
@@ -896,29 +900,32 @@ addBot(team, { name: preferredName = null } = {}) {
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.copy(pos);
         this.arena.add(mesh);
-        this._splitBalls.push({ mesh, pos: pos.clone(), vel: vel.clone(), life, age: 0 });
+        const sb = { mesh, pos: pos.clone(), vel: vel.clone(), life, age: 0, owner: null, shotBy: null };
+        this._splitBalls.push(sb);
+        return sb;
     }
 
     updateSplitBalls(dt) {
-        const candidates = this._ffa
-            ? this.getAllTargets().filter(p => p !== this.lastDeflector && p.alive)
-            : (this.lastDeflectorTeam
-                ? this.getAllTargets().filter(p => p.team !== this.lastDeflectorTeam)
-                : []);
+        if (!this._splitBalls.length) return;
+        const hostSim = !this.network?.connected || this.network?.isHost;
+        const targets = hostSim ? this.getAllTargets() : null;
         for (let i = this._splitBalls.length - 1; i >= 0; i--) {
             const sb = this._splitBalls[i];
             sb.age += dt;
             sb.life -= dt;
             sb.vel.y += -14 * dt;
-            sb.pos.add(sb.vel.clone().multiplyScalar(dt));
+            sb.pos.addScaledVector(sb.vel, dt);
             sb.mesh.position.copy(sb.pos);
             sb.mesh.material.opacity = Math.min(1, sb.life) * 0.8;
             sb.mesh.scale.setScalar(1 + Math.sin(sb.age * 8) * 0.1);
 
             // Hit detection (host only)
-            if ((!this.network?.connected || this.network?.isHost) && sb.life > 0) {
-                for (const target of candidates) {
-                    if (!target?.alive) continue;
+            if (hostSim && sb.life > 0) {
+                // Candidates follow this projectile's owner, not whoever touched the main ball since.
+                const ownerTeam = sb.owner?.team;
+                for (const target of targets) {
+                    if (!target?.alive || target === sb.owner) continue;
+                    if (!this._ffa && (!ownerTeam || target.team === ownerTeam)) continue;
                     const headPos = target.getPosition();
                     const bodyTop = headPos.y;
                     const bodyBottom = headPos.y - 1.7;
@@ -927,7 +934,7 @@ addBot(team, { name: preferredName = null } = {}) {
                     const dz = sb.pos.z - headPos.z;
                     const dy = sb.pos.y - clampedY;
                     if (Math.sqrt(dx*dx + dy*dy + dz*dz) < 0.7) {
-                        this.handleHit(target);
+                        this.handleHit(target, sb.pos, sb);
                         sb.life = -1;
                         break;
                     }
@@ -1110,6 +1117,8 @@ startGame(skipPreGame = false, matchId = null) {
         // the first opposing bot can retry a declined opening deflect chance.
         // Connected/P2P matches, later matches and all normal bot parameters are
         // deliberately outside this path.
+        // Beginner serve assist: same first-solo-match gate (see _pickOpeningTarget).
+        this._beginnerServeAssist = !this.network?.connected && this._firstSoloBotDeflectGuardArmed;
         if (!this.network?.connected && this._firstSoloBotDeflectGuardArmed) {
             const opponent = this.bots.find(bot => bot.team !== this.player.team);
             opponent?.armFirstSoloDeflectGuard?.();
@@ -1490,7 +1499,7 @@ startGame(skipPreGame = false, matchId = null) {
                 round: this.scoreboard.roundNum,
                 scoreboard: this.scoreboard,
                 ball: this.ball,
-                target: targets[Math.floor(Math.random() * targets.length)]
+                target: this._pickOpeningTarget(targets)
             };
         }
         this.ui.showRoundBanner(this.scoreboard.roundNum, this.scoreboard.redScore, this.scoreboard.blueScore);
@@ -1498,6 +1507,26 @@ startGame(skipPreGame = false, matchId = null) {
         if (this.network?.isHost) {
             this.network.broadcastRoundStart(this.snapshotState());
         }
+    }
+
+    // A fresh profile's first offline match never opens on the player: the serve goes
+    // to a bot, and the player's first incoming ball gets a longer reaction window
+    // (_applyBeginnerIncomingAssist). Every other match keeps the random opening.
+    _pickOpeningTarget(targets) {
+        const pool = this._beginnerServeAssist ? targets.filter(target => target !== this.player) : targets;
+        const from = pool.length ? pool : targets;
+        return from[Math.floor(Math.random() * from.length)];
+    }
+
+    _applyBeginnerIncomingAssist(nextTarget) {
+        if (!this._beginnerServeAssist || nextTarget !== this.player || this.network?.connected) return false;
+        this._beginnerServeAssist = false;
+        const distance = this.ball.position.distanceTo(this.player.position);
+        const speed = openingServeSpeed(distance, this.ball.currentSpeed, BEGINNER_FIRST_INCOMING_ETA_SECONDS);
+        if (!(speed < this.ball.currentSpeed)) return false;
+        this.ball.currentSpeed = speed;
+        this.ball.velocity.setLength(speed);
+        return true;
     }
 
     _updateOpeningServe(dt) {
@@ -2197,7 +2226,9 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         let eliminated = false;
         for (const player of this.getAllTargets()) {
             if (!player?.alive) continue;
-            if (isFallDeathPosition(player.getPosition(), this.arena.config)) {
+            // hp <= 0: secondary damage (burn DOT, thorns) only lowers HP and discards the
+            // lethal flag; this host-authoritative sweep resolves those deaths.
+            if (player.hp <= 0 || isFallDeathPosition(player.getPosition(), this.arena.config)) {
                 player.die?.();
                 player.alive = false;
                 if (player !== this.player && player.group) player.group.visible = false;
@@ -2403,12 +2434,13 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         for (const key of expired) this._killConfirm.delete(key);
     }
 
-    _consumeKillConfirm(playerName) {
+    _consumeKillConfirm(playerName, peek = false) {
         // Check if player has active burn window; return damage multiplier and clear on consume
         if (!playerName || this._powerUpsDisabled) return 1.0;  // No bonus in competitive mode
         const state = this._killConfirm.get(playerName);
         if (!state || state.duration <= 0) return 1.0;  // No active window
         const multiplier = state.damageMultiplier || KILL_CONFIRM_DAMAGE_MULTIPLIER;
+        if (peek) return multiplier;
         this._killConfirm.delete(playerName);  // Single-shot reward on consumption
         if (playerName === this.playerName) window.hitFeedback?.hideHotBall?.();
         return multiplier;
@@ -3368,7 +3400,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             const result = this.ball.deflectWithAim(pos, aimDir, nextTarget, flick, null, chargedPower);
             this._markLocalDeflectAttemptHit();
             if (nextTarget) this.ball.setTarget(nextTarget);
-            if (this.ball._affixSplit) this.spawnSplitBall(this.ball);
+            if (this.ball._affixSplit) this.spawnSplitBall(this.ball, 5, this.player);
             this.lastDeflector = this.player;
             this.lastDeflectorTeam = team;
             this._pushDeflectHistory(this.playerName);
@@ -3434,7 +3466,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         const result = this.ball.deflectWithAim(pos, aimDir, nextTarget, flick, momentum, chargedPower);
         this._markLocalDeflectAttemptHit();
         if (nextTarget) this.ball.setTarget(nextTarget);
-        if (this.ball._affixSplit) this.spawnSplitBall(this.ball);
+        if (this.ball._affixSplit) this.spawnSplitBall(this.ball, 5, this.player);
 
         // Blazer pasif: top hedefi yakar
         if (nextTarget && this.player.passive === 'burn_touch') {
@@ -3592,8 +3624,9 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 { vertical: (Math.random() - 0.3) * 30, horizontal: (Math.random() - 0.5) * 15, power: 0.35 + Math.random() * 0.3 },
                 null, bot.deflectPower * 0.8);
             bot._mishit = false;
-            if (this.ball._affixSplit) this.spawnSplitBall(this.ball);
+            if (this.ball._affixSplit) this.spawnSplitBall(this.ball, 5, bot);
             this.ball.setTarget(nextTarget);
+            this._applyBeginnerIncomingAssist(nextTarget);
             this.lastDeflector = bot;
             this.lastDeflectorTeam = bot.team;
             this._pushDeflectHistory(bot.name);
@@ -3627,8 +3660,9 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         } else {
             this.ball.deflect(pos, nextTarget.getPosition(), bot.deflectPower);
         }
-        if (this.ball._affixSplit) this.spawnSplitBall(this.ball);
+        if (this.ball._affixSplit) this.spawnSplitBall(this.ball, 5, bot);
         this.ball.setTarget(nextTarget);
+        this._applyBeginnerIncomingAssist(nextTarget);
 
         // Bot pasifleri
         if (bot.passive === 'burn_touch') nextTarget._burnTimer = 2;
@@ -3660,12 +3694,16 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             case 'tank':
                 this.player.shield += 100;
                 this.player._damageReduction = 0.3;
-                setTimeout(() => { this.player._damageReduction = 0; this.player.ultimateActive = false; }, ult.duration * 1000);
+                this.player.startUltimateEffect(ult.duration, () => { this.player._damageReduction = 0; });
                 break;
             case 'scout':
                 this.player.speed *= 1.5;
                 this.player._transparent = true;
-                setTimeout(() => { this.player.speed /= 1.5; this.player._transparent = false; this.player.ultimateActive = false; }, ult.duration * 1000);
+                this.player.startUltimateEffect(ult.duration, () => {
+                    // Never below base: a speed pickup may have reset speed meanwhile.
+                    this.player.speed = Math.max(this.player._baseSpeed || 0, this.player.speed / 1.5);
+                    this.player._transparent = false;
+                });
                 break;
             case 'sniper':
                 this.ball._pierceWalls = true;
@@ -3681,20 +3719,20 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             case 'rally':
                 this.ball.currentSpeed *= 1.5;
                 this.ball.velocity.multiplyScalar(1);
-                setTimeout(() => { this.player.ultimateActive = false; }, ult.duration * 1000);
+                this.player.startUltimateEffect(ult.duration);
                 break;
             case 'blazer':
-                setTimeout(() => { this.player.ultimateActive = false; }, ult.duration * 1000);
+                this.player.startUltimateEffect(ult.duration);
                 break;
             case 'frost':
                 if (this.ball.active) {
                     this.ball._frozenTimer = 3;
                     this.ball.velocity.multiplyScalar(0.01);
                 }
-                setTimeout(() => { this.player.ultimateActive = false; }, ult.duration * 1000);
+                this.player.startUltimateEffect(ult.duration);
                 break;
             default:
-                setTimeout(() => { this.player.ultimateActive = false; }, ult.duration * 1000);
+                this.player.startUltimateEffect(ult.duration);
         }
     }
 
@@ -3839,7 +3877,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             return this._followThroughDeflect(deflectFrom, end, botS, frameDt);
         }
         if (hitTarget) {
-            this.handleHit(hitTarget);
+            this.handleHit(hitTarget, frame.centre.lerpVectors(start, end, Math.min(1, hitS)));
             return 'hit';
         }
         if (candidates && ball._forceHit) {
@@ -3988,18 +4026,22 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         return capsuleContact(ballPos, playerPos.x, playerPos.z, feetY, playerHeight, capsuleRadius, this.ball.radius);
     }
 
-    handleHit(hitTarget) {
+    // splitBall: the split projectile that connected; it carries its own owner, and
+    // its hit leaves the main ball in play.
+    handleHit(hitTarget, contactPoint = this.ball.position, splitBall = null) {
         const isClient = this.network?.connected && !this.network?.isHost;
+        // Immutable copy: a deferred (grace) hit must not read the ball's later position.
+        const contactPos = contactPoint ? { x: contactPoint.x, y: contactPoint.y, z: contactPoint.z } : null;
         const name = hitTarget === this.player ? this.playerName : hitTarget.name;
-        const attacker = this.lastDeflector;
+        const attacker = splitBall ? splitBall.owner : this.lastDeflector;
         const scorerName = resolveKillerName(
             attacker,
             this.player,
             this.playerName,
-            this.ball.lastShotBy,
+            splitBall ? splitBall.shotBy : this.ball.lastShotBy,
             name
         );
-        const shot = this.ball.lastShot;
+        const shot = splitBall ? undefined : this.ball.lastShot;
         // G6: knockout/flinch direction = the ball's travel at contact. Latched once per
         // victim so the 80 ms lethal grace (ball may home back) cannot flip it.
         if (!(this._pendingLethalHit && this._pendingLethalVictim === hitTarget)) {
@@ -4015,10 +4057,12 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         // and bots have no _lastPing, so they keep the unscaled 80ms. Non-lethal hits
         // go through fast.
         if (!isClient && hitTarget.alive !== false) {
-            // ponytail: pre-check lethality without mutating state. oneHitKill / instagib
-            // is always lethal; otherwise conservative worst-case estimate.
-            const conservativeHp = this._oneHitKill ? 0 : (hitTarget.hp <= BASE_HIT_DAMAGE ? hitTarget.hp - 1 : 0);
-            if (this._oneHitKill || conservativeHp <= 0) {
+            // Pre-check lethality without mutating state: the same damage pipeline, kill
+            // confirm peeked. Resistance is ignored (it only lowers damage), so the check
+            // errs toward granting grace.
+            const prospective = this._oneHitKill ? Infinity
+                : this._hitDamage(hitTarget, attacker, scorerName, shot, contactPos, true).dmg;
+            if (prospective >= (hitTarget.hp || 0) + (hitTarget.shield || 0)) {
                 // Collision can remain true for several frames while the ball is
                 // inside the capsule. Re-arming this grace timer every frame made
                 // an Insta/1v1 hit wait forever and left the round unresolved.
@@ -4036,14 +4080,14 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                     this._ballPredicting = false;
                     // Re-check: still alive? (client attack may have deflected)
                     if (hitTarget.alive !== false) {
-                        this._doApplyHit(hitTarget, name, scorerName, attacker, shot);
+                        this._doApplyHit(hitTarget, name, scorerName, attacker, shot, contactPos, !!splitBall);
                     }
                 }, graceMs);
                 return;
             }
         }
 
-        this._doApplyHit(hitTarget, name, scorerName, attacker, shot);
+        this._doApplyHit(hitTarget, name, scorerName, attacker, shot, contactPos, !!splitBall);
     }
 
     _cancelPendingLethalHit(deflector) {
@@ -4438,23 +4482,26 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         };
     }
 
-    _doApplyHit(hitTarget, name, scorerName, attacker, shot) {
-        if (hitTarget.alive === false) return;
-        const isClient = this.network?.connected && !this.network?.isHost;
+    // Incoming hit damage before the victim's own defenses (takeDamage applies those).
+    // peek=true is side-effect free (the kill-confirm bonus is not consumed), for the
+    // lethal-grace prediction. The body zone comes from the contact point captured at
+    // detection, never from wherever the ball is when deferred damage lands.
+    _hitDamage(hitTarget, attacker, scorerName, shot, contactPos, peek = false) {
         // Hasar hesapla: miss ramp + karakter deflectPower + pasifler + combo bonusu
         const base = missRampDamage(BASE_HIT_DAMAGE, hitTarget.consecutiveMisses);
         // juice.combo is the local player's perfect-deflect streak — it must not buff bots/remotes.
         const comboMul = attacker === this.player ? this.juice.getComboMultiplier() : 1;
         let dmg = calcDamage(Math.round(base * comboMul), attacker, hitTarget, shot);
-        const damageMultiplier = attacker?._powerUpDamageMul
-            || (attacker === this.player ? this._damageMul : null);
-        if (damageMultiplier) dmg = Math.round(dmg * damageMultiplier);
+        // Mode/server multiplier (Tank Mode, sv_damagemul) applies to every attacker;
+        // the damage pickup is the attacker's own buff on top of it.
+        const damageMultiplier = (this._damageMul || 1) * (attacker?._powerUpDamageMul || 1);
+        if (damageMultiplier !== 1) dmg = Math.round(dmg * damageMultiplier);
         // Kill-confirm "hot ball" bonus — single-shot damage bump on the shooter's
         // next connecting hit after a kill (docs/V3_UX_ROADMAP.md 3.2).
-        const killConfirmMul = scorerName ? this._consumeKillConfirm(scorerName) : 1.0;
+        const killConfirmMul = scorerName ? this._consumeKillConfirm(scorerName, peek) : 1.0;
         if (killConfirmMul !== 1) dmg = Math.round(dmg * killConfirmMul);
         // Body zone multiplier
-        const hitZone = this.getBodyZone(this.ball.position, hitTarget.getPosition());
+        const hitZone = this.getBodyZone(contactPos || this.ball.position, hitTarget.getPosition());
         dmg = Math.round(dmg * hitZone.multiplier);
         // Distance falloff: damage scales down based on thrower distance
         if (attacker) {
@@ -4463,6 +4510,13 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             dmg = Math.round(dmg * this.getDamageFalloff(dist));
         }
         if (this._oneHitKill) dmg = hitTarget.maxHp;
+        return { dmg, hitZone };
+    }
+
+    _doApplyHit(hitTarget, name, scorerName, attacker, shot, contactPos = null, splitBall = false) {
+        if (hitTarget.alive === false) return;
+        const isClient = this.network?.connected && !this.network?.isHost;
+        const { dmg, hitZone } = this._hitDamage(hitTarget, attacker, scorerName, shot, contactPos);
 
         // Client-side prediction: apply state locally, server may correct later
         const lethal = this._applyAuthoritativeHitDamage(hitTarget, dmg);
@@ -4671,7 +4725,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                         hitTarget.group.visible = false;
                     }
                 }
-                this.ball.deactivate();
+                if (!splitBall) this.ball.deactivate();
                 const comboNames = ['', 'FIRST BLOOD', 'DOUBLE KILL', 'TRIPLE KILL', 'QUADRA KILL', 'PENTA KILL', 'ACE'];
                 const comboSounds = ['', 'music/1kill.sfx', 'music/2kill.sfx', 'music/3kill.sfx', 'music/4kill.sfx', 'music/4kill.sfx', 'music/ace.sfx'];
                 const tf2ComboSounds = ['', 'tf2_domination', 'tf2_crit', 'tf2_victory', 'tf2_victory', 'tf2_victory', 'tf2_victory'];
@@ -4723,17 +4777,17 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 if (this._checkTeamElimination()) {
                     this.setState(STATES.ROUND_END);
                     this.roundRestartTimer = this.roundRestartDelay;
-                } else {
+                } else if (!splitBall) {
                     this._respawnBall();
                 }
             } else {
-                this.ball.deactivate();
+                if (!splitBall) this.ball.deactivate();
                 if (hitTarget.drawHpBar) hitTarget.drawHpBar();
                 this.ui.updateVitals?.(this.player.hp, this.player.maxHp, this.player.shield,
                     this.player.stamina, this.player.staminaMax, this.player.exhausted);
                 this.ui.showMessage(`💥 ${name} -${dmg} HP${missTag}${perfectTag}`, 1500);
                 if (scorerName) this.scoreboard.recordPoint(scorerName, 0.5);
-                this._respawnBall();
+                if (!splitBall) this._respawnBall();
             }
         }
     }
@@ -4761,6 +4815,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                     this._applyBallAffix();
                     this.lastDeflector = null;
                     this.lastDeflectorTeam = null;
+                    this._hasShotOrigin = false;
                     const targets = this.getAllTargets().filter(p => p.alive);
                     if (targets.length) {
                         const next = targets[Math.floor(Math.random() * targets.length)];
@@ -5211,7 +5266,6 @@ updatePowerUps(dt) {
                 this._playerBuffs.speed = type.duration;
                 break;
             case 'damage':
-                this._damageMul = 1.5;
                 player._powerUpDamageMul = 1.5;
                 this._playerBuffs.damage = type.duration;
                 break;
@@ -5341,12 +5395,11 @@ spawnPowerUp() {
         this._playerBuffs[type] = 6;
         if (type === 'speed') this.player.speed = this.player._baseSpeed * 1.4;
         if (type === 'shield') this.player.shield += 30;
-        if (type === 'damage') this._damageMul = 1.5;
+        if (type === 'damage') this.player._powerUpDamageMul = 1.5;
     }
 
     _clearBuff(type) {
         if (type === 'speed') this.player.speed = this.player._baseSpeed;
-        if (type === 'damage') this._damageMul = null;
         if (type === 'damage') this.player._powerUpDamageMul = null;
         if (type === 'rapid') this.player._rapidDeflect = false;
         if (type === 'size') {
@@ -5369,7 +5422,6 @@ spawnPowerUp() {
         }
         this.powerUps = [];
         this._playerBuffs = {};
-        this._damageMul = null;
         this.player._powerUpDamageMul = null;
         if (Number.isFinite(this.player._baseSpeed)) this.player.speed = this.player._baseSpeed;
         this.player._rapidDeflect = false;
@@ -6406,12 +6458,13 @@ spawnPowerUp() {
             }
             const result = this.ball.deflectWithAim(attackPos, p.aimDir, target, data.flick || { vertical: 0, horizontal: 0, power: 0 }, null, finalDeflectPower);
             if (target) this.ball.setTarget(target);
-            if (this.ball._affixSplit) this.spawnSplitBall(this.ball);
+            if (this.ball._affixSplit) this.spawnSplitBall(this.ball, 5, p);
             this.lastDeflector = p;
             this.lastDeflectorTeam = p.team;
             this._claimOpeningOwner(p);
             this._pushDeflectHistory(p.name);
             this.ball.lastShotBy = p.name;
+            this._recordShotOrigin(); // Goal Rush power-shot distance for remote shooters too
             this.rallyCount++;
             this._applyRallyHeat();
             p.onSuccessfulDeflect();

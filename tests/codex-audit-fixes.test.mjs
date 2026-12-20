@@ -283,3 +283,186 @@ test('#11 Hot Potato resets every round and re-arms on the previous (exploded) h
     assert.equal(game._hotPotato.active, true, 'countdown re-armed on the same target');
     assert.ok(game._hotPotato.remaining > 4.9);
 });
+
+test('#14 beginner first offline match: serve goes to a bot, first incoming ball is slowed once', () => {
+    const pick = compileGameMethod('_pickOpeningTarget', { Math });
+    const player = { name: 'You', position: { x: 0, y: 1.7, z: 0 } };
+    const bot = { name: 'Bot-1' };
+    for (let i = 0; i < 20; i++) {
+        assert.equal(pick.call({ _beginnerServeAssist: true, player }, [player, bot]), bot);
+    }
+    assert.equal(pick.call({ _beginnerServeAssist: true, player }, [player]), player, 'falls back when no bot');
+    const seen = new Set();
+    for (let i = 0; i < 200; i++) seen.add(pick.call({ _beginnerServeAssist: false, player }, [player, bot]));
+    assert.equal(seen.size, 2, 'normal matches keep the random opening');
+
+    const assist = compileGameMethod('_applyBeginnerIncomingAssist', {
+        openingServeSpeed: (d, s, eta) => Math.min(s, d / eta), BEGINNER_FIRST_INCOMING_ETA_SECONDS: 2.2
+    });
+    let length = 40;
+    const game = {
+        _beginnerServeAssist: true, player, network: null,
+        ball: { currentSpeed: 40, position: { distanceTo: () => 22 }, velocity: { setLength(v) { length = v; } } }
+    };
+    assert.equal(assist.call(game, bot), false, 'only the player\'s incoming ball');
+    assert.equal(assist.call(game, player), true);
+    assert.equal(game.ball.currentSpeed, 10);
+    assert.equal(length, 10);
+    assert.equal(game._beginnerServeAssist, false, 'one-shot');
+    assert.equal(assist.call({ ...game, _beginnerServeAssist: true, network: { connected: true } }, player), false);
+});
+
+test('#20 an entity left alive at 0 HP by burn/thorns is eliminated by the host sweep', () => {
+    const sweep = compileGameMethod('updateMapHazards', {
+        isFallDeathPosition: () => false, STATES: { ROUND_END: 'ROUND_END' }, t: key => key
+    });
+    const burnt = { name: 'Bot-1', team: 'blue', alive: true, hp: 0, getPosition: () => ({ x: 0, y: 0, z: 0 }), die() { this.died = true; } };
+    const healthy = { name: 'Bot-2', team: 'blue', alive: true, hp: 40, getPosition: () => ({ x: 0, y: 0, z: 0 }) };
+    const deaths = [];
+    let checked = 0;
+    sweep.call({
+        network: null, player: {}, arena: { config: {}, getHazardAt: () => null },
+        getAllTargets: () => [burnt, healthy],
+        scoreboard: { recordDeath: name => deaths.push(name) },
+        spawnDeathExplosion() {},
+        _checkTeamElimination: () => { checked++; return false; }
+    }, 0.016);
+    assert.equal(burnt.alive, false);
+    assert.equal(burnt.died, true);
+    assert.deepEqual(deaths, ['Bot-1']);
+    assert.equal(healthy.alive, true);
+    assert.equal(checked, 1);
+});
+
+async function hitDamageHarness(overrides = {}) {
+    const { calcDamage, missRampDamage } = await import('../js/characters.js');
+    const hitDamage = compileGameMethod('_hitDamage', { calcDamage, missRampDamage, BASE_HIT_DAMAGE: 25, Math });
+    const game = {
+        player: { name: 'You' }, juice: { getComboMultiplier: () => 1 },
+        _damageMul: 1, _oneHitKill: false,
+        _consumeKillConfirm: compileGameMethod('_consumeKillConfirm', { KILL_CONFIRM_DAMAGE_MULTIPLIER: 1.25, window: {} }),
+        _killConfirm: new Map(), playerName: 'You',
+        getBodyZone: compileGameMethod('getBodyZone'), getDamageFalloff: () => 1,
+        ball: { position: { y: 1.0 } },
+        ...overrides
+    };
+    return { game, hitDamage: (...args) => hitDamage.apply(game, args) };
+}
+const at = y => ({ x: 0, y, z: 0 });
+const victimAt = (extra = {}) => ({ consecutiveMisses: 0, maxHp: 100, hp: 100, getPosition: () => at(1.7), ...extra });
+
+test('#16 Tank Mode multiplier applies to every attacker; the pickup stacks and expires cleanly', async () => {
+    const { game, hitDamage } = await hitDamageHarness({ _damageMul: 0.5 });
+    const bot = { name: 'Bot', deflectPower: 1, getPosition: () => ({ distanceTo: () => 3 }) };
+    const body = at(0.85); // BODY zone, multiplier 1
+    assert.equal(hitDamage(victimAt(), bot, 'Bot', 'flat', body).dmg, 13);
+    game.player.getPosition = bot.getPosition;
+    assert.equal(hitDamage(victimAt(), game.player, 'You', 'flat', body).dmg, 13);
+    bot._powerUpDamageMul = 1.5;
+    assert.equal(hitDamage(victimAt(), bot, 'Bot', 'flat', body).dmg, 19);
+    for (const method of ['_clearBuff', '_clearAllPowerUps', '_applyBuff']) {
+        assert.doesNotMatch(extractGameMethod(method), /this\._damageMul =/, `${method} must not touch the mode multiplier`);
+    }
+});
+
+test('#18 body zone comes from the captured contact point, not the ball\'s later position', async () => {
+    const { game, hitDamage } = await hitDamageHarness();
+    game.ball.position = at(1.65); // ball has since risen to head height
+    const result = hitDamage(victimAt(), null, null, 'flat', at(0.85));
+    assert.equal(result.hitZone.zone, 'body');
+    assert.match(extractGameMethod('handleHit'), /const contactPos = contactPoint \? \{ x: contactPoint\.x, y: contactPoint\.y, z: contactPoint\.z \} : null;/);
+    assert.match(extractGameMethod('handleHit'), /this\._doApplyHit\(hitTarget, name, scorerName, attacker, shot, contactPos, !!splitBall\);\s*\}\s*\}, graceMs\)/);
+});
+
+test('#17 lethal grace follows predicted damage: low-HP victims get it, healthy ones do not', async () => {
+    const { game } = await hitDamageHarness();
+    let timers = 0;
+    const handleHit = compileGameMethod('handleHit', {
+        resolveKillerName: () => 'Bot', scaleLethalGraceMs: ms => ms,
+        setTimeout: () => ++timers, clearTimeout() {}, performance: { now: () => 0 }
+    });
+    const applied = [];
+    Object.assign(game, {
+        network: null, lastDeflector: null,
+        ball: { position: at(0.85), velocity: { x: 0, z: 1 }, lastShotBy: 'Bot', lastShot: 'flat' },
+        _hitDamage: compileGameMethod('_hitDamage', {
+            calcDamage: (await import('../js/characters.js')).calcDamage,
+            missRampDamage: (await import('../js/characters.js')).missRampDamage, BASE_HIT_DAMAGE: 25, Math
+        }),
+        _doApplyHit: (...args) => applied.push(args)
+    });
+    handleHit.call(game, victimAt({ hp: 100, shield: 0, name: 'V' }));
+    assert.equal(timers, 0, 'non-lethal hit on a healthy victim applies now');
+    assert.equal(applied.length, 1);
+    handleHit.call(game, victimAt({ hp: 20, shield: 0, name: 'V2' }));
+    assert.equal(timers, 1, '25 damage vs 20 HP gets the grace window');
+    assert.equal(applied.length, 1);
+    handleHit.call(game, victimAt({ hp: 20, shield: 30, name: 'V3' }));
+    assert.equal(applied.length, 2, 'shield makes it survivable: no grace');
+});
+
+test('#19 split balls hit the owner\'s enemies and do not consume the main ball', () => {
+    const update = compileGameMethod('updateSplitBalls', { Math });
+    const red = { team: 'red', alive: true, getPosition: () => at(1.7) };
+    const blue = { team: 'blue', alive: true, getPosition: () => at(1.7) };
+    const hits = [];
+    const sb = {
+        owner: red, shotBy: 'Red', life: 5, age: 0,
+        pos: { x: 0, y: 1, z: 0, addScaledVector() { return this; } }, vel: { y: 0 },
+        mesh: { position: { copy() {} }, material: {}, scale: { setScalar() {} } }
+    };
+    const game = {
+        network: null, _ffa: false, _splitBalls: [sb],
+        lastDeflector: blue, lastDeflectorTeam: 'blue', // main ball since touched by blue
+        getAllTargets: () => [red, blue],
+        handleHit: (...args) => hits.push(args), _disposeSplitBall() {}
+    };
+    update.call(game, 0.016);
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0][0], blue, 'red owner\'s split ball hits blue, not its own team');
+    assert.equal(hits[0][2], sb, 'hit carries the projectile (owner credit, main ball untouched)');
+    const apply = extractGameMethod('_doApplyHit');
+    assert.match(apply, /if \(!splitBall\) this\.ball\.deactivate\(\);/);
+    assert.match(apply, /if \(!splitBall\) this\._respawnBall\(\);/);
+    // Early return: no target scan when there are no split balls.
+    let scans = 0;
+    update.call({ _splitBalls: [], getAllTargets: () => { scans++; return []; } }, 0.016);
+    assert.equal(scans, 0);
+});
+
+test('#22 remote deflects record the Goal Rush shot origin; a respawned ball clears it', () => {
+    assert.match(extractGameMethod('remoteAttack'), /this\.ball\.lastShotBy = p\.name;\s*this\._recordShotOrigin\(\);/);
+    const timers = [];
+    const respawn = compileGameMethod('_respawnBall', {
+        STATES: { PLAYING: 'PLAYING', PAUSED: 'PAUSED' }, t: key => key,
+        setTimeout: fn => { timers.push(fn); return 1; }, clearTimeout() {}
+    });
+    const game = {
+        state: 'PLAYING', _hasShotOrigin: true, ui: { showMessage() {} },
+        ball: { active: false, spawn() { this.active = true; }, setTarget() {} },
+        _applyBallAffix() {}, getAllTargets: () => []
+    };
+    respawn.call(game);
+    while (timers.length) timers.shift()();
+    assert.equal(game._hasShotOrigin, false);
+});
+
+test('#21 ultimate effects end on simulation time and on death/respawn, never via a stray timeout', () => {
+    const compile = sig => runInNewContext(`({ ${extractIndentedMethod('../js/player.js', sig)} })`, {});
+    const player = {
+        ...compile('    startUltimateEffect(duration, end = null) {'),
+        ...compile('    endUltimateEffect() {'),
+        _damageReduction: 0
+    };
+    player.startUltimateEffect(4, () => { player._damageReduction = 0; });
+    player._damageReduction = 0.3;
+    assert.equal(player.ultimateActive, true);
+    player.endUltimateEffect(); // what die()/respawn() now do
+    assert.equal(player._damageReduction, 0);
+    assert.equal(player.ultimateActive, false);
+    const source = readFileSync(new URL('../js/player.js', import.meta.url), 'utf8');
+    assert.match(source, /die\(\) \{\s*this\.endUltimateEffect\(\);/);
+    assert.match(source, /respawn\(\) \{\s*this\.endUltimateEffect\(\);/);
+    assert.match(source, /if \(this\._ultimateEnd && \(this\._ultimateRemaining -= dt\) <= 0\) this\.endUltimateEffect\(\);/);
+    assert.doesNotMatch(extractGameMethod('activateUltimate'), /setTimeout/);
+});

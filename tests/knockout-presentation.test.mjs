@@ -379,7 +379,7 @@ function dedupeHarness() {
         _reconcileHostRevive(target, hp) { target.hp = hp; },
         _showKillcam() {}
     };
-    for (const name of ['_doApplyHit', '_isPerfectHit', 'applyPlayerHit', '_applyAuthoritativeHitDamage', '_claimHitPresentation',
+    for (const name of ['_doApplyHit', '_hitDamage', '_isPerfectHit', 'applyPlayerHit', '_applyAuthoritativeHitDamage', '_claimHitPresentation',
         '_claimKillPresentation', '_presentLethalImpact', '_pushKillFeedRow', '_resolveBodyFxDir', '_flashKill',
         ...BODY_FX_METHODS]) {
         game[name] = compile(name);

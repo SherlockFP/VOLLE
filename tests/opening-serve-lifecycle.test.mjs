@@ -143,6 +143,7 @@ test('the shipped round-start method replaces pending work and never creates a c
     Object.assign(game, {
         ui: { hideMatchIntro() {}, showRoundBanner() {} },
         clearBlackHoles() {}, clearSplitBalls() {}, _clearRockets() {}, _resetHotPotato() {}, _hideKillcam() {},
+        _pickOpeningTarget: compileGameMethod('_pickOpeningTarget'),
         _killPresentationKeys: new Set(), _perfectDeflectCutTotals: new Map(),
         matchAnalytics: { recordEvent() {} }, activateQueuedPlayers() {}, _applyNextRoundTeams() {},
         bots: [], remotePlayers: new Map(), _chaosModeIds: new Set(),
