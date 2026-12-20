@@ -60,9 +60,12 @@ export default Object.freeze({
         // Crane-slung cargo pallet: slow sweep across each front court.
         ...pairZ({ type: 'movingCover', halfWidth: 2.4, halfDepth: 1.5, height: 2.3, period: 14,
             path: [{ x: -28, z: -18 }, { x: 28, z: -18 }], color: 0xd8902c, emissive: 0x2a1404 }),
-        // Edge gusts on the open flanks, blowing in toward the court.
-        ...pairZ({ type: 'windZone', x: 69, z: -40, halfWidth: 4.5, halfDepth: 22, push: { x: -3.2, z: 0 } }),
-        ...pairZ({ type: 'windZone', x: -69, z: -40, halfWidth: 4.5, halfDepth: 22, push: { x: 3.2, z: 0 } }),
+        // Edge gusts on the open flanks, blowing in toward the court. Square on
+        // purpose: the runtime turns the wind mesh to face its push, so a
+        // non-square zone pushed along x draws rotated 90 degrees off its
+        // real (unrotated) footprint. Kept clear of the hoist-deck lanes.
+        ...pairZ({ type: 'windZone', x: 67, z: -48, halfWidth: 7, halfDepth: 7, push: { x: -3.2, z: 0 } }),
+        ...pairZ({ type: 'windZone', x: -67, z: -48, halfWidth: 7, halfDepth: 7, push: { x: 3.2, z: 0 } }),
         // Material hoist decks on the wings: slow shuttle along the edge, top
         // always standable. Dynamics (not layout) so the height option exists
         // even when the per-match cover roll leaves the static cover out.

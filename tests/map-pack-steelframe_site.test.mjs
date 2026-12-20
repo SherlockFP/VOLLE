@@ -43,6 +43,20 @@ test('edge gusts sit on the open flanks and blow in toward the court', () => {
         assert.ok(Math.abs(w.x) + w.halfWidth > pack.map.courtWidth / 2 - 2, 'touches the open edge');
         assert.ok(Math.sign(w.push.x) === -Math.sign(w.x), 'pushes inward');
         assert.ok(w.push.z === 0, 'no push along the court');
+        // The wind mesh is rotated to face its push; only a square zone draws
+        // where it really pushes.
+        assert.equal(w.halfWidth, w.halfDepth, 'square, so the rotated visual matches the push area');
+        assert.ok(Math.abs(w.x) + w.halfWidth <= pack.map.courtWidth / 2, 'drawn inside the court');
+    }
+    // Riders on a hoist deck are never blown off it.
+    for (const deck of pack.dynamics.filter(el => el.type === 'movingPlatform')) {
+        for (const t of sampleTimes(deck, 16)) {
+            const [f] = elementFootprints(deck, t);
+            for (const w of winds) {
+                const apart = Math.abs(f.x - w.x) >= f.hw + w.halfWidth || Math.abs(f.z - w.z) >= f.hd + w.halfDepth;
+                assert.ok(apart, `deck at (${f.x}, ${f.z}) inside a gust`);
+            }
+        }
     }
 });
 
