@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
     <title>VOLLE — Enter the Arena</title>
     <meta name="description" content="VOLLE is a fast, competitive first-person ball combat game. Master movement, classes, and the arena.">
     <link rel="icon" type="image/png" href="assets/generated/volle-logo-512.png">
@@ -30,6 +30,7 @@
          cascade without editing the older sheets. Uses the existing DM Sans + Nunito faces. -->
     <link rel="stylesheet" href="css/menu-arena.css?v=1">
     <link rel="stylesheet" href="css/locker.css?v=1">
+    <link rel="stylesheet" href="css/mobile.css?v=1">
     <script type="importmap">
     {
         "imports": {
@@ -1785,9 +1786,9 @@
         <button type="button" class="touch-btn" data-touch-btn="jump" tabindex="-1" data-i18n="touch.jump">JUMP</button>
         <button type="button" class="touch-btn" data-touch-btn="stab" tabindex="-1" data-i18n="touch.stab">STAB</button>
         <button type="button" class="touch-btn" data-touch-btn="dash" tabindex="-1" data-i18n="touch.dash">DASH</button>
-        <button type="button" class="touch-btn touch-btn-skill" data-touch-btn="skill" tabindex="-1" data-i18n="touch.skill">SKILL</button>
-        <button type="button" class="touch-btn touch-btn-small" data-touch-btn="inspect" tabindex="-1">F</button>
-        <button type="button" class="touch-btn touch-btn-small" data-touch-btn="twirl" tabindex="-1">R</button>
+        <button type="button" class="touch-btn touch-btn-skill" data-touch-btn="skill" tabindex="-1" data-ult-label="HOLD" data-i18n="touch.skill" data-i18n-attr="data-ult-label:touch.holdUlt">SKILL</button>
+        <button type="button" class="touch-btn touch-btn-small" data-touch-btn="inspect" tabindex="-1" aria-label="Inspect" data-i18n-attr="aria-label:touch.inspect"><svg class="ui-icon" aria-hidden="true"><use href="#i-search"></use></svg></button>
+        <button type="button" class="touch-btn touch-btn-small" data-touch-btn="twirl" tabindex="-1" aria-label="Twirl" data-i18n-attr="aria-label:touch.twirl"><svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg></button>
         <button type="button" class="touch-btn touch-btn-util" data-touch-btn="pause" tabindex="-1" aria-label="Pause" data-i18n-attr="aria-label:touch.pause"><svg class="ui-icon" aria-hidden="true"><use href="#i-pause"></use></svg></button>
         <button type="button" class="touch-btn touch-btn-util" data-touch-btn="scoreboard" tabindex="-1" aria-label="Scoreboard (hold)" data-i18n-attr="aria-label:touch.scoreboard"><svg class="ui-icon" aria-hidden="true"><use href="#i-chart"></use></svg></button>
         <button type="button" class="touch-btn touch-btn-util" data-touch-btn="emote" tabindex="-1" aria-label="Emote" data-i18n-attr="aria-label:touch.emote"><svg class="ui-icon" aria-hidden="true"><use href="#i-message"></use></svg></button>

@@ -1,0 +1,243 @@
+/* css/mobile.css — phone layer. Loaded last.
+   Phones are played in landscape (short viewport, <= 500px tall). Desktop is untouched:
+   every rule below sits behind a short-landscape, portrait-phone or coarse-pointer query. */
+
+/* ============================================================================
+   0. Whole-app touch behaviour: no pull-to-refresh, no double-tap zoom, no
+      long-press text selection on game chrome (inputs stay selectable).
+   ========================================================================== */
+@media (pointer: coarse) {
+    html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+    body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    button, a, [role="tab"], label, .screen { touch-action: manipulation; }
+    input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; user-select: text; }
+}
+
+/* ============================================================================
+   1. Main menu — landscape phone: one compact bar, PLAY panel left, hero right
+   ========================================================================== */
+@media (orientation: landscape) and (max-height: 500px) {
+    #main-menu { overflow: hidden; }
+    #main-menu .ow-menu {
+        display: grid;
+        grid-template-columns: minmax(250px, 36%) minmax(0, 1fr);
+        grid-template-rows: 48px minmax(0, 1fr);
+        gap: 8px 10px;
+        height: 100%;
+        min-height: 0;
+        padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+        overflow: hidden;
+    }
+    #main-menu .ow-topbar {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-rows: 48px;
+        gap: 0 6px;
+        height: 48px;
+        max-height: 48px;
+        padding: 0 2px 0 4px;
+        flex-wrap: nowrap;
+    }
+    #main-menu .ow-profile { grid-column: 1; grid-row: 1; flex: none; max-width: 150px; height: 40px; padding: 0 8px 0 0; border: 0; border-right: 1px solid var(--mm-line); }
+    #main-menu .ow-avatar { width: 34px; height: 34px; border-radius: 10px; }
+    #main-menu .ow-name-input { max-width: 100px; margin: 0; font-size: .92rem; }
+    #main-menu .ow-tabs { grid-column: 2; grid-row: 1; order: 0; width: auto; height: 48px; margin: 0; padding: 0; border: 0; justify-content: flex-start; }
+    #main-menu .ow-tab { height: 44px; min-height: 44px; padding: 0 10px; font-size: .9rem; }
+    #main-menu .ow-tab::after { bottom: 4px; }
+    #main-menu .ow-currency { grid-column: 3; grid-row: 1; gap: 4px; min-height: 0; margin: 0; }
+    #main-menu .ow-coin { min-height: 34px; padding: 0 8px; }
+    #main-menu .ow-coin.ow-pass { display: none; }
+    #main-menu .ow-gear { width: 44px; height: 44px; }
+
+    #main-menu .ow-action-panel {
+        grid-column: 1;
+        grid-row: 2;
+        order: 0;
+        align-self: stretch;
+        max-height: none;
+        min-height: 0;
+        gap: 8px;
+        padding: 8px;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        grid-template-areas: "play play" "hub hub" "sec sec" "ret ret" "feat feat";
+    }
+    #main-menu .ow-action-heading { display: none; }
+    #main-menu .ow-play { min-height: 66px; padding: 0 16px 5px; }
+    #main-menu .ow-play-copy b { font-size: 1.9rem; }
+    #main-menu .ow-play-copy .ow-play-detail { display: none; }
+    #main-menu .ow-social-lobby { min-height: 48px; }
+    #main-menu .ow-social-lobby small { display: none !important; }
+    #main-menu .ow-sbtn { min-height: 44px; padding-inline: 8px; font-size: .86rem; }
+
+    #main-menu .ow-showcase { grid-column: 2; grid-row: 2; order: 0; flex: none; height: auto; min-height: 0; max-height: none; margin: 0; }
+    #main-menu .ow-hero-stage { inset: -4% 0 10% 0; transform: none; }
+    #main-menu .menu-player-card { right: 0; bottom: 48px; min-width: 0; padding: 6px 10px; gap: 8px; grid-template-columns: 24px minmax(0, 1fr) auto; }
+    #main-menu .menu-party-mini { display: none; }
+    #main-menu .menu-rank-badge { width: 24px; height: 28px; }
+    /* Secondary routes: one swipeable row along the bottom of the hero column. */
+    #main-menu .ow-extralinks {
+        grid-column: 2;
+        grid-row: 2;
+        order: 0;
+        position: relative;
+        align-self: end;
+        flex-wrap: nowrap;
+        height: 44px;
+        margin: 0;
+        padding-right: 150px;
+    }
+    #main-menu .ow-link { min-height: 44px; }
+
+    /* Social: a 44px pill in the bottom-right corner; opens as a right-hand drawer. */
+    #main-menu .friends-sidebar,
+    #main-menu .friends-sidebar.collapsed,
+    #main-menu .friends-sidebar:not(.collapsed) {
+        top: auto;
+        left: auto;
+        right: max(10px, env(safe-area-inset-right));
+        bottom: max(6px, env(safe-area-inset-bottom));
+        width: 140px;
+        height: 44px;
+        border-radius: 22px;
+        transform: none;
+        overflow: hidden;
+    }
+    #main-menu .friends-sidebar.mobile-open,
+    #main-menu .friends-sidebar.collapsed.mobile-open {
+        top: max(6px, env(safe-area-inset-top));
+        bottom: max(6px, env(safe-area-inset-bottom));
+        width: min(360px, 86vw);
+        height: auto;
+        border-radius: var(--mm-r-lg);
+    }
+    #main-menu .fbar-sheet-handle { min-height: 44px; padding: 0 14px; gap: 8px; }
+    #main-menu .fbar-sheet-grip { display: none; }
+    #main-menu .fbar-sheet-handle small { margin-left: 0; }
+}
+/* Wider phones (> 760px) use the desktop rail script; show only its handle. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 761px) {
+    #main-menu .friends-sidebar.collapsed { width: 44px; height: 44px; border-radius: 12px; }
+    #main-menu .friends-sidebar:not(.collapsed) { top: max(6px, env(safe-area-inset-top)); width: min(340px, 50vw); height: auto; border-radius: var(--mm-r-lg); }
+    #main-menu .ow-extralinks { padding-right: 56px; }
+}
+
+/* ============================================================================
+   2. Play flow — sport picker and the Quick Play directory, landscape phone
+   ========================================================================== */
+@media (orientation: landscape) and (max-height: 500px) {
+    #multiplayer-menu { padding: 0; }
+    #game-message { max-width: min(640px, 82vw); white-space: normal; text-align: center; font-size: 1.15rem; line-height: 1.25; }
+    #multiplayer-menu .sport-select-stage {
+        width: 100%;
+        min-height: 100dvh;
+        margin: 0;
+        padding: 10px max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+        gap: 10px;
+        align-content: safe center;
+        border: 0;
+        border-radius: 0;
+        overflow-y: auto;
+    }
+    #multiplayer-menu .sport-select-header h1 { margin: 0 0 2px; font-size: 1.6rem; }
+    #multiplayer-menu .sport-select-header p { font-size: .82rem; }
+    #multiplayer-menu .sport-select-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    #multiplayer-menu .sport-card { min-height: 0; padding: 12px 14px; gap: 8px; grid-template-rows: auto auto auto; }
+    #multiplayer-menu .sport-card-mark { width: 40px; height: 40px; }
+    #multiplayer-menu .sport-card-copy strong { font-size: 1.3rem; }
+    #multiplayer-menu .sport-select-back { min-height: 44px; justify-self: start; }
+
+    #multiplayer-menu .mp-layout {
+        width: 100%;
+        height: 100dvh;
+        min-height: 0;
+        grid-template-columns: minmax(280px, .95fr) minmax(0, 1.05fr);
+        border: 0;
+        border-radius: 0;
+    }
+    #multiplayer-menu .mp-left,
+    #multiplayer-menu .mp-right { min-height: 0; padding: 10px 12px; overflow-y: auto; overscroll-behavior: contain; }
+    #multiplayer-menu .mp-left { gap: 8px; padding-left: max(12px, env(safe-area-inset-left)); border-right: 1px solid rgb(112 221 255 / .16); border-bottom: 0; }
+    #multiplayer-menu .mp-right { padding-right: max(12px, env(safe-area-inset-right)); }
+    #multiplayer-menu .mp-command-header { gap: 10px; }
+    #multiplayer-menu .mp-command-header .shell-icon { width: 36px; height: 36px; border-radius: 10px; }
+    #multiplayer-menu .mp-title { font-size: 1.3rem; }
+    #multiplayer-menu .mp-subtitle { display: none; }
+    #multiplayer-menu .mp-sport-route { min-height: 44px; padding-block: 6px; }
+    #multiplayer-menu .quick-play-builder { padding: 10px; }
+    #multiplayer-menu .quick-play-heading { margin-bottom: 6px; }
+    #multiplayer-menu .quick-play-heading h2 { margin: 0; font-size: 1.05rem; }
+    #multiplayer-menu .quick-play-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    #multiplayer-menu .quick-play-fields label { grid-template-columns: 1fr; gap: 2px; font-size: .6rem; }
+    #multiplayer-menu .quick-play-fields select { min-height: 40px; padding: 0 6px; }
+    #multiplayer-menu .quick-play-builder .mp-btn { min-height: 50px; margin-top: 8px; }
+    #multiplayer-menu .mp-secondary-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    #multiplayer-menu .mp-secondary-actions .mp-btn,
+    #multiplayer-menu .mp-back { min-height: 44px; padding: 6px 8px; gap: 6px; font-size: .72rem; }
+    #multiplayer-menu .mp-back { margin-top: 0; }
+    #multiplayer-menu .mp-lobby-header h2 { font-size: 1.1rem; }
+    #multiplayer-menu .mp-lobby-filters { margin-bottom: 8px; padding: 8px; gap: 6px; }
+    #multiplayer-menu .mp-lobby-filters :is(select, input) { min-height: 40px; }
+    #multiplayer-menu .mp-host-strip { margin-top: 8px; padding: 8px; }
+}
+
+/* ============================================================================
+   3. Lobby — landscape phone: one-line header, scrolling body, slim start bar
+   ========================================================================== */
+@media (orientation: landscape) and (max-height: 500px) {
+    #lobby-screen { min-height: 0; overflow: hidden; }
+    #lobby-screen .cs-topbar {
+        display: flex;
+        min-height: 48px;
+        max-height: 48px;
+        padding: 2px max(10px, env(safe-area-inset-right)) 2px max(10px, env(safe-area-inset-left));
+        gap: 8px;
+        overflow: hidden;
+    }
+    #lobby-screen .cs-roomcode { flex: 0 0 auto; gap: 4px; font-size: .72rem; white-space: nowrap; }
+    #lobby-screen .cs-roomcode .brand-mark-room { display: none; }
+    #lobby-screen .cs-roomcode span { padding: 3px 8px; letter-spacing: .1em; }
+    #lobby-screen .cs-lobby-name { flex: 1 1 0; min-width: 60px; margin: 0; }
+    #lobby-screen .cs-lobby-name-input { width: 100%; max-width: 200px; min-height: 36px; padding: 4px 10px; font-size: .9rem; }
+    #lobby-screen .cs-top-info { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: .7rem; white-space: nowrap; text-overflow: ellipsis; }
+    #lobby-screen #lobby-network-status { flex: 0 0 auto; padding: 4px 8px; font-size: .62rem; white-space: nowrap; }
+    #lobby-screen .cs-btn-back { flex: 0 0 auto; min-height: 40px; padding: 0 12px; white-space: nowrap; }
+    #lobby-screen .cs-body {
+        flex: 1 1 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(150px, 200px) minmax(0, 1fr) minmax(150px, 200px);
+        align-items: start;
+        gap: 8px;
+        padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+    }
+    #lobby-screen .cs-center { order: 0; min-height: 0; overflow: visible; }
+    #lobby-screen .cs-team-col { min-height: 0; padding: 8px; }
+    #lobby-screen .cs-team-header { min-height: 34px; font-size: .78rem; }
+    #lobby-screen .cs-player-card { min-height: 44px; padding-block: 4px; }
+    #lobby-screen .cs-player-card.empty { min-height: 36px; }
+    #lobby-screen .cs-section { padding: 8px 10px; }
+    #lobby-screen .map-carousel,
+    #lobby-screen .carousel-card { min-height: 110px; max-height: 120px; }
+    #lobby-screen #lobby-map-canvas { max-height: 120px; }
+    #lobby-screen .cs-mode-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #lobby-screen .cs-mode-btn { min-height: 40px; font-size: .66rem; }
+    #lobby-screen .rally-duel-mode { grid-column: span 2; }
+    #lobby-screen .cs-bottom {
+        display: flex;
+        min-height: 0;
+        padding: 6px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+        gap: 8px;
+    }
+    #lobby-screen :is(.cs-bottom-left, .cs-bottom-right) { gap: 6px; }
+    #lobby-screen .cs-btn-start { flex: 1 1 auto; min-width: 0; max-width: 340px; min-height: 48px; padding-block: 0 4px; font-size: 1.05rem; }
+    #lobby-screen :is(.cs-btn-action, .cs-btn-ready) { min-height: 44px; height: 44px; padding: 0 10px; }
+    #lobby-screen .cs-bot-count { display: none; }
+}
