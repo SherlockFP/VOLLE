@@ -20,6 +20,8 @@ const SPAWN_Z = 64;
 const CRANE_Z = 22;           // crane lanes at z = ±22
 const CRANE_TRAVEL = 40;      // slab centre x in [-40, 40]
 const GIRDER_Y = 20;
+// High-bay lamp rows: mirrored, and clear of the crane girders at z = ±22.
+const LAMP_Z = [-70, -40, -8, 8, 40, 70];
 const SLAB = { halfWidth: 3.2, halfDepth: 1.4, bottom: 0.5, height: 2.9 };
 
 // One quadrant (x > 0, z < 0) of static cover; mirrorXZ makes the rest.
@@ -81,8 +83,9 @@ export default Object.freeze({
     presentation: Object.freeze({ exposure: 1.15, sun: 1.5, bloomRadius: 0.22, bloomThreshold: 0.72 }),
     dynamics: Object.freeze([
         // Overhead crane: a hot slab swept across each half (rideable top).
-        ...pairZ({ type: 'movingCover', ...SLAB, period: 16, path: [{ x: -CRANE_TRAVEL, z: -CRANE_Z }, { x: CRANE_TRAVEL, z: -CRANE_Z }],
-            color: 0x9a7a6a, emissive: 0x7a2006 }),
+        // 24 s round trip: peak ~10.5 m/s, about run speed, so it can be shadowed as cover.
+        ...pairZ({ type: 'movingCover', ...SLAB, period: 24, path: [{ x: -CRANE_TRAVEL, z: -CRANE_Z }, { x: CRANE_TRAVEL, z: -CRANE_Z }],
+            color: 0x5e5652, emissive: 0x4a1204 }), // dark steel, faint heat: reads against the red floor
         ...splash(66, 3),
         ...splash(-66, 8.5),
         ...conveyor(66),
@@ -217,7 +220,7 @@ function buildFoundry(ctx, kit) {
     for (const x of [-colX, colX]) steel.add(box(1.6, 1.6, backZ * 2), x, GIRDER_Y - 1.2, 0, { color: YELLOW });
 
     // --- high-bay lamps over the court (decor; bright downlights) -------------------
-    for (let z = -hz + 14; z <= hz - 14; z += 26) {
+    for (const z of LAMP_Z) {
         for (const x of [-48, -16, 16, 48]) {
             steel.add(cyl(0.9, 1.5, 1.1, 10), x, 33, z, { color: DARK });
             glow.add(cyl(1.45, 1.45, 0.14, 10), x, 32.4, z, { color: 0xffffff });
@@ -517,7 +520,7 @@ function buildFoundry(ctx, kit) {
         const heatMesh = heat.build(new THREE.MeshBasicMaterial({ map: heatTex, transparent: true, opacity: 0.4, depthWrite: false,
             blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
         if (heatMesh) { heatMesh.scale.y = -1; heatMesh.position.y = 5; ctx.decor(heatMesh, 'heat shimmer above the sideline channels'); }
-        // Soft light cones under the high-bay lamps.
+        // Soft light cones under the high-bay lamps (faint: additive + double-sided, and balls arc through them).
         const coneTex = kit.canvasTexture(ctx, 8, 64, (g, w, h) => {
             const grad = g.createLinearGradient(0, 0, 0, h);
             grad.addColorStop(0, 'rgba(255,226,180,0.9)');
@@ -526,10 +529,10 @@ function buildFoundry(ctx, kit) {
             g.fillRect(0, 0, w, h);
         });
         const cones = new GeoBatch();
-        for (let z = -hz + 14; z <= hz - 14; z += 26) {
+        for (const z of LAMP_Z) {
             for (const x of [-48, -16, 16, 48]) cones.add(new THREE.CylinderGeometry(1.3, 8, 16, 14, 1, true), x, 24.4, z);
         }
-        const coneMesh = cones.build(new THREE.MeshBasicMaterial({ map: coneTex, transparent: true, opacity: 0.16, depthWrite: false,
+        const coneMesh = cones.build(new THREE.MeshBasicMaterial({ map: coneTex, transparent: true, opacity: 0.07, depthWrite: false,
             blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
         if (coneMesh) ctx.decor(coneMesh, 'light cones under the high-bay lamps');
     }

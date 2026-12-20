@@ -22,7 +22,7 @@ globalThis.window ||= { innerWidth: 1280, innerHeight: 720 };
 
 const THREE = await import('three');
 const { default: pack } = await import('../js/map-packs/ember_foundry.js');
-const { hazardPhase, elementFootprints, sampleTimes } = await import('../js/map-dynamics.js');
+const { hazardPhase, elementFootprints, sampleTimes, pathPosition } = await import('../js/map-dynamics.js');
 const { Arena } = await import('../js/arena.js');
 const art = await import('../js/map-art/index.js');
 
@@ -56,6 +56,16 @@ test('the crane slab is rideable cover and the splash zones alternate between wi
     const slabs = pack.dynamics.filter(el => el.type === 'movingCover');
     assert.equal(slabs.length, 2);
     for (const slab of slabs) assert.ok(slab.height <= 4.5 && slab.bottom < 1, 'standable top, blocks low shots');
+    // Cover you can shadow: the slab never outruns a running player (10 m/s, ~10.5 with slack).
+    for (const slab of slabs) {
+        let peak = 0;
+        for (let t = 0; t < slab.period; t += 0.05) {
+            const a = pathPosition(slab.path, slab.period, t);
+            const b = pathPosition(slab.path, slab.period, t + 0.05);
+            peak = Math.max(peak, Math.hypot(b.x - a.x, b.z - a.z) / 0.05);
+        }
+        assert.ok(peak <= 10.6, `slab peak speed ${peak.toFixed(1)} m/s`);
+    }
     const hazards = pack.dynamics.filter(el => el.type === 'periodicHazard');
     assert.equal(hazards.length, 4);
     for (let t = 0; t < hazards[0].period; t += 0.1) {
