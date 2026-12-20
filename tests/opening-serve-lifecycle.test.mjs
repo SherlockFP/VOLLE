@@ -149,6 +149,7 @@ test('the shipped round-start method replaces pending work and never creates a c
         bots: [], remotePlayers: new Map(), _chaosModeIds: new Set(),
         arena: { config: {} }, mode: {}, guidedDrill: { active: false },
         player: { alive: true }, _applyBallAffix() {}, _cancelCharge() {},
+        _resetRoundPressure() {}, _grantUnderdogShield() {},
         setState(state) { this.state = state; },
     });
     game.scoreboard.newRound = function () { this.roundNum++; };

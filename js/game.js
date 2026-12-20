@@ -50,6 +50,7 @@ import {
 } from './late-join.js';
 import { teamSwitchMode, botRebalanceMoves, isTeam } from './team-switch.js';
 import { shouldEndOvertime, shouldStartOvertime } from './competitive-service.js';
+import { ROUND_PRESSURE, PRESSURE_EXCLUDED_MODES, pressurePhase, pressureBallMul, zoneRadius, isOutsideZone, underdogTeam } from './round-pressure.js';
 import { normalizeNetcode, rewindSnapshot } from './experimental-netcode.js';
 import { RemoteInterp, ballPredictAt, ballErrorDecay, BALL_SMOOTHING } from './net-interp.js';
 import { acceptRemoteStep, clampAttackOrigin, claimMatchSkill } from './net-authority.js';
@@ -1437,6 +1438,7 @@ startGame(skipPreGame = false, matchId = null) {
         this._overtime = false;
         this._overtimeTimer = 0;
         this._suddenDeathAnnounced = false;
+        this._resetRoundPressure();
         this.setState(STATES.PLAYING);
         this.scoreboard.newRound();
         this.matchAnalytics.recordEvent('round_start', {
@@ -1525,6 +1527,8 @@ startGame(skipPreGame = false, matchId = null) {
         if (this.network?.isHost) {
             this.network.broadcastRoundStart(this.snapshotState());
         }
+        // After the round-start broadcast: a client's own respawn must not wipe the grant.
+        if (!fromNetwork) this._grantUnderdogShield();
     }
 
     // A fresh profile's first offline match never opens on the player: the serve goes
@@ -2261,6 +2265,10 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 eliminated = true;
                 continue;
             }
+            if (this._zoneTick(player, dt)) {
+                eliminated = true;
+                continue;
+            }
             const hazard = this.arena.getHazardAt?.(player.getPosition());
             player._hazardMoveMul = hazard?.slow || 1;
             if (hazard?.kind !== 'lava') {
@@ -2278,6 +2286,125 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             this.setState(STATES.ROUND_END);
             this.roundRestartTimer = this.roundRestartDelay;
         }
+    }
+
+    // --- Round pressure (js/round-pressure.js): stall breaker for casual rounds ---
+    _roundPressureEnabled() {
+        return !this._powerUpsDisabled && !this._practiceMode && !this.guidedDrill?.active
+            && !PRESSURE_EXCLUDED_MODES.includes(this.mode?.id);
+    }
+
+    _resetRoundPressure() {
+        this._roundElapsed = 0;
+        this._pressurePhase = 'calm';
+        this._zoneInfo = null;
+        if (this._zoneMesh) this._zoneMesh.visible = false;
+        for (const bot of this.bots || []) bot.seekTarget = null;
+    }
+
+    // Runs on host and clients: each advances its own round clock (clients restart
+    // it on roundStart, so they lag by one-way latency). Only the host announces,
+    // floors the ball speed and (in updateMapHazards) damages.
+    _updateRoundPressure(dt) {
+        if (!this._roundPressureEnabled()) {
+            if (this._zoneInfo) this._resetRoundPressure();
+            return;
+        }
+        this._roundElapsed = (this._roundElapsed || 0) + dt;
+        const elapsed = this._roundElapsed;
+        const phase = pressurePhase(elapsed);
+        const authoritative = !this.network?.connected || this.network.isHost;
+        if (phase !== this._pressurePhase) {
+            this._pressurePhase = phase;
+            if (authoritative) {
+                if (phase === 'pressure') this.announce(t('match.pressure'), null, 0, 2200);
+                if (phase === 'zone') this.announce(t('match.zoneClosing'), null, 0, 2500);
+            }
+        }
+        if (phase === 'calm') return;
+        const ball = this.ball;
+        if (authoritative && ball?.active && !this._overtime) {
+            const floor = ball.baseSpeed * pressureBallMul(elapsed) * (ball.skinConfig?.speedBonus || 1);
+            if (ball.currentSpeed < floor) ball.currentSpeed = floor;
+        }
+        if (phase !== 'zone') return;
+        const b = this.arena.bounds;
+        const cx = (b.minX + b.maxX) / 2;
+        const cz = (b.minZ + b.maxZ) / 2;
+        const radius = zoneRadius(elapsed, Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2);
+        this._zoneInfo = { cx, cz, radius };
+        this._drawZone(cx, cz, radius);
+        if (this.player?.alive) {
+            const p = this.player.getPosition();
+            const outside = isOutsideZone(p.x, p.z, cx, cz, radius);
+            if (outside && !(this._zoneWarnedAt > performance.now() - 1500)) {
+                this._zoneWarnedAt = performance.now();
+                this.ui.showMessage?.(t('match.outsideZone'), 1200);
+            }
+        }
+    }
+
+    // Two meshes (floor band + translucent wall), unit radius, scaled per frame.
+    _drawZone(cx, cz, radius) {
+        if (!this._zoneMesh) {
+            const group = new THREE.Group();
+            const band = new THREE.Mesh(
+                new THREE.RingGeometry(0.97, 1, 64),
+                new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+            );
+            band.rotation.x = -Math.PI / 2;
+            band.position.y = 0.06;
+            const wall = new THREE.Mesh(
+                new THREE.CylinderGeometry(1, 1, 7, 64, 1, true),
+                new THREE.MeshBasicMaterial({ color: 0xff3355, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
+            );
+            wall.position.y = 3.5;
+            group.add(band, wall);
+            group.renderOrder = 5;
+            this.renderer.scene.add(group);
+            this._zoneMesh = group;
+        }
+        this._zoneMesh.visible = true;
+        this._zoneMesh.position.set(cx, 0, cz);
+        this._zoneMesh.scale.set(radius, 1, radius);
+    }
+
+    // Host: chip damage outside the safe circle. True when it killed.
+    _zoneTick(player, dt) {
+        const zone = this._zoneInfo;
+        if (!zone) return false;
+        const p = player.getPosition();
+        if (!isOutsideZone(p.x, p.z, zone.cx, zone.cz, zone.radius)) {
+            player._zoneTickTimer = 0;
+            return false;
+        }
+        player._zoneTickTimer = (player._zoneTickTimer || 0) + dt;
+        if (player._zoneTickTimer < ROUND_PRESSURE.tickSeconds) return false;
+        player._zoneTickTimer = 0;
+        return this._applyHazardDamage(player, ROUND_PRESSURE.tickDamage);
+    }
+
+    // Host/offline: a team down by 2+ rounds starts the round with a shield
+    // (same grant path as the shield pickup). Never stacks on an existing shield.
+    _grantUnderdogShield() {
+        if (this.network?.connected && !this.network.isHost) return;
+        if (this._ffa || !this._roundPressureEnabled()) return;
+        const team = underdogTeam(this.scoreboard.redScore, this.scoreboard.blueScore);
+        if (!team) return;
+        const type = POWERUP_TYPES.find(candidate => candidate.id === 'shield');
+        let granted = 0;
+        for (const entity of this.getAllTargets()) {
+            if (!entity?.alive || entity.team !== team || (entity.shield || 0) > 0) continue;
+            granted++;
+            if (entity === this.player) {
+                this.applyPowerUpEffect(entity, type);
+                continue;
+            }
+            this._applyAuthoritativeRemotePowerUp(entity, type);
+            const playerId = [...this.remotePlayers].find(([, remote]) => remote === entity)?.[0];
+            if (playerId) this.network?.broadcast({ type: 'powerUpGranted', playerId, powerUpType: 'shield' });
+        }
+        if (granted) this.announce(t('match.underdog', { team: t(team === 'blue' ? 'hud.blueCaps' : 'hud.redCaps') }), null, 0, 2200);
     }
 
     // Host-side map hazard hit (lava, map-pack hazards). True when it killed.
@@ -2822,6 +2949,8 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 return;
             }
         }
+
+        this._updateRoundPressure(dt);
 
         // Map affixes — damage zones, etc
         if (this.affixes) {
@@ -5277,6 +5406,43 @@ updatePowerUps(dt) {
                     });
                 }
             }
+        }
+        if (authoritative) this._updateBotSeek();
+    }
+
+    // Host/offline: bots grab cores they walk over, the nearest non-easy bot
+    // contests each core, and every bot heads in when the pressure zone closes.
+    _updateBotSeek() {
+        const zone = this._zoneInfo;
+        for (const bot of this.bots) {
+            bot.seekTarget = null;
+            if (!bot.alive) continue;
+            const p = bot.position;
+            if (zone && isOutsideZone(p.x, p.z, zone.cx, zone.cz, zone.radius - 1.5)) {
+                bot.seekTarget = { x: zone.cx, z: zone.cz, urgent: true };
+                continue;
+            }
+            const index = this.powerUps.findIndex(pu => Math.hypot(p.x - pu.pos.x, p.z - pu.pos.z) < 2.0);
+            if (index < 0) continue;
+            const [pu] = this.powerUps.splice(index, 1);
+            this.renderer.scene.remove(pu.mesh);
+            pu.mesh.geometry?.dispose();
+            pu.mesh.material?.dispose();
+            this._applyAuthoritativeRemotePowerUp(bot, pu.type);
+            this.ui.showMessage?.(t('match.botGrabbed', { name: bot.name, item: pu.type.label }), 1200);
+        }
+        for (const pu of this.powerUps) {
+            let best = null;
+            let bestDistance = 30;
+            for (const bot of this.bots) {
+                if (!bot.alive || bot.seekTarget || bot.difficulty === 'easy') continue;
+                const distance = Math.hypot(bot.position.x - pu.pos.x, bot.position.z - pu.pos.z);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = bot;
+                }
+            }
+            if (best) best.seekTarget = { x: pu.pos.x, z: pu.pos.z, urgent: false };
         }
     }
 
