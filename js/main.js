@@ -2271,10 +2271,11 @@ class App {
         });
 
         bind('btn-shop', () => {
-            this.ui.renderShop(this.store, 'chars');
+            this.ui.renderShop(this.store, 'featured');
             this.ui.showScreen('shop');
             this._syncShopShowcase();
-            this.shopShowcase?.start();
+            this._syncShopShowcaseRunning();
+            void this._refreshShopLiveMarket();
         });
 
         bind('btn-battlepass', () => {
@@ -3035,7 +3036,7 @@ bind('btn-remove-bot', () => {
             if (drop?.type === 'case' && CASES[drop.id]) {
                 this.ui.showScreen('shop');
                 this.ui.renderShop(this.store, 'cases');
-                this.shopShowcase?.start();
+                this._syncShopShowcaseRunning();
                 requestAnimationFrame(() => document.querySelector(`.case-select[data-id="${drop.id}"]`)?.click());
             } else if (drop?.type === 'card' && ARENA_CARDS[drop.id]) {
                 this.ui.renderCharacterSelect(this.store);
@@ -3790,6 +3791,7 @@ updateCSLobbyInfo();
                 if (ok) {
                     this.productAnalytics.track('shop_purchase_success', { itemType: 'live_offer', itemId: liveOfferBtn.dataset.offerId });
                     this.ui.showMessage?.(t('toast.liveDealBought'));
+                    this.ui.celebrateShopUnlock?.();
                     await this._refreshShopLiveMarket();
                     this.refreshMetaStats();
                 } else {
@@ -3832,6 +3834,7 @@ updateCSLobbyInfo();
                 if (ok) {
                     this.productAnalytics.track('shop_purchase_success', { itemType: type, itemId: id });
                     this.ui.showMessage?.(t('toast.purchased'));
+                    this.ui.celebrateShopUnlock?.();
                     const activeTab = document.querySelector('.shop-tab.selected')?.dataset.tab || 'chars';
                     if (document.body.dataset.screen === 'shop') this.ui.renderShop(this.store, activeTab);
                     this.refreshMetaStats();
@@ -4087,7 +4090,8 @@ updateCSLobbyInfo();
                 document.querySelectorAll('.shop-tab').forEach(t => t.classList.remove('selected'));
                 tabBtn.classList.add('selected');
                 this.ui.renderShop(this.store, tabBtn.dataset.tab);
-                if (tabBtn.dataset.tab === 'live') {
+                this._syncShopShowcaseRunning();
+                if (tabBtn.dataset.tab === 'live' || tabBtn.dataset.tab === 'featured') {
                     void this._refreshShopLiveMarket();
                 }
             }
@@ -5850,10 +5854,18 @@ updateCarousel() {
         if (retry) { retry.disabled = true; retry.textContent = 'Refreshing…'; }
         const ready = await this.store.refreshLiveMarket();
         // Refresh the cache without taking over a tab the player switched to.
-        if (document.body.dataset.screen === 'shop' && document.querySelector('.shop-tab.selected')?.dataset.tab === 'live') {
-            this.ui.renderShop(this.store, 'live');
+        const tab = document.querySelector('.shop-tab.selected')?.dataset.tab;
+        if (document.body.dataset.screen === 'shop' && (tab === 'live' || tab === 'featured')) {
+            this.ui.renderShop(this.store, tab);
         }
         return ready;
+    }
+
+    // The 3D stage is hidden on the full-width tabs; don't keep rendering it there.
+    _syncShopShowcaseRunning() {
+        const tab = document.querySelector('.shop-tab.selected')?.dataset.tab;
+        if (['featured', 'cases', 'gems'].includes(tab)) this.shopShowcase?.stop();
+        else this.shopShowcase?.start();
     }
 
     // Reflect the same accessibility setting that controls the renderer.
@@ -5937,7 +5949,7 @@ updateCarousel() {
         }, { signal: this._mainAbort.signal });
         window.addEventListener('warrball:screen', event => {
             if (event.detail?.screen === 'shop') {
-                this.shopShowcase?.start();
+                this._syncShopShowcaseRunning();
             } else {
                 this.shopShowcase?.stop();
                 this._applyShopShowcaseCosmetics(this.store.get('equippedWearables'));

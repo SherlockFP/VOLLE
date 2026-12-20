@@ -30,6 +30,7 @@
          cascade without editing the older sheets. Uses the existing DM Sans + Nunito faces. -->
     <link rel="stylesheet" href="css/menu-arena.css?v=1">
     <link rel="stylesheet" href="css/locker.css?v=1">
+    <link rel="stylesheet" href="css/shop-store.css?v=1">
     <link rel="stylesheet" href="css/mobile.css?v=1">
     <script type="importmap">
     {
@@ -1170,7 +1171,8 @@
         <div class="panel wide-panel shell-panel shop-shell">
             <div class="shop-toolbar">
                 <div class="shop-tabs" id="shop-tabs" role="tablist" aria-label="Shop categories" data-i18n-attr="aria-label:shop.categories">
-                    <button id="shop-tab-chars" class="shop-tab selected" role="tab" aria-selected="true" aria-controls="shop-grid" data-tab="chars"><svg class="ui-icon" aria-hidden="true"><use href="#i-user"></use></svg><span data-i18n="shop.characters">Characters</span></button>
+                    <button id="shop-tab-featured" class="shop-tab selected" role="tab" aria-selected="true" aria-controls="shop-grid" data-tab="featured"><svg class="ui-icon" aria-hidden="true"><use href="#i-star"></use></svg><span data-i18n="shop.featured">Featured</span></button>
+                    <button id="shop-tab-chars" class="shop-tab" role="tab" aria-selected="false" aria-controls="shop-grid" data-tab="chars"><svg class="ui-icon" aria-hidden="true"><use href="#i-user"></use></svg><span data-i18n="shop.characters">Characters</span></button>
                     <button id="shop-tab-live" class="shop-tab" role="tab" aria-selected="false" aria-controls="shop-grid" data-tab="live"><svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span data-i18n="common.liveDeals">Live Deals</span></button>
                     <button id="shop-tab-balls" class="shop-tab" role="tab" aria-selected="false" aria-controls="shop-grid" data-tab="balls"><svg class="ui-icon" aria-hidden="true"><use href="#i-ball"></use></svg><span data-i18n="shop.balls">Balls</span></button>
                     <button id="shop-tab-avatars" class="shop-tab" role="tab" aria-selected="false" aria-controls="shop-grid" data-tab="avatars"><svg class="ui-icon" aria-hidden="true"><use href="#i-access"></use></svg><span data-i18n="shop.skins">Skins</span></button>
@@ -1238,7 +1240,7 @@
                         <button type="button" class="shop-filter-chip" data-filter="affordable" aria-pressed="false" data-i18n="shop.affordable">Affordable</button>
                     </div>
                     <div id="shop-no-results" class="shop-no-results" hidden><strong data-i18n="shop.noResults">No matching items</strong><p data-i18n="shop.noResultsCopy">Try another name, rarity or equipment slot.</p><button id="shop-clear-filters" class="btn btn-secondary btn-small" type="button" data-i18n="shop.clearFilters">Clear filters</button></div>
-                    <div class="shop-grid" id="shop-grid" role="tabpanel" aria-labelledby="shop-tab-chars" tabindex="0"></div>
+                    <div class="shop-grid" id="shop-grid" role="tabpanel" aria-labelledby="shop-tab-featured" tabindex="0"></div>
                 </section>
             </main>
             <footer class="shop-footer">

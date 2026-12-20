@@ -29,6 +29,7 @@ import { createMvpShowcaseStage } from './mvp-showcase.js';
 import { localizedName, setText, t } from './i18n.js';
 import { autoAssignTeam, effectiveTeam, isTeam as isTeamId, teamCounts } from './team-switch.js';
 import { awaitGemCredit, buildGemShop, gemShopView, readPurchaseReturn, rememberGemsBeforeCheckout, stripPurchaseParams, takeGemsBeforeCheckout } from './gem-shop.js';
+import { formatCountdown, nextRotationAt, pickStorefrontHero, rarityRank } from './shop-storefront.js';
 import { LEVEL_STAMP_VISIBLE_MS, TOAST_QUEUE_MAX, TOAST_QUEUE_MIN_MS } from './run-it-back.js';
 
 // Queued post-match toasts outrank generic in-match copy (priority 0-2) so a
@@ -2985,7 +2986,7 @@ export class UI {
 
     _syncShopTabs(tab) {
         const labels = {
-            chars: 'shop.characters', live: 'common.liveDeals', balls: 'shop.balls', avatars: 'shop.characterSkins',
+            featured: 'shop.featured', chars: 'shop.characters', live: 'common.liveDeals', balls: 'shop.balls', avatars: 'shop.characterSkins',
             wearables: 'shop.wearables', cases: 'shop.cases', boosts: 'shop.boosts', tierlist: 'shop.tierList', gems: 'shop.gems'
         };
         document.querySelectorAll('#shop-tabs .shop-tab').forEach(button => {
@@ -3038,7 +3039,8 @@ export class UI {
             cases: ['all', 'affordable'],
             boosts: ['all', 'affordable'],
             tierlist: [],
-            gems: []
+            gems: [],
+            featured: []
         };
         const available = new Set(availableByTab[tab] || ['all']);
         if (!available.has(this._shopFilterId)) this._shopFilterId = 'all';
@@ -3578,8 +3580,306 @@ export class UI {
         if (document.body.dataset.screen === 'shop') this.renderShop(store, this._shopTab || 'gems');
     }
 
+    // ===== Shop > Featured storefront =====
+    // A landing page built only from catalog data the other tabs already sell: the
+    // rarest unowned daily deal (or newest arrival) as a hero with the rotation
+    // countdown, then rails that jump into the matching tab with that item previewed.
+    _storeArt(el, item, kind) {
+        if (!el || !item) return;
+        if (kind === 'case') {
+            el.innerHTML = `<img src="${item.art}" alt="" loading="lazy" decoding="async">`;
+        } else if (kind === 'ball') {
+            el.innerHTML = '<div class="ball-preview"></div>';
+            const preview = el.firstElementChild;
+            preview.dataset.shape = item.shape || 'sphere';
+            preview.dataset.effect = item.effect || 'core';
+            preview.style.setProperty('--ball-color', `#${Number(item.color || 0).toString(16).padStart(6, '0')}`);
+            preview.style.setProperty('--ball-glow', `#${Number(item.glow || 0).toString(16).padStart(6, '0')}`);
+            this._attachItemThumb(el, item, 'ball');
+        } else {
+            el.style.setProperty('--cosmetic-primary', item.colors?.[0] || '#36d8ca');
+            el.style.setProperty('--cosmetic-secondary', item.colors?.[1] || '#0d2d37');
+            appendCosmeticIcon(el, item);
+            if (item.type === 'gloves') this._attachItemThumb(el, item, 'cosmetic');
+        }
+    }
+
+    _storeTile({ item, kind, goto, id, price = null, basePrice = null, owned = false, badge = '' }) {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        const rarity = String(item.rarity || 'common').toLowerCase();
+        tile.className = `store-tile rarity-${rarity}${owned ? ' is-owned' : ''}`;
+        tile.dataset.shopRarity = rarity;
+        tile.dataset.storeGoto = goto;
+        tile.dataset.storeKind = kind;
+        tile.dataset.id = id;
+        const art = document.createElement('span');
+        art.className = `store-tile-art store-art-${kind}`;
+        art.setAttribute('aria-hidden', 'true');
+        this._storeArt(art, item, kind);
+        const name = document.createElement('span');
+        name.className = 'store-tile-name';
+        name.textContent = item.name;
+        const meta = document.createElement('span');
+        meta.className = 'store-tile-meta';
+        if (owned) meta.innerHTML = `<b class="store-owned">${t('shop.owned')}</b>`;
+        else if (price != null) meta.innerHTML = `${basePrice ? `<s>${basePrice}</s>` : ''}<b class="store-price">${price}</b>`;
+        tile.append(art, name, meta);
+        if (badge) {
+            const flag = document.createElement('span');
+            flag.className = 'store-tile-badge';
+            flag.textContent = badge;
+            tile.appendChild(flag);
+        }
+        tile.setAttribute('aria-label', `${item.name}${owned ? ` · ${t('shop.owned')}` : price != null ? ` · ${t('shop.credits', { count: price })}` : ''}`);
+        return tile;
+    }
+
+    _storeRow(title, goto, tiles) {
+        const row = document.createElement('section');
+        row.className = 'store-row';
+        const head = document.createElement('header');
+        head.innerHTML = `<h3></h3><button type="button" class="store-see-all" data-store-goto="${goto}">${t('store.seeAll')}</button>`;
+        head.querySelector('h3').textContent = title;
+        const rail = document.createElement('div');
+        rail.className = 'store-rail';
+        rail.append(...tiles);
+        row.append(head, rail);
+        return row;
+    }
+
+    _renderStorefront(store, grid, coinBalance) {
+        const market = store.getLiveMarket?.() || { offers: [] };
+        const offers = (market.offers || []).map(offer => {
+            const item = offer.kind === 'cosmetic' ? COSMETICS[offer.itemId] : BALL_SKINS[offer.itemId];
+            return item ? { offer, item: { ...item, id: offer.itemId }, kind: offer.kind === 'cosmetic' ? 'cosmetic' : 'ball' } : null;
+        }).filter(Boolean);
+        const ownsEntry = entry => entry.kind === 'ball' ? store.ownsBall(entry.item.id) : store.ownsCosmetic(entry.item.id);
+        const arrivals = Object.values(COSMETICS).filter(item => shopCollectionForItem(item)?.isNew)
+            .sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity));
+        const hero = pickStorefrontHero(offers, arrivals, entry => entry.kind ? ownsEntry(entry) : store.ownsCosmetic(entry.item.id));
+
+        const heroEl = document.createElement('section');
+        heroEl.className = 'store-hero';
+        if (hero) {
+            const kind = hero.source === 'deal' ? hero.kind : 'cosmetic';
+            const rarity = String(hero.item.rarity || 'common').toLowerCase();
+            heroEl.classList.add(`rarity-${rarity}`);
+            heroEl.dataset.shopRarity = rarity;
+            const price = hero.source === 'deal' ? hero.offer.price : hero.item.price;
+            const art = document.createElement('div');
+            art.className = `store-hero-art store-art-${kind}`;
+            art.setAttribute('aria-hidden', 'true');
+            this._storeArt(art, hero.item, kind);
+            const copy = document.createElement('div');
+            copy.className = 'store-hero-copy';
+            const typeLabel = kind === 'ball' ? t('shop.balls') : (COSMETIC_TYPES[hero.item.type] || '');
+            copy.innerHTML = `<span class="store-eyebrow">${hero.source === 'deal' ? t('store.dailyDeal') : t('store.newArrival')}</span><h3 class="char-name"></h3><p class="store-hero-meta"><span class="store-rarity-pill">${localizedName('rarity', rarity, rarity)}</span><span></span></p><p class="store-hero-desc"></p><div class="store-hero-price">${hero.source === 'deal' ? `<s>${hero.offer.basePrice}</s><em>${t('store.off', { discount: hero.offer.discount })}</em>` : ''}<b>${price}</b><small>${t('shop.creditsUnit')}</small></div><div class="store-hero-actions"></div>`;
+            copy.querySelector('h3').textContent = hero.item.name;
+            copy.querySelector('.store-hero-meta > span:last-child').textContent = typeLabel;
+            copy.querySelector('.store-hero-desc').textContent = hero.item.description || '';
+            const actions = copy.querySelector('.store-hero-actions');
+            if (hero.source === 'deal') {
+                const buy = document.createElement('button');
+                buy.type = 'button';
+                buy.className = 'btn btn-primary live-offer-buy';
+                buy.dataset.offerId = hero.offer.id;
+                buy.textContent = t('shop.buyPrice', { price });
+                buy.disabled = coinBalance < price;
+                if (buy.disabled) buy.title = t('shop.earnMore', { count: price - coinBalance });
+                actions.appendChild(buy);
+            }
+            const preview = document.createElement('button');
+            preview.type = 'button';
+            preview.className = `btn ${hero.source === 'deal' ? 'btn-secondary' : 'btn-primary'} store-hero-preview`;
+            preview.dataset.storeGoto = kind === 'ball' ? 'balls' : 'wearables';
+            preview.dataset.storeKind = kind;
+            preview.dataset.id = hero.item.id;
+            preview.textContent = t('store.preview');
+            actions.appendChild(preview);
+            heroEl.append(art, copy);
+        } else {
+            heroEl.classList.add('is-empty');
+            heroEl.innerHTML = `<div class="store-hero-copy"><span class="store-eyebrow">${t('shop.featured')}</span><h3>${t('store.browse')}</h3><p class="store-hero-desc">${t('store.heroEmpty')}</p></div>`;
+        }
+        const clock = document.createElement('div');
+        clock.className = 'store-countdown';
+        clock.innerHTML = `<small>${t('store.refreshIn')}</small><b data-store-countdown></b>`;
+        heroEl.appendChild(clock);
+        grid.appendChild(heroEl);
+
+        const endsAt = nextRotationAt(market);
+        const tick = () => {
+            const out = grid.querySelector?.('[data-store-countdown]');
+            if (!out || document.body.dataset.screen !== 'shop' || this._shopTab !== 'featured') return clearInterval(this._storefrontTimer);
+            out.textContent = formatCountdown(endsAt - Date.now());
+        };
+        tick();
+        this._storefrontTimer = setInterval(tick, 1000);
+
+        if (offers.length) {
+            grid.appendChild(this._storeRow(t('store.dailyDeals'), 'live', offers.map(entry => this._storeTile({
+                item: entry.item, kind: entry.kind, goto: 'live', id: entry.item.id,
+                price: entry.offer.price, basePrice: entry.offer.basePrice, owned: ownsEntry(entry),
+                badge: t('store.off', { discount: entry.offer.discount })
+            }))));
+        }
+        if (arrivals.length) {
+            grid.appendChild(this._storeRow(t('store.newArrivals'), 'wearables', arrivals.slice(0, 12).map(item => this._storeTile({
+                item, kind: 'cosmetic', goto: 'wearables', id: item.id, price: item.price, owned: store.ownsCosmetic(item.id), badge: 'NEW'
+            }))));
+        }
+        const balls = Object.entries(BALL_SKINS).filter(([id]) => id !== 'classic')
+            .map(([id, ball]) => ({ ...ball, id }))
+            .sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity)).slice(0, 10);
+        if (balls.length) {
+            grid.appendChild(this._storeRow(t('shop.balls'), 'balls', balls.map(ball => this._storeTile({
+                item: ball, kind: 'ball', goto: 'balls', id: ball.id, price: ball.price || 150, owned: store.ownsBall(ball.id)
+            }))));
+        }
+        const cases = Object.values(CASES);
+        if (cases.length) {
+            grid.appendChild(this._storeRow(t('store.cases'), 'cases', cases.map(box => this._storeTile({
+                item: { ...box, rarity: 'epic' }, kind: 'case', goto: 'cases', id: box.id, price: box.price
+            }))));
+        }
+        const promos = document.createElement('section');
+        promos.className = 'store-promos';
+        promos.innerHTML = `<button type="button" class="store-promo store-promo-gems" data-store-goto="gems"><svg class="ui-icon" aria-hidden="true"><use href="#i-spark"></use></svg><span><b>${t('store.gemsTitle')}</b><small>${t('store.gemsCopy')}</small></span></button><button type="button" class="store-promo store-promo-bp" data-store-goto="battlepass"><svg class="ui-icon" aria-hidden="true"><use href="#i-ticket"></use></svg><span><b>${t('store.bpTitle')}</b><small>${t('store.bpCopy')}</small></span></button>`;
+        grid.appendChild(promos);
+    }
+
+    // Tile/"See all" click: switch tab through the real tab button (same analytics,
+    // live-market refresh and showcase start as a manual click), item pre-selected.
+    _openStoreTarget(target) {
+        const goto = target.dataset.storeGoto;
+        const id = target.dataset.id;
+        const kind = target.dataset.storeKind;
+        if (goto === 'battlepass') return document.getElementById('btn-battlepass')?.click();
+        if (id && kind === 'cosmetic') this._shopPreviewCosmetic = id;
+        if (id && kind === 'ball') this._shopPreviewBall = id;
+        document.getElementById(`shop-tab-${goto}`)?.click();
+        if (!id) return;
+        const card = kind === 'case'
+            ? document.querySelector(`.case-select[data-id="${id}"]`)
+            : document.querySelector(kind === 'ball' ? `#shop-grid .ball-inspect[data-id="${id}"]` : `#shop-grid [data-cosmetic-id="${id}"]`);
+        card?.scrollIntoView?.({ block: 'nearest' });
+        if (kind === 'case') card?.click();
+        if (kind === 'ball' && goto === 'balls') card?.click();
+    }
+
+    // Purchase confirmation: one sheet for every credit purchase button (.shop-buy,
+    // .live-offer-buy). Runs in the capture phase after the guest/new-player gates,
+    // then re-dispatches the original click so the existing purchase handler runs.
+    _shopItemInfo(type, id) {
+        if (type === 'live') {
+            const offer = (this._shopStore?.getLiveMarket?.()?.offers || []).find(entry => entry.id === id);
+            const item = offer && (offer.kind === 'cosmetic' ? COSMETICS[offer.itemId] : BALL_SKINS[offer.itemId]);
+            return item ? { name: item.name, rarity: item.rarity, price: offer.price } : null;
+        }
+        if (type === 'boost') return { name: 'Arena XP Boost', rarity: 'rare', price: SHOP_XP_BOOST.price };
+        const item = type === 'cosmetic' ? COSMETICS[id] : type === 'ball' ? BALL_SKINS[id] : type === 'avatar' ? AVATAR_SKINS[id] : type === 'char' ? CHARACTERS[id] : null;
+        if (!item) return null;
+        return { name: item.name, rarity: item.rarity || 'common', price: type === 'ball' ? (item.price || 150) : item.price };
+    }
+
+    _bindShopPurchaseConfirm() {
+        if (this._shopConfirmBound || typeof document === 'undefined' || !document.addEventListener) return;
+        this._shopConfirmBound = true;
+        document.addEventListener('click', event => {
+            const button = event.target?.closest?.('#shop-screen .shop-buy, #shop-screen .live-offer-buy');
+            if (!button || button.disabled || document.body.classList.contains('is-guest')) return;
+            if (button.dataset.shopConfirmed === '1') { delete button.dataset.shopConfirmed; return; }
+            const live = button.classList.contains('live-offer-buy');
+            const info = this._shopItemInfo(live ? 'live' : button.dataset.type, live ? button.dataset.offerId : button.dataset.id);
+            if (!info) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this._showShopConfirm(button, info);
+        }, { capture: true });
+    }
+
+    _showShopConfirm(button, info) {
+        let sheet = document.getElementById('shop-confirm');
+        if (!sheet) {
+            sheet = document.createElement('div');
+            sheet.id = 'shop-confirm';
+            sheet.className = 'shop-confirm';
+            sheet.setAttribute('role', 'dialog');
+            sheet.setAttribute('aria-modal', 'true');
+            sheet.setAttribute('aria-labelledby', 'shop-confirm-title');
+            sheet.innerHTML = '<div class="shop-confirm-card"><span class="store-eyebrow" id="shop-confirm-title"></span><h3 class="shop-confirm-name"></h3><span class="store-rarity-pill"></span><p class="shop-confirm-price"><b></b><small></small></p><p class="shop-confirm-after"></p><div class="shop-confirm-actions"><button type="button" class="btn btn-secondary shop-confirm-cancel"></button><button type="button" class="btn btn-primary shop-confirm-ok"></button></div></div>';
+            document.getElementById('shop-screen')?.appendChild(sheet);
+        }
+        const balance = Number(this._shopStore?.get?.('currency')) || 0;
+        const rarity = String(info.rarity || 'common').toLowerCase();
+        sheet.querySelector('.shop-confirm-card').dataset.shopRarity = rarity;
+        sheet.querySelector('#shop-confirm-title').textContent = t('store.confirmTitle');
+        sheet.querySelector('.shop-confirm-name').textContent = info.name;
+        sheet.querySelector('.store-rarity-pill').textContent = localizedName('rarity', rarity, rarity);
+        sheet.querySelector('.shop-confirm-price b').textContent = String(info.price);
+        sheet.querySelector('.shop-confirm-price small').textContent = t('shop.creditsUnit');
+        sheet.querySelector('.shop-confirm-after').textContent = t('store.balanceAfter', { balance: Math.max(0, balance - info.price) });
+        const ok = sheet.querySelector('.shop-confirm-ok');
+        const cancel = sheet.querySelector('.shop-confirm-cancel');
+        ok.textContent = t('store.confirmBuy', { price: info.price });
+        cancel.textContent = t('store.cancel');
+        const close = confirmed => {
+            sheet.classList.remove('is-open');
+            document.removeEventListener('keydown', onKey, true);
+            ok.onclick = cancel.onclick = sheet.onclick = null;
+            if (confirmed && button.isConnected) {
+                this._shopPendingUnlock = info;
+                button.dataset.shopConfirmed = '1';
+                button.click();
+            } else button.focus?.({ preventScroll: true });
+        };
+        const onKey = event => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            close(false);
+        };
+        ok.onclick = () => close(true);
+        cancel.onclick = () => close(false);
+        sheet.onclick = event => { if (event.target === sheet) close(false); };
+        document.addEventListener('keydown', onKey, true);
+        sheet.classList.add('is-open');
+        ok.focus({ preventScroll: true });
+    }
+
+    // The unlock moment after a confirmed purchase succeeds: a rarity-lit burst card.
+    celebrateShopUnlock() {
+        const info = this._shopPendingUnlock;
+        this._shopPendingUnlock = null;
+        if (!info || typeof document === 'undefined') return false;
+        let burst = document.getElementById('shop-unlock');
+        if (!burst) {
+            burst = document.createElement('div');
+            burst.id = 'shop-unlock';
+            burst.className = 'shop-unlock';
+            burst.setAttribute('role', 'status');
+            burst.innerHTML = '<div class="shop-unlock-card"><i class="shop-unlock-rays" aria-hidden="true"></i><span class="store-eyebrow"></span><strong></strong><small></small></div>';
+            document.getElementById('shop-screen')?.appendChild(burst);
+        }
+        const rarity = String(info.rarity || 'common').toLowerCase();
+        burst.querySelector('.shop-unlock-card').dataset.shopRarity = rarity;
+        burst.querySelector('.store-eyebrow').textContent = t('store.unlocked');
+        burst.querySelector('strong').textContent = info.name;
+        burst.querySelector('small').textContent = t('store.unlockedCopy', { name: info.name });
+        burst.classList.remove('is-open');
+        void burst.offsetWidth;
+        burst.classList.add('is-open');
+        clearTimeout(this._shopUnlockTimer);
+        this._shopUnlockTimer = setTimeout(() => burst.classList.remove('is-open'), 1900);
+        return true;
+    }
+
     renderShop(store, tab = 'chars') {
         clearTimeout(this._shopBoostExpiryTimer);
+        clearInterval(this._storefrontTimer);
+        this._shopStore = store;
+        this._bindShopPurchaseConfirm();
         const grid = document.getElementById('shop-grid');
         const coinsEl = document.getElementById('shop-coins');
         if (coinsEl) coinsEl.textContent = store.get('currency');
@@ -3614,7 +3914,9 @@ export class UI {
         const equippedSkin = AVATAR_SKINS[store.get('equippedAvatarSkin')] || AVATAR_SKINS.default;
         if (tab !== 'chars') this._setShopShowcase(store, equippedSkin);
 
-        if (tab === 'live') {
+        if (tab === 'featured') {
+            this._renderStorefront(store, grid, coinBalance);
+        } else if (tab === 'live') {
             const market = store.getLiveMarket?.() || { offers: [] };
             const until = Number.isFinite(market.expiresAt)
                 ? new Date(market.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -3897,6 +4199,10 @@ export class UI {
                 this._applyShopFilter('all');
                 document.getElementById('shop-search').focus();
             });
+            grid.addEventListener?.('click', e => {
+                const target = e.target.closest?.('[data-store-goto]');
+                if (target && !e.target.closest('.live-offer-buy')) this._openStoreTarget(target);
+            });
             this._shopFiltersBound = true;
         }
         if (tab === 'tierlist') {
@@ -3904,6 +4210,9 @@ export class UI {
             if (countEl) countEl.textContent = `${grid.querySelectorAll('.tierlist-item').length} items · every case-obtainable drop`;
         } else if (tab === 'gems') {
             this._syncGemShopCount();
+        } else if (tab === 'featured') {
+            const countEl = document.getElementById('shop-catalog-count');
+            if (countEl) countEl.textContent = '';
         } else {
             this._applyShopFilter(this._shopFilterId || 'all');
         }
