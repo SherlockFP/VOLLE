@@ -52,6 +52,13 @@
   --ui-hud-max-width: 1920px;
   --ui-ultrawide-safe: min(6vw, 120px);
 
+  /* Rarity scale: shop cards, storefront tiles, locker and reveal dialogs. */
+  --ui-rarity-common: #9fb4c0;
+  --ui-rarity-rare: #36a8ff;
+  --ui-rarity-epic: #ae7cff;
+  --ui-rarity-legendary: #ffc02e;
+  --ui-rarity-mythic: #ff5d72;
+
   /* Corner-radius scale */
   --ui-radius-sm: 8px;
   --ui-radius-md: 14px;

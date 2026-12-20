@@ -24,15 +24,16 @@ const section = (from, to) => css.slice(css.indexOf(from), css.indexOf(to));
 
 test('menu-arena.css loads after every older sheet, is precached, and no extra web fonts are loaded', () => {
     const links = [...html.matchAll(/<link rel="stylesheet" href="([^"?]+)/g)].map(match => match[1]);
-    assert.deepEqual(links.slice(-3), ['css/menu-arena.css', 'css/locker.css', 'css/mobile.css'],
-        'the menu layer loads after every older sheet; only the Locker sheet and the phone layer follow it');
+    assert.deepEqual(links.slice(-4), ['css/menu-arena.css', 'css/locker.css', 'css/shop-store.css', 'css/mobile.css'],
+        'the menu layer loads after every older sheet; only the Locker sheet, the storefront layer and the phone layer follow it');
     assert.ok(!links.some(href => /fonts\.googleapis/.test(href)), 'the menu uses the game fonts (DM Sans + Nunito from style.css)');
     assert.doesNotMatch(css, /Big Shoulders|JetBrains Mono/);
     assert.match(sw, /'css\/menu-arena\.css'/);
     assert.doesNotMatch(sw, /menu-overdrive/);
-    assert.match(sw, /CACHE_V1\s*=\s*'volle-shell-v14'/, 'shell list changed, so the cache name must be bumped');
+    assert.match(sw, /CACHE_V1\s*=\s*'volle-shell-v15'/, 'shell list changed, so the cache name must be bumped');
     assert.match(sw, /'css\/locker\.css'/);
     assert.match(sw, /'css\/mobile\.css'/);
+    assert.match(sw, /'css\/shop-store\.css'/);
     assert.equal(fs.existsSync(new URL('../js/menu-overdrive.js', import.meta.url)), false);
     assert.doesNotMatch(main, /menu-overdrive|initMenuOverdrive/);
 });
