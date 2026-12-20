@@ -241,3 +241,12 @@
     #lobby-screen :is(.cs-btn-action, .cs-btn-ready) { min-height: 44px; height: 44px; padding: 0 10px; }
     #lobby-screen .cs-bot-count { display: none; }
 }
+
+/* Phone top bar: name over the next-unlock chip; the chip already says "Lv N". */
+@media (orientation: landscape) and (max-height: 500px) {
+    #main-menu .ow-profile-info { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
+    #main-menu .ow-name-input { font-size: .8rem; line-height: 1.1; }
+    #main-menu .ow-level { gap: 4px; min-width: 0; }
+    #main-menu .ow-level #meta-level { display: none; }
+    #main-menu .ow-level .ow-next-unlock { max-width: 104px; min-height: 0; padding: 1px 6px; font-size: .58rem; line-height: 1.2; }
+}
