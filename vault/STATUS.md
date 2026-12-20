@@ -1,4 +1,12 @@
-# STATUS — 2026-09-23
+# STATUS — 2026-12-20
+
+> Güncel çalışma: [[sessions/2026-12-20-mobile-city-overhaul]] (+ [[sessions/2026-12-20-progression-loop]], [[sessions/2026-12-20-map-packs]]).
+
+## En yeni — Mobil/şehir/performans/market/harita geçişi
+- Telefon düzeni + dokunmatik, VOLLE City şehri, adaptif kalite, yeni market, Level Road + haftalık görevler, harita broadphase + layout'lar, map-pack altyapısı, sunucu sağlamlaştırma. `main` = `11cd765`, 2622/2622 test.
+- Devam: 10 yeni harita, oyun içi dinamikler, yeni skinler, Codex oynanış hataları. Açıklar oturum notunda.
+
+## Önceki — 2026-09-23
 
 > Güncel çalışma: [[sessions/2026-09-23-aaa-overhaul-pass1]] — plan `docs/AAA_ROADMAP.md`. Önceki: [[sessions/2026-09-20-owner-gameplay-pass]].
 
