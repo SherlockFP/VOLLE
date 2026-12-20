@@ -187,7 +187,7 @@ body.touch-controls-on #damage-meter { display: none; }
    under the thumbs and read as a stray button. */
 body.touch-controls-on #ultimate-hud { display: none !important; }
 /* The threat label goes under the crosshair: the top-right lane is minimap + kill feed. */
-body.touch-controls-on #incoming-indicator::after { top: calc(50% + 40px); right: auto; left: 50%; min-width: 0; white-space: nowrap; transform: translateX(-50%); }
+body.touch-controls-on #incoming-indicator::after { top: calc(50% + 40px); right: auto; left: 50%; min-width: 0; white-space: nowrap; width: max-content; max-width: 70vw; height: auto; transform: translateX(-50%); }
 body.touch-controls-on #ball-speed,
 body.touch-controls-on .network-diagnostics { display: none; }
 body.touch-controls-on #minimap-wrap {
