@@ -14,8 +14,10 @@ The menu should feel like a game lobby, not a landing page. It follows the
 original VOLLE menu (bright arena, rounded panels, teal accent, red and blue
 teams) and keeps the parts of the 2026 redesign that worked.
 
-- **The arena is the backdrop.** The daylight arena art stays bright. Light
-  scrims sit only behind the UI: the left panel, the top bar and the floor.
+- **The arena is the set, the runner is the subject.** The painted arena is
+  muted (saturate .7, brightness .6) and, with a fine pointer only, defocused
+  (3 px blur), so the blocky 3D runner and the UI read first. A soft accent key
+  light sits behind the runner. Light scrims stay behind the UI.
 - **Game fonts only.** DM Sans for body text and Nunito for display text.
   Labels are sentence case. There are no mono kickers, letter-spaced eyebrows
   or taglines.
@@ -24,12 +26,23 @@ teams) and keeps the parts of the 2026 redesign that worked.
 - **One go-key.** PLAY is a big amber key: `PLAY`, with "Quick Play · Create or
   join a lobby" under it. Find Match, Host a Game and Start Game use the same
   key, so "go" looks the same on every screen.
-- **Layout.** A top bar holds the player card, plain tabs (the active one gets
-  a tinted pill and an accent dash) and the wallet. The left "Choose your
-  match" card holds PLAY, Social Hub, Tournament and Avatar, the daily
-  challenges, battle pass and streak cards, and a small "In the shop" shelf.
-  The hero stands in the middle with the player card at its feet. The social
-  rail is on the right, and the footer links sit in the bottom row.
+- **Layout.** A top bar holds the player card, the tabs and the wallet. The
+  active tab is a lit accent pill; hairlines split the tabs into play modes,
+  collection (Locker, Battle Pass, Shop in gold) and Profile. The left "Choose
+  your match" card holds PLAY, Social Hub, Tournament and Avatar, and one
+  progress module (daily challenges and battle pass rows, streak claim bar).
+  The live board sits top-right of the hero area; the runner is centred in the
+  space left of it, with the player card at the bottom right. The low-priority
+  routes are a compact dock (icon over label; icons only on phones).
+- **Live board** (`#menu-featured`, `_renderMenuFeatured` in `js/main.js`).
+  One card at a time, three slides: the shop's best unowned daily deal (same
+  pick as Shop > Featured, 3D thumbnail, price, countdown; a deterministic ball
+  skin when the market is not loaded), the season pass (tier, next reward,
+  bar) and the mode of the day (rotates daily through the Quick Play modes).
+  Cards open the real nav buttons (`btn-shop`, `btn-battlepass`,
+  `btn-play-solo`), so gates and analytics apply. Dots switch; it advances
+  every 7 s, pauses on hover or focus, idles off the menu, and never advances
+  under reduced motion.
 
 ## Tokens (`--mm-*`)
 
@@ -53,7 +66,8 @@ teams) and keeps the parts of the 2026 redesign that worked.
 
 ## Motion
 
-- Feedback only. Hover lifts a control by 1–2 px and a click presses it down.
+- Mostly feedback. Hover lifts a control by 1–2 px and a click presses it down.
+  The live board's slide change (a short fade) is the one timed change.
   The go-key's lip shrinks as it presses.
 - Screens open with a short fade (about 0.2 s). Flow panels also scale in from
   0.985.
@@ -104,10 +118,15 @@ Implementation: `css/shop-store.css` (after `locker.css`, before `mobile.css`),
 `js/shop-storefront.js` (pure hero pick + countdown helpers), rendering in
 `js/ui.js` (`_renderStorefront`, `_showShopConfirm`, `celebrateShopUnlock`).
 
-- **Featured first.** The Shop opens on Featured: the rarest unowned daily deal
-  (else the rarest new arrival) as a hero with the live-market countdown, then
-  rails for daily deals, new arrivals, balls and cases, and Gems / Battle Pass
-  promos. A tile opens its tab with that item already previewed. Featured only
+- **Featured first.** The Shop opens on Featured: a hero carousel of up to three
+  spotlights (unowned deals rarest first, then new arrivals;
+  `pickStorefrontHeroes`) with copy on the left and a large 3D render on
+  rarity light rays on the right, the live-market countdown, dots, and the same
+  7 s / hover / reduced-motion rules as the menu board. Then edge-to-edge rails
+  (few items stretch, many scroll) for daily deals (header countdown), new
+  arrivals, balls and cases, and Gems / Battle Pass promos. Tiles and wearable
+  cards use the 3D thumbnails (`item-thumbnails.js`) on a rarity-lit plinth;
+  the flat icon is only the no-WebGL fallback. A tile opens its tab with that item already previewed. Featured only
   spotlights items other tabs already sell; prices and odds are untouched.
 - **Rarity is one colour scale.** `--ui-rarity-common|rare|epic|legendary|mythic`
   in `ui-tokens.css`. Any element with `data-shop-rarity` gets `--r` and uses it
@@ -119,6 +138,10 @@ Implementation: `css/shop-store.css` (after `locker.css`, before `mobile.css`),
 - **Scale and cost.** Shop cards use `content-visibility: auto`; 3D thumbnails
   stay lazy. The 3D showcase stops on the full-width tabs (Featured, Cases,
   Gems). No backdrop blur on coarse pointers.
+- **One top row.** Back (icon key), tabs, then the wallet: Watch & Earn as an
+  outline chip, credits and gems as chips like the main menu. The footer element
+  stays in the markup with `display: contents`, so ids and handlers are
+  unchanged; portrait phones (≤ 620 px) keep the stacked footer.
 - **Phone landscape.** Stage + buy button on the left, catalog scrolls on the
-  right, one filter row, compact footer. Locker, Battle Pass, Arcade and Profile
+  right, one filter row, the same top row (chip labels hidden). Locker, Battle Pass, Arcade and Profile
   follow the same full-screen sheet pattern in `mobile.css` section 4.

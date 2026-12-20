@@ -127,7 +127,6 @@ export default {
         dailyProgress: 'Daily challenges progress',
         bpProgress: 'Battle pass progress',
         loginStreak: 'Daily login streak',
-        featuredShop: 'Featured in the shop today',
         dailyDone: '{done}/{total} done',
         bpTier: 'Battle Pass — Tier {tier}',
         maxTier: 'Max Tier',
@@ -641,6 +640,27 @@ export default {
         rotatesMidnight: 'Rotates at midnight.',
         inspectName: 'Inspect {name}'
     },
+    live: {
+        label: 'Today in the arena',
+        endsIn: 'Ends in',
+        openShop: 'Open shop',
+        season: 'Season 01',
+        bpTier: 'Battle Pass · Tier {tier}/50',
+        bpNext: 'Next reward: {name}',
+        bpMax: 'Every tier unlocked',
+        viewPass: 'View pass',
+        modeOfDay: 'Mode of the day',
+        playMode: 'Play {mode}',
+        slide: 'Show slide {index} of {total}',
+        classic: 'Classic',
+        classicCopy: 'Last team standing. Deflect, dodge, outlast.',
+        speedball: 'Speedball',
+        speedballCopy: 'The ball starts twice as fast. Pure reflexes.',
+        rally_duel: '1v1 Rally Duel',
+        rally_duelCopy: 'Even stats, no powers. Just you and the rally.',
+        competitive: 'Competitive',
+        competitiveCopy: 'Draft a class and play for ELO.'
+    },
     store: {
         dailyDeal: 'Daily deal',
         newArrival: 'New arrival',
@@ -1025,7 +1045,8 @@ export default {
     },
     earn: {
         promo: 'House Promo',
-        title: 'Watch & Earn'
+        title: 'Watch & Earn',
+        chip: 'Watch & Earn: +50 credits ({remaining}/{cap} left today)'
     },
     matchTips: {
         tip1: 'Tip: move after every throw.',

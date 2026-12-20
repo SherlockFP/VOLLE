@@ -27,7 +27,8 @@ import { ProductAnalytics, joinLatencyBucket, matchStartTimingMetrics } from './
 import { SKIN_PRESETS, SKIN_PRESET_IDS, renderSkinPreset } from './skin-presets.js';
 import { createShowcaseAvatar, ShopShowcaseRenderer } from './shop-showcase.js';
 import { createMenuStage } from './menu-stage.js';
-import { deriveFeaturedStrip } from './menu-featured.js';
+import { deriveFeaturedStrip, rotationIndex } from './menu-featured.js';
+import { formatCountdown, nextRotationAt, pickStorefrontHeroes } from './shop-storefront.js';
 import { COSMETIC_PRACTICE_MAP_ID, CosmeticPracticeSession } from './cosmetic-practice.js';
 import { CASES, KNIVES, getCaseDropRates } from './cosmetics.js';
 import { KNIFE_TRACKS, sampleKnifeTrack } from './knife-animation.js';
@@ -1661,58 +1662,151 @@ class App {
         }
     }
 
-    // Kompakt "FEATURED" vitrin: günün kasası + 1-2 top skin, tıklayınca shop'a
-    // götürür. Katalogdan dinamik (CASES/BALL_SKINS), yeni skin/kasa eklenince
-    // otomatik döner — bu dosyaya dokunmaya gerek yok.
+    // Live board (#menu-featured): a rotating spotlight of three reasons to click today:
+    // the shop's best unowned deal (same pick as Shop > Featured, with its countdown),
+    // the season pass and the mode of the day. Built only from data other screens own;
+    // every card routes through the real nav button so gates and analytics still apply.
+    _menuLiveSlides() {
+        const market = this.store.getLiveMarket?.() || { offers: [] };
+        const offers = (market.offers || []).map(offer => {
+            const kind = offer.kind === 'cosmetic' ? 'cosmetic' : 'ball';
+            const item = kind === 'cosmetic' ? COSMETICS[offer.itemId] : BALL_SKINS[offer.itemId];
+            return item ? { offer, kind, item: { ...item, id: offer.itemId } } : null;
+        }).filter(Boolean);
+        const owns = entry => entry.kind === 'ball' ? this.store.ownsBall(entry.item.id) : this.store.ownsCosmetic(entry.item.id);
+        const deal = pickStorefrontHeroes(offers, [], owns, 1)[0];
+        const fallback = deriveFeaturedStrip({ cases: CASES, skins: BALL_SKINS, count: 1 }).skins[0];
+        const slides = [];
+        if (deal || fallback) {
+            const item = deal ? deal.item : fallback;
+            slides.push({
+                kind: 'shop', accent: String(item.rarity || 'rare').toLowerCase(), art: { item, kind: deal ? deal.kind : 'ball' },
+                kicker: deal ? t('store.dailyDeal') : t('menu.featuredKicker'), title: item.name,
+                price: deal ? deal.offer.price : (item.price || 150), basePrice: deal ? deal.offer.basePrice : null,
+                endsAt: nextRotationAt(deal ? market : null), cta: t('live.openShop'),
+                label: t('menu.openInShop', { name: item.name }), open: () => document.getElementById('btn-shop')?.click()
+            });
+        }
+        const bp = this.store.getBattlepassProgress();
+        const maxed = bp.tier >= 50;
+        const next = maxed ? null : getBattlepassRewardEntry(Math.min(50, bp.tier + 1), 'free');
+        const needXp = this.store.getBattlepassXpForNextTier();
+        slides.push({
+            kind: 'pass', accent: 'legendary', icon: 'i-ticket',
+            kicker: t('live.season'), title: t('live.bpTier', { tier: bp.tier }),
+            copy: maxed ? t('live.bpMax') : t('live.bpNext', { name: next?.name || '—' }),
+            progress: maxed || !needXp ? 1 : Math.min(1, bp.xp / needXp), cta: t('live.viewPass'),
+            open: () => document.getElementById('btn-battlepass')?.click()
+        });
+        const modes = ['classic', 'speedball', 'rally_duel', 'competitive'];
+        const mode = modes[rotationIndex(modes.length)];
+        slides.push({
+            kind: 'mode', accent: 'rare', icon: 'i-target',
+            kicker: t('live.modeOfDay'), title: t(`live.${mode}`), copy: t(`live.${mode}Copy`),
+            cta: t('live.playMode', { mode: t(`live.${mode}`) }),
+            open: () => {
+                const select = document.getElementById('quick-play-mode');
+                if (select && [...select.options].some(option => option.value === mode)) select.value = mode;
+                document.getElementById('btn-play-solo')?.click();
+            }
+        });
+        return slides;
+    }
+
     _renderMenuFeatured() {
         const root = document.getElementById('menu-featured');
         if (!root) return;
-        const data = deriveFeaturedStrip({ cases: CASES, skins: BALL_SKINS, liveMarket: this.store.getLiveMarket?.(), count: 2 });
-        const items = [];
-        if (data.case) items.push({ kind: 'case', tab: 'cases', id: data.case.id, name: data.case.name, art: data.case.art, color: null });
-        for (const skin of data.skins) items.push({ kind: 'skin', tab: 'balls', id: skin.id, name: skin.name, art: null, color: skin.color });
-        root.replaceChildren();
-        if (!items.length) {
-            root.hidden = true;
-            return;
+        // The menu can open before the shop ever has: fetch today's market once.
+        if (!this._menuMarketRequested && !(this.store.getLiveMarket?.()?.offers || []).length && this.store.refreshLiveMarket) {
+            this._menuMarketRequested = true;
+            Promise.resolve(this.store.refreshLiveMarket()).then(ready => { if (ready) this._renderMenuFeatured(); }).catch(() => {});
         }
-        root.hidden = false;
-        const kicker = document.createElement('span');
-        kicker.className = 'ow-featured-kicker';
-        setText(kicker, 'menu.featuredKicker');
-        root.appendChild(kicker);
-        for (const item of items) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = `ow-featured-item ow-featured-${item.kind}`;
-            btn.dataset.tab = item.tab;
-            btn.setAttribute('aria-label', t('menu.openInShop', { name: item.name }));
-            if (item.art) {
-                const img = document.createElement('img');
-                img.className = 'ow-featured-art';
-                img.src = item.art;
-                img.alt = '';
-                img.loading = 'lazy';
-                btn.appendChild(img);
-            } else {
-                const orb = document.createElement('span');
-                orb.className = 'ow-featured-orb';
-                orb.setAttribute('aria-hidden', 'true');
-                orb.style.setProperty('--fs-color', `#${(item.color ?? 0).toString(16).padStart(6, '0')}`);
-                btn.appendChild(orb);
+        const slides = this._menuLiveSlides();
+        root.hidden = !slides.length;
+        if (!slides.length) return root.replaceChildren();
+        const cards = slides.map((slide, index) => {
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = `ow-live-card ow-live-${slide.kind}`;
+            card.dataset.shopRarity = slide.accent;
+            card.setAttribute('aria-roledescription', 'slide');
+            card.hidden = index !== 0;
+            const art = document.createElement('span');
+            art.className = 'ow-live-art';
+            art.setAttribute('aria-hidden', 'true');
+            if (slide.art) this.ui._storeArt?.(art, slide.art.item, slide.art.kind);
+            else art.innerHTML = `<svg class="ui-icon"><use href="#${slide.icon}"></use></svg>`;
+            const copy = document.createElement('span');
+            copy.className = 'ow-live-copy';
+            const kicker = document.createElement('span');
+            kicker.className = 'ow-live-kicker';
+            kicker.textContent = slide.kicker;
+            const title = document.createElement('strong');
+            title.className = 'ow-live-title';
+            title.textContent = slide.title;
+            copy.append(kicker, title);
+            if (slide.copy) {
+                const text = document.createElement('span');
+                text.className = 'ow-live-text';
+                text.textContent = slide.copy;
+                copy.appendChild(text);
             }
-            const label = document.createElement('span');
-            label.className = 'ow-featured-name';
-            label.textContent = item.name;
-            btn.appendChild(label);
-            btn.addEventListener('click', () => {
-                this.ui.renderShop(this.store, item.tab);
-                this.ui.showScreen('shop');
-                this._syncShopShowcase();
-                this.shopShowcase?.start();
-            });
-            root.appendChild(btn);
+            if (slide.price != null) {
+                const price = document.createElement('span');
+                price.className = 'ow-live-price';
+                price.innerHTML = `${slide.basePrice ? `<s>${slide.basePrice}</s>` : ''}<b>${slide.price}</b>`;
+                copy.appendChild(price);
+            }
+            if (slide.progress != null) {
+                const bar = document.createElement('span');
+                bar.className = 'ow-live-bar';
+                bar.innerHTML = '<i></i>';
+                bar.firstChild.style.width = `${Math.round(slide.progress * 100)}%`;
+                copy.appendChild(bar);
+            }
+            const foot = document.createElement('span');
+            foot.className = 'ow-live-foot';
+            if (slide.endsAt) foot.innerHTML = `<span class="ow-live-timer"><svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg><small>${t('live.endsIn')}</small> <b data-live-ends="${slide.endsAt}"></b></span>`;
+            const cta = document.createElement('span');
+            cta.className = 'ow-live-cta';
+            cta.textContent = slide.cta;
+            foot.appendChild(cta);
+            copy.appendChild(foot);
+            card.append(copy, art);
+            if (slide.label) card.setAttribute('aria-label', `${slide.kicker}: ${slide.label}`);
+            card.addEventListener('click', slide.open);
+            return card;
+        });
+        const dots = document.createElement('div');
+        dots.className = 'ow-live-dots';
+        const show = index => {
+            this._menuLiveIndex = (index + cards.length) % cards.length;
+            cards.forEach((card, i) => { card.hidden = i !== this._menuLiveIndex; });
+            dots.querySelectorAll('button').forEach((dot, i) => dot.setAttribute('aria-current', String(i === this._menuLiveIndex)));
+        };
+        cards.forEach((card, index) => {
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.setAttribute('aria-label', t('live.slide', { index: index + 1, total: cards.length }));
+            dot.addEventListener('click', () => show(index));
+            dots.appendChild(dot);
+        });
+        root.replaceChildren(...cards, dots);
+        show(this._menuLiveIndex || 0);
+        // One 1 s clock for the countdowns and the 7 s auto-advance; idle off the menu,
+        // paused on hover/focus, and no auto-advance under reduced motion.
+        if (!this._menuLiveTimer) {
+            let ticks = 0;
+            this._menuLiveTimer = setInterval(() => {
+                const board = document.getElementById('menu-featured');
+                if (!board || board.hidden || document.body.dataset.screen !== 'mainMenu') return;
+                board.querySelectorAll('[data-live-ends]').forEach(out => { out.textContent = formatCountdown(Number(out.dataset.liveEnds) - Date.now()); });
+                const reduced = document.body.classList.contains('reduced-motion') || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+                if (++ticks % 7 === 0 && !reduced && !board.matches(':hover, :focus-within')) this._menuLiveShow?.((this._menuLiveIndex || 0) + 1);
+            }, 1000);
         }
+        this._menuLiveShow = show;
+        root.querySelectorAll('[data-live-ends]').forEach(out => { out.textContent = formatCountdown(Number(out.dataset.liveEnds) - Date.now()); });
     }
 
     // Retention: main-menu login-streak badge (js/store.js#getLoginStreakState /

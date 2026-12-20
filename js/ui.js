@@ -29,7 +29,7 @@ import { createMvpShowcaseStage } from './mvp-showcase.js';
 import { localizedName, setText, t } from './i18n.js';
 import { autoAssignTeam, effectiveTeam, isTeam as isTeamId, teamCounts } from './team-switch.js';
 import { awaitGemCredit, buildGemShop, gemShopView, readPurchaseReturn, rememberGemsBeforeCheckout, stripPurchaseParams, takeGemsBeforeCheckout } from './gem-shop.js';
-import { formatCountdown, nextRotationAt, pickStorefrontHero, rarityRank } from './shop-storefront.js';
+import { formatCountdown, nextRotationAt, pickStorefrontHeroes, rarityRank } from './shop-storefront.js';
 import { LEVEL_STAMP_VISIBLE_MS, TOAST_QUEUE_MAX, TOAST_QUEUE_MIN_MS } from './run-it-back.js';
 
 // Queued post-match toasts outrank generic in-match copy (priority 0-2) so a
@@ -1748,8 +1748,11 @@ export class UI {
         el.replaceChildren();
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'btn btn-primary';
-        btn.textContent = `📺 Watch & Earn +50 (${status.remaining}/${status.cap})`;
+        btn.className = 'btn btn-primary shop-earn-chip';
+        // Compact chip: icon + reward + remaining; the full sentence stays the accessible name.
+        btn.innerHTML = `<svg class="ui-icon" aria-hidden="true"><use href="#i-play"></use></svg><span>${t('earn.title')}</span><b>+50</b><small>${status.remaining}/${status.cap}</small>`;
+        btn.setAttribute('aria-label', t('earn.chip', { remaining: status.remaining, cap: status.cap }));
+        btn.title = btn.getAttribute('aria-label');
         btn.disabled = status.remaining <= 0;
         btn.onclick = () => this.showEarnOverlay(store);
         el.appendChild(btn);
@@ -3600,7 +3603,8 @@ export class UI {
             el.style.setProperty('--cosmetic-primary', item.colors?.[0] || '#36d8ca');
             el.style.setProperty('--cosmetic-secondary', item.colors?.[1] || '#0d2d37');
             appendCosmeticIcon(el, item);
-            if (item.type === 'gloves') this._attachItemThumb(el, item, 'cosmetic');
+            // 3D render replaces the flat icon once ready; the icon stays as the no-WebGL fallback.
+            this._attachItemThumb(el, item, 'cosmetic');
         }
     }
 
@@ -3635,11 +3639,11 @@ export class UI {
         return tile;
     }
 
-    _storeRow(title, goto, tiles) {
+    _storeRow(title, goto, tiles, { timer = false } = {}) {
         const row = document.createElement('section');
         row.className = 'store-row';
         const head = document.createElement('header');
-        head.innerHTML = `<h3></h3><button type="button" class="store-see-all" data-store-goto="${goto}">${t('store.seeAll')}</button>`;
+        head.innerHTML = `<h3></h3>${timer ? `<span class="store-row-timer" title="${t('store.refreshIn')}"><svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg><b data-store-countdown></b></span>` : ''}<button type="button" class="store-see-all" data-store-goto="${goto}">${t('store.seeAll')}</button>`;
         head.querySelector('h3').textContent = title;
         const rail = document.createElement('div');
         rail.className = 'store-rail';
@@ -3657,20 +3661,33 @@ export class UI {
         const ownsEntry = entry => entry.kind === 'ball' ? store.ownsBall(entry.item.id) : store.ownsCosmetic(entry.item.id);
         const arrivals = Object.values(COSMETICS).filter(item => shopCollectionForItem(item)?.isNew)
             .sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity));
-        const hero = pickStorefrontHero(offers, arrivals, entry => entry.kind ? ownsEntry(entry) : store.ownsCosmetic(entry.item.id));
+        const heroes = pickStorefrontHeroes(offers, arrivals, entry => entry.kind ? ownsEntry(entry) : store.ownsCosmetic(entry.item.id), 3);
 
+        // Hero carousel: up to three spotlight slots, one visible; dots switch, the
+        // 1 s clock below advances every 7 s unless hovered/focused or motion is reduced.
         const heroEl = document.createElement('section');
         heroEl.className = 'store-hero';
-        if (hero) {
+        heroEl.setAttribute('aria-roledescription', 'carousel');
+        heroEl.setAttribute('aria-label', t('shop.featured'));
+        const slides = heroes.map((hero, index) => {
             const kind = hero.source === 'deal' ? hero.kind : 'cosmetic';
             const rarity = String(hero.item.rarity || 'common').toLowerCase();
-            heroEl.classList.add(`rarity-${rarity}`);
-            heroEl.dataset.shopRarity = rarity;
             const price = hero.source === 'deal' ? hero.offer.price : hero.item.price;
+            const slide = document.createElement('div');
+            slide.className = 'store-hero-slide';
+            slide.dataset.shopRarity = rarity;
+            slide.setAttribute('role', 'group');
+            slide.setAttribute('aria-roledescription', 'slide');
+            slide.setAttribute('aria-label', `${index + 1} / ${heroes.length}: ${hero.item.name}`);
+            slide.hidden = index !== 0;
             const art = document.createElement('div');
             art.className = `store-hero-art store-art-${kind}`;
             art.setAttribute('aria-hidden', 'true');
-            this._storeArt(art, hero.item, kind);
+            art.innerHTML = '<span class="store-hero-rays"></span>';
+            const holder = document.createElement('span');
+            holder.className = 'store-hero-model';
+            art.appendChild(holder);
+            this._storeArt(holder, hero.item, kind);
             const copy = document.createElement('div');
             copy.className = 'store-hero-copy';
             const typeLabel = kind === 'ball' ? t('shop.balls') : (COSMETIC_TYPES[hero.item.type] || '');
@@ -3697,10 +3714,36 @@ export class UI {
             preview.dataset.id = hero.item.id;
             preview.textContent = t('store.preview');
             actions.appendChild(preview);
-            heroEl.append(art, copy);
+            slide.append(copy, art);
+            return slide;
+        });
+        if (slides.length) {
+            heroEl.append(...slides);
+            heroEl.dataset.shopRarity = slides[0].dataset.shopRarity;
         } else {
             heroEl.classList.add('is-empty');
             heroEl.innerHTML = `<div class="store-hero-copy"><span class="store-eyebrow">${t('shop.featured')}</span><h3>${t('store.browse')}</h3><p class="store-hero-desc">${t('store.heroEmpty')}</p></div>`;
+        }
+        let active = 0;
+        const show = index => {
+            active = (index + slides.length) % slides.length;
+            slides.forEach((slide, i) => { slide.hidden = i !== active; });
+            heroEl.dataset.shopRarity = slides[active].dataset.shopRarity;
+            heroEl.querySelectorAll('.store-hero-dot').forEach((dot, i) => dot.setAttribute('aria-current', String(i === active)));
+        };
+        if (slides.length > 1) {
+            const dots = document.createElement('div');
+            dots.className = 'store-hero-dots';
+            slides.forEach((slide, i) => {
+                const dot = document.createElement('button');
+                dot.type = 'button';
+                dot.className = 'store-hero-dot';
+                dot.setAttribute('aria-label', slide.getAttribute('aria-label'));
+                dot.setAttribute('aria-current', String(i === 0));
+                dot.addEventListener('click', () => show(i));
+                dots.appendChild(dot);
+            });
+            heroEl.appendChild(dots);
         }
         const clock = document.createElement('div');
         clock.className = 'store-countdown';
@@ -3709,10 +3752,14 @@ export class UI {
         grid.appendChild(heroEl);
 
         const endsAt = nextRotationAt(market);
+        const reduced = () => document.body.classList.contains('reduced-motion') || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        let ticks = 0;
         const tick = () => {
-            const out = grid.querySelector?.('[data-store-countdown]');
-            if (!out || document.body.dataset.screen !== 'shop' || this._shopTab !== 'featured') return clearInterval(this._storefrontTimer);
-            out.textContent = formatCountdown(endsAt - Date.now());
+            const outs = grid.querySelectorAll?.('[data-store-countdown]') || [];
+            if (!outs.length || !heroEl.isConnected || document.body.dataset.screen !== 'shop' || this._shopTab !== 'featured') return clearInterval(this._storefrontTimer);
+            const text = formatCountdown(endsAt - Date.now());
+            outs.forEach(out => { out.textContent = text; });
+            if (slides.length > 1 && ++ticks % 7 === 0 && !heroEl.matches(':hover, :focus-within') && !reduced()) show(active + 1);
         };
         tick();
         this._storefrontTimer = setInterval(tick, 1000);
@@ -3722,7 +3769,7 @@ export class UI {
                 item: entry.item, kind: entry.kind, goto: 'live', id: entry.item.id,
                 price: entry.offer.price, basePrice: entry.offer.basePrice, owned: ownsEntry(entry),
                 badge: t('store.off', { discount: entry.offer.discount })
-            }))));
+            })), { timer: true }));
         }
         if (arrivals.length) {
             grid.appendChild(this._storeRow(t('store.newArrivals'), 'wearables', arrivals.slice(0, 12).map(item => this._storeTile({
@@ -4087,8 +4134,8 @@ export class UI {
                     preview.className = `cosmetic-preview cosmetic-preview-${item.type}`;
                     preview.dataset.style = item.style;
                     appendCosmeticIcon(preview, item);
-                    // Gloves get the real first-person fist; other slots keep their icon.
-                    if (item.type === 'gloves') this._attachItemThumb(preview, item, 'cosmetic');
+                    // Real 3D render (lazy, idle-time); the icon stays as the no-WebGL fallback.
+                    this._attachItemThumb(preview, item, 'cosmetic');
                     preview.setAttribute('aria-hidden', 'true');
                     const name = document.createElement('div');
                     name.className = 'char-name';

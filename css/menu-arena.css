@@ -65,7 +65,7 @@
 #main-menu .ow-showcase::before,
 #main-menu .ow-showcase::after,
 #main-menu .ow-splash { display: none; }
-#main-menu #menu-stage-canvas { opacity: .2; mix-blend-mode: screen; }
+#main-menu #menu-stage-canvas { opacity: .12; mix-blend-mode: screen; }
 
 #main-menu .menu-backdrop {
     position: absolute;
@@ -81,6 +81,12 @@
     background: var(--arena-menu-image, none) center 42% / cover no-repeat;
     transform: translate3d(calc(var(--px, 0) * -8px), calc(var(--py, 0) * -5px), 0);
     will-change: transform;
+    /* The painted arena is a set, not the subject: muted so the blocky 3D runner and the
+       UI read first. Blur only with a fine pointer (desktop GPUs); phones get the grade. */
+    filter: saturate(.7) brightness(.6);
+}
+@media (hover: hover) and (pointer: fine) {
+    #main-menu .menu-backdrop-plate { inset: -3%; filter: saturate(.7) brightness(.6) blur(3px); }
 }
 /* Legibility only where UI sits (left panel, top bar, floor); the court stays bright. */
 #main-menu .menu-backdrop::after {
@@ -174,7 +180,10 @@
     font: 800 1rem/1.1 var(--mm-display);
     text-overflow: ellipsis;
 }
-#main-menu .ow-level { display: flex; align-items: center; gap: 6px; color: var(--mm-mute); font: 700 .74rem/1 var(--mm-body); }
+#main-menu .ow-level { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--mm-mute); font: 700 .74rem/1 var(--mm-body); }
+#main-menu #meta-level { flex: none; white-space: nowrap; }
+/* Next-unlock chip (progress.css): one slim line + bar so the name above never clips. */
+#main-menu .ow-level .ow-next-unlock { max-width: 150px; padding: 2px 7px 3px; gap: 2px; font-size: .64rem; line-height: 1.1; }
 
 #main-menu .ow-tabs {
     grid-column: 2;
@@ -238,8 +247,25 @@
 #main-menu .ow-tab:focus-visible { color: var(--mm-ink); background: var(--mm-raise); border-color: transparent; translate: none; text-shadow: none; }
 #main-menu .ow-tab:hover::after,
 #main-menu .ow-tab:focus-visible::after { opacity: .6; scale: 1 1; }
-/* The menu itself is the Play route. */
-#main-menu #btn-play { color: var(--mm-ink); background: var(--mm-raise); }
+/* The menu itself is the Play route: a lit pill, not just a dash. */
+#main-menu #btn-play {
+    color: #fff;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--mm-accent) 24%, transparent), color-mix(in srgb, var(--mm-accent) 8%, transparent));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mm-accent) 38%, transparent);
+}
+/* Route groups: play modes | collection | profile, split by a hairline. */
+#main-menu :is(#btn-character, #btn-profile) { margin-left: 13px; }
+#main-menu :is(#btn-character, #btn-profile)::before {
+    content: '';
+    position: absolute;
+    left: -8px;
+    top: 13px;
+    bottom: 13px;
+    width: 1px;
+    background: var(--mm-line-strong);
+}
+#main-menu #btn-shop { color: color-mix(in srgb, var(--mm-gold) 80%, #fff); }
+#main-menu #btn-shop:hover, #main-menu #btn-shop:focus-visible { color: var(--mm-gold); }
 #main-menu #btn-play::after { opacity: 1; scale: 1 1; }
 /* New-player gating keeps its lock as a small tag after the label. */
 body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
@@ -472,13 +498,18 @@ body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
 #main-menu .ow-sbtn .ui-icon { flex: 0 0 auto; width: 20px; height: 20px; color: var(--mm-accent); }
 #main-menu .ow-sbtn span { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Come-back-today cluster: daily challenges, battle pass, login streak. */
+/* Come-back-today module: one frame, two progress rows (daily, pass) and the streak
+   claim bar, so it reads as one block under the routes instead of three more boxes. */
 #main-menu .ow-retention-strip {
     grid-area: ret;
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 0;
     margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--mm-line);
+    border-radius: var(--mm-r);
+    background: rgb(0 0 0 / .2);
 }
 #main-menu .ow-retention-card[hidden],
 #main-menu .ow-streak-badge[hidden] { display: none !important; }
@@ -488,10 +519,10 @@ body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
     gap: 10px;
     min-width: 0;
     min-height: 58px;
-    padding: 8px 10px;
-    border: 1px solid var(--mm-line);
-    border-radius: 12px;
-    background: var(--mm-raise);
+    padding: 9px 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     box-shadow: none;
     color: var(--mm-ink);
     text-align: left;
@@ -500,7 +531,8 @@ body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
     transition: border-color .15s ease, background-color .15s ease, translate .12s var(--mm-ease);
 }
 #main-menu .ow-retention-card:hover,
-#main-menu .ow-retention-card:focus-visible { translate: 0 -1px; transform: none; box-shadow: none; border-color: var(--mm-line-strong); background-color: var(--mm-raise-hover); }
+#main-menu .ow-retention-card:focus-visible { translate: none; transform: none; box-shadow: none; background-color: var(--mm-raise); }
+#main-menu .ow-retention-bp { border-left: 1px solid var(--mm-line); }
 #main-menu .ow-retention-icon {
     display: grid;
     place-items: center;
@@ -523,91 +555,131 @@ body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
     grid-column: 1 / -1;
     min-height: 40px;
     padding: 6px 12px;
-    border-color: color-mix(in srgb, var(--mm-gold) 40%, var(--mm-line));
-    background: color-mix(in srgb, var(--mm-gold) 10%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--mm-gold) 30%, var(--mm-line));
+    background: linear-gradient(90deg, color-mix(in srgb, var(--mm-gold) 18%, transparent), color-mix(in srgb, var(--mm-gold) 6%, transparent));
     color: var(--mm-ink);
     font: 800 .84rem/1.2 var(--mm-body);
     letter-spacing: 0;
     text-transform: none;
 }
-#main-menu .ow-streak-badge.claimed { border-color: var(--mm-line); background: var(--mm-raise); color: var(--mm-mute); }
+#main-menu .ow-streak-badge.claimed { border-color: var(--mm-line); background: transparent; color: var(--mm-mute); }
+#main-menu .ow-streak-badge:not(.claimed):hover { background: color-mix(in srgb, var(--mm-gold) 22%, transparent); }
 #main-menu .ow-streak-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* In the shop: a small shelf that sells cosmetics without competing with PLAY. */
-#main-menu .ow-featured {
-    grid-area: feat;
+/* Live board: one rotating spotlight card (shop deal / season / mode of the day) at the
+   right of the hero. Each card is one button; dots switch; main.js advances every 7 s. */
+#main-menu .ow-live {
     position: relative;
-    display: flex !important;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 8px;
-    min-width: 0;
-    margin: 0;
-    padding: 10px;
-    border: 1px solid color-mix(in srgb, var(--mm-gold) 24%, var(--mm-line));
-    border-radius: var(--mm-r);
-    background: color-mix(in srgb, var(--mm-gold) 5%, rgb(255 255 255 / .03));
-    animation: none;
-}
-#main-menu .ow-featured[hidden] { display: none !important; }
-#main-menu .ow-featured-kicker {
-    flex: 1 0 100%;
-    align-self: auto;
-    margin: 0 2px;
-    writing-mode: horizontal-tb;
-    rotate: none;
-    color: var(--mm-gold);
-    font: 800 .8rem/1 var(--mm-display);
-    letter-spacing: 0;
-    text-transform: none;
-}
-#main-menu .ow-featured-item {
-    position: relative;
-    flex: 1 1 0;
-    min-width: 0;
+    z-index: 4;
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    align-self: start;
     display: grid;
-    grid-template-rows: 40px auto;
-    justify-items: center;
-    align-content: center;
-    gap: 6px;
-    min-height: 78px;
-    padding: 8px 6px;
-    overflow: hidden;
-    border: 1px solid var(--mm-line);
-    border-radius: 12px;
-    background: radial-gradient(90% 70% at 50% 30%, rgb(255 255 255 / .08), transparent 70%), rgb(0 0 0 / .16);
-    color: var(--mm-ink);
-    font: 700 .74rem/1.15 var(--mm-body);
-    text-align: center;
-    transform: none;
-    translate: 0 0;
-    transition: border-color .15s ease, background-color .15s ease, translate .12s var(--mm-ease);
+    gap: 8px;
+    width: min(340px, 30vw);
+    min-width: 0;
+    animation: mmRise .35s var(--mm-ease) .12s both;
 }
-#main-menu .ow-featured-item::after { content: none; }
-#main-menu .ow-featured-item:hover,
-#main-menu .ow-featured-item:focus-visible { border-color: color-mix(in srgb, var(--mm-gold) 60%, transparent); translate: 0 -2px; transform: none; }
-#main-menu .ow-featured-art { width: 40px; height: 40px; object-fit: contain; filter: drop-shadow(0 4px 8px rgb(0 0 0 / .45)); transition: scale .15s var(--mm-ease); }
-#main-menu .ow-featured-item:hover .ow-featured-art { scale: 1.08; }
-#main-menu .ow-featured-orb { align-self: center; width: 30px; height: 30px; box-shadow: 0 0 14px color-mix(in srgb, var(--fs-color, var(--mm-accent)) 55%, transparent), inset -4px -6px 10px rgb(0 0 0 / .35); }
-#main-menu .ow-featured-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#main-menu .ow-live[hidden] { display: none; }
+#main-menu .ow-live-card { --r: var(--ui-rarity-rare, #36a8ff); }
+#main-menu .ow-live-card[data-shop-rarity="common"] { --r: var(--ui-rarity-common, #9fb4c9); }
+#main-menu .ow-live-card[data-shop-rarity="epic"] { --r: var(--ui-rarity-epic, #ae7cff); }
+#main-menu .ow-live-card[data-shop-rarity="legendary"] { --r: var(--ui-rarity-legendary, #ffc02e); }
+#main-menu .ow-live-card[data-shop-rarity="mythic"] { --r: var(--ui-rarity-mythic, #ff6b5f); }
+#main-menu .ow-live-mode { --r: var(--mm-accent); }
+#main-menu .ow-live-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 112px;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    min-height: 168px;
+    margin: 0;
+    padding: 16px 12px 14px 16px;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--r) 45%, var(--mm-line));
+    border-radius: var(--mm-r-lg);
+    background:
+        radial-gradient(70% 110% at 100% 45%, color-mix(in srgb, var(--r) 30%, transparent), transparent 70%),
+        linear-gradient(160deg, rgb(9 28 40 / .95), rgb(5 16 25 / .94));
+    box-shadow: inset 0 1px rgb(255 255 255 / .07), 0 22px 44px -26px rgb(0 0 0 / .9);
+    color: var(--mm-ink);
+    text-align: left;
+    cursor: pointer;
+    translate: 0 0;
+    transition: translate .15s var(--mm-ease), border-color .15s ease, box-shadow .15s ease;
+    animation: mmFade .3s ease-out both;
+}
+#main-menu .ow-live-card[hidden] { display: none; }
+#main-menu .ow-live-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--r); }
+#main-menu .ow-live-card:hover,
+#main-menu .ow-live-card:focus-visible { translate: 0 -2px; border-color: var(--r); box-shadow: inset 0 1px rgb(255 255 255 / .07), 0 22px 40px -22px color-mix(in srgb, var(--r) 70%, transparent); }
+#main-menu .ow-live-card:active { translate: 0 1px; transition-duration: .05s; }
+#main-menu .ow-live-copy { display: grid; gap: 6px; align-content: center; min-width: 0; }
+#main-menu .ow-live-kicker { color: var(--r); font: 800 .78rem/1.1 var(--mm-body); }
+#main-menu .ow-live-title { display: -webkit-box; overflow: hidden; color: #fff; font: 900 1.28rem/1.08 var(--mm-display); -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#main-menu .ow-live-text { display: -webkit-box; overflow: hidden; color: var(--mm-mute); font: 600 .8rem/1.3 var(--mm-body); -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#main-menu .ow-live-price { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+#main-menu .ow-live-price s { color: var(--mm-mute); font: 700 .8rem/1 var(--mm-body); }
+#main-menu .ow-live-price b { color: var(--mm-gold); font: 900 1.25rem/1 var(--mm-display); }
+#main-menu .ow-live-bar { display: block; height: 6px; overflow: hidden; border-radius: 6px; background: rgb(255 255 255 / .1); }
+#main-menu .ow-live-bar i { display: block; height: 100%; min-width: 6px; border-radius: inherit; background: var(--r); }
+#main-menu .ow-live-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 2px; }
+#main-menu .ow-live-timer { display: inline-flex; align-items: center; gap: 4px; color: var(--mm-mute); font: 700 .72rem/1 var(--mm-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#main-menu .ow-live-timer b { color: var(--mm-ink); font-weight: 800; }
+#main-menu .ow-live-timer .ui-icon { width: 13px; height: 13px; }
+#main-menu .ow-live-cta { display: inline-flex; align-items: center; min-height: 28px; padding: 0 11px; border-radius: 999px; background: color-mix(in srgb, var(--r) 20%, transparent); color: color-mix(in srgb, var(--r) 55%, #fff); font: 800 .76rem/1 var(--mm-display); white-space: nowrap; }
+#main-menu .ow-live-cta::after { content: '›'; margin-left: 6px; font-size: 1.05rem; }
+/* Product plinth: rarity-lit; the 3D thumbnail replaces the flat icon when ready. */
+#main-menu .ow-live-art {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 112px;
+    aspect-ratio: 1;
+    border-radius: 16px;
+    background: radial-gradient(60% 60% at 50% 58%, color-mix(in srgb, var(--r) 45%, transparent), transparent 74%);
+}
+#main-menu .ow-live-art > .ui-icon { width: 58px; height: 58px; color: var(--r); stroke-width: 1.7; filter: drop-shadow(0 6px 12px color-mix(in srgb, var(--r) 50%, transparent)); }
+#main-menu .ow-live-art > .item-thumb { position: absolute; inset: 0; width: 100%; height: 100%; }
+#main-menu .ow-live-art.has-item-thumb > :not(.item-thumb) { display: none; }
+#main-menu .ow-live-art > .cosmetic-item-icon { width: 72px; height: 72px; }
+#main-menu .ow-live-art .ball-preview { width: 64px; height: 64px; }
+#main-menu .ow-live-dots { display: flex; justify-content: center; gap: 2px; }
+#main-menu .ow-live-dots button {
+    position: relative; width: 26px; height: 22px; min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; cursor: pointer;
+    transition: width .2s var(--mm-ease);
+}
+#main-menu .ow-live-dots button::before { content: ''; position: absolute; inset: 8px 3px; border-radius: 6px; background: rgb(255 255 255 / .3); }
+#main-menu .ow-live-dots button[aria-current="true"] { width: 40px; }
+#main-menu .ow-live-dots button[aria-current="true"]::before { background: var(--mm-ink); }
 
 /* Party rail stays in the social rail on this layout (existing C2 decision). */
 #main-menu .menu-party-rail { display: none !important; }
 
-/* Footer: low-priority routes in the bottom row, under the play panel and the hero. */
+/* Dock: low-priority routes as one compact icon bar in the bottom row (icon over a
+   short label), not a website footer. */
 #main-menu .ow-extralinks {
     position: relative;
     grid-column: 1 / 3;
     grid-row: 3;
+    justify-self: start;
     align-self: center;
     z-index: 3;
     display: flex !important;
     align-items: center;
     gap: 2px;
     min-width: 0;
-    height: 52px;
+    max-width: 100%;
+    height: 50px;
     margin: 0;
-    padding: 0;
+    padding: 3px;
+    border: 1px solid var(--mm-line);
+    border-radius: var(--mm-r);
+    background: rgb(5 17 26 / .82);
     overflow-x: auto;
     scrollbar-width: none;
     animation: none;
@@ -616,25 +688,30 @@ body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
 #main-menu .ow-link {
     flex: 0 0 auto;
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
-    gap: 6px;
-    min-height: 40px;
-    padding: 0 10px;
+    justify-content: center;
+    gap: 4px;
+    min-width: 72px;
+    height: 42px;
+    min-height: 42px;
+    padding: 0 8px;
     border: 0;
     border-radius: var(--mm-r-sm);
     background: none;
     box-shadow: none;
-    color: rgb(230 242 250 / .82);
-    font: 700 .82rem/1 var(--mm-body);
+    color: var(--mm-mute);
+    font: 700 .68rem/1 var(--mm-body);
     letter-spacing: 0;
     text-transform: none;
-    text-shadow: 0 1px 2px rgb(0 0 0 / .6);
+    text-shadow: none;
+    white-space: nowrap;
     transform: none;
     transition: color .15s ease, background-color .15s ease;
 }
-#main-menu .ow-link .ui-icon { width: 15px; height: 15px; opacity: .8; }
+#main-menu .ow-link .ui-icon { width: 17px; height: 17px; opacity: 1; color: var(--mm-ink); }
 #main-menu .ow-link:hover,
-#main-menu .ow-link:focus-visible { color: var(--mm-ink); background: rgb(5 17 26 / .6); transform: none; }
+#main-menu .ow-link:focus-visible { color: var(--mm-ink); background: var(--mm-raise-hover); transform: none; }
 #main-menu .ow-hint { display: none !important; }
 
 /* ---- Hero ------------------------------------------------------------------- */
@@ -655,12 +732,27 @@ body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
 #main-menu .ow-hero-stage {
     /* Reaches the floor so the stage plinth runs off-screen instead of ending in a
        hard edge; the sides tuck under the play panel and the social rail. */
-    inset: 16% -8% 0 -8%;
+    /* Centred in the space the live board leaves; the top inset keeps the runner a
+       framed figure rather than a giant in the middle of the screen. */
+    --mm-hero-shift: calc(min(340px, 30vw) / 2);
+    inset: 22% calc(-8% + var(--mm-hero-shift)) 0 calc(-8% - var(--mm-hero-shift));
     z-index: 2;
     overflow: visible;
     border-radius: 0;
     filter: drop-shadow(0 26px 22px rgb(0 0 0 / .55));
     animation: mmRise .35s var(--mm-ease) .05s both;
+}
+/* Key light behind the runner: a soft accent pool and a faint top beam frame the figure
+   against the muted set (inside the stage, so it moves with the parallax). */
+#main-menu .ow-hero-stage::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+        radial-gradient(30% 42% at 50% 50%, color-mix(in srgb, var(--mm-accent) 24%, transparent), transparent 72%),
+        radial-gradient(18% 62% at 50% 0%, rgb(255 255 255 / .1), transparent 78%);
 }
 #main-menu .menu-player-card {
     position: absolute;
@@ -745,8 +837,12 @@ body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
    ========================================================================== */
 @media (min-width: 761px) and (max-width: 1339px) {
     #main-menu .ow-menu { grid-template-columns: minmax(320px, 380px) minmax(0, 1fr); }
-    #main-menu .ow-profile { max-width: 180px; }
+    #main-menu .ow-profile { max-width: 230px; }
+    #main-menu .ow-level .ow-next-unlock { max-width: 118px; }
     #main-menu .ow-coin.ow-pass { display: none; }
+    /* The collapsed social tab sits top-right; the live board starts under it. */
+    #main-menu .ow-live { margin-top: 70px; width: min(320px, 34vw); }
+    #main-menu .ow-hero-stage { --mm-hero-shift: calc(min(320px, 34vw) / 2); }
     #main-menu .ow-showcase { grid-column: 2; }
     /* The rail is the existing collapsible overlay here; it starts under the bar. */
     #main-menu .friends-sidebar { top: calc(var(--mm-pad) + var(--mm-bar-h) + 12px); width: min(348px, calc(100vw - 84px)); }
@@ -766,7 +862,7 @@ body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
     #main-menu .ow-currency { grid-column: 2; }
     #main-menu .ow-menu { grid-template-columns: minmax(300px, 350px) minmax(0, 1fr); }
 }
-/* Short viewports: the shelf becomes one row of pills, cards tighten. */
+/* Short viewports: cards tighten. */
 @media (min-width: 761px) and (max-height: 820px) {
     #main-menu .ow-action-panel { gap: 8px; padding: 12px; }
     #main-menu .ow-play { min-height: 72px; }
@@ -775,18 +871,14 @@ body.is-new-player #main-menu :is(#btn-ranked, #btn-battlepass)::after {
     #main-menu .ow-retention-card { min-height: 50px; padding-block: 5px; }
     #main-menu .ow-retention-icon { width: 30px; height: 30px; }
     #main-menu .ow-streak-badge { min-height: 36px; }
-    #main-menu .ow-featured { padding: 8px; gap: 6px; }
-    #main-menu .ow-featured-kicker { display: none; }
-    #main-menu .ow-featured-item { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 44px; padding: 4px 8px; text-align: left; }
-    #main-menu .ow-featured-art { flex: 0 0 auto; width: 28px; height: 28px; }
-    #main-menu .ow-featured-orb { flex: 0 0 auto; width: 20px; height: 20px; }
+    #main-menu .ow-live-card { min-height: 150px; }
 }
 @media (min-width: 761px) and (max-height: 680px) {
     #main-menu .ow-action-heading { display: none; }
     #main-menu .ow-social-lobby small { display: none !important; }
 }
 @media (min-width: 761px) and (max-height: 620px) {
-    #main-menu .ow-featured { display: none !important; }
+    #main-menu .ow-live-text { display: none; }
 }
 
 /* ============================================================================

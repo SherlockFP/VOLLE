@@ -74,7 +74,26 @@
     #main-menu .ow-sbtn { min-height: 44px; padding-inline: 8px; font-size: .86rem; }
 
     #main-menu .ow-showcase { grid-column: 2; grid-row: 2; order: 0; flex: none; height: auto; min-height: 0; max-height: none; margin: 0; }
-    #main-menu .ow-hero-stage { inset: -4% 0 10% 0; transform: none; }
+    /* Runner shifted left of the live board; the board is a slim card in the top-right. */
+    #main-menu .ow-hero-stage { --mm-hero-shift: 112px; inset: 2% var(--mm-hero-shift) 12% calc(-1 * var(--mm-hero-shift)); transform: none; }
+    #main-menu .ow-live { grid-column: 2; grid-row: 2; width: min(248px, 46%); gap: 2px; margin: 0; }
+    #main-menu .ow-live-card { grid-template-columns: minmax(0, 1fr) 60px; gap: 8px; min-height: 0; padding: 10px 8px 10px 12px; border-radius: 14px; }
+    #main-menu .ow-live-copy { gap: 4px; }
+    #main-menu .ow-live-kicker { font-size: .68rem; }
+    #main-menu .ow-live-title { font-size: .98rem; -webkit-line-clamp: 1; }
+    #main-menu .ow-live-text, #main-menu .ow-live-timer small { display: none; }
+    #main-menu .ow-live-price b { font-size: 1rem; }
+    #main-menu .ow-live-cta { min-height: 26px; padding: 0 9px; font-size: .7rem; }
+    #main-menu .ow-live-art { width: 60px; border-radius: 12px; }
+    #main-menu .ow-live-art > .ui-icon { width: 34px; height: 34px; }
+    #main-menu .ow-live-art > .cosmetic-item-icon { width: 46px; height: 46px; }
+    #main-menu .ow-live-art .ball-preview { width: 40px; height: 40px; }
+    #main-menu .ow-live-dots button { height: 18px; }
+    #main-menu .ow-live-dots button::before { inset: 6px 3px; }
+    /* Progress rows stack: the panel scrolls, full titles beat two truncated columns. */
+    #main-menu .ow-retention-strip { grid-template-columns: minmax(0, 1fr); }
+    #main-menu .ow-retention-bp { border-left: 0; border-top: 1px solid var(--mm-line); }
+    #main-menu .ow-retention-card { min-height: 50px; padding-block: 6px; }
     #main-menu .menu-player-card { right: 0; bottom: 48px; min-width: 0; padding: 6px 10px; gap: 8px; grid-template-columns: 24px minmax(0, 1fr) auto; }
     #main-menu .menu-party-mini { display: none; }
     #main-menu .menu-rank-badge { width: 24px; height: 28px; }
@@ -86,11 +105,12 @@
         position: relative;
         align-self: end;
         flex-wrap: nowrap;
-        height: 44px;
         margin: 0;
-        padding-right: 150px;
     }
-    #main-menu .ow-link { min-height: 44px; }
+    /* Dock: icons only (the label stays the accessible name). */
+    #main-menu .ow-extralinks { justify-self: start; height: 48px; padding: 2px; }
+    #main-menu .ow-link { min-width: 44px; width: 44px; height: 42px; min-height: 42px; padding: 0; gap: 0; font-size: 0; }
+    #main-menu .ow-link .ui-icon { width: 19px; height: 19px; }
 
     /* Social: a 44px pill in the bottom-right corner; opens as a right-hand drawer. */
     #main-menu .friends-sidebar,
@@ -122,7 +142,6 @@
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 761px) {
     #main-menu .friends-sidebar.collapsed { width: 44px; height: 44px; border-radius: 12px; }
     #main-menu .friends-sidebar:not(.collapsed) { top: max(6px, env(safe-area-inset-top)); width: min(340px, 50vw); height: auto; border-radius: var(--mm-r-lg); }
-    #main-menu .ow-extralinks { padding-right: 56px; }
 }
 
 /* ============================================================================
