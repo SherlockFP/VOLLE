@@ -256,3 +256,54 @@ test('ground-level GLB decor is pushed clear of the court (it never collides)', 
 test.after(() => {
     for (const arena of built.values()) arena.clearMap();
 });
+
+test('collider broadphase: every collider within the pad of a point is in that point\'s grid cell', async () => {
+    const { COLLIDER_GRID_PAD } = await import('../js/arena.js');
+    const near = COLLIDER_GRID_PAD - 0.01;
+    for (const id of DODGEBALL_MAPS) {
+        const arena = arenaFor(id);
+        const all = arena.collidables;
+        assert.equal(arena.getNearbyCollidables({ x: 0, z: 0 }, COLLIDER_GRID_PAD + 1), all, `${id}: long reach falls back to the full list`);
+        for (const c of all) {
+            const r = Number(c.radius) || 0;
+            const minX = Number.isFinite(c.minX) ? c.minX : c.pos.x - r;
+            const maxX = Number.isFinite(c.maxX) ? c.maxX : c.pos.x + r;
+            const minZ = Number.isFinite(c.minZ) ? c.minZ : c.pos.z - r;
+            const maxZ = Number.isFinite(c.maxZ) ? c.maxZ : c.pos.z + r;
+            for (const [x, z] of [[minX - near, minZ - near], [maxX + near, maxZ + near], [(minX + maxX) / 2, maxZ + near], [minX - near, (minZ + maxZ) / 2]]) {
+                assert.ok(arena.getNearbyCollidables({ x, z }, COLLIDER_GRID_PAD).includes(c), `${id}: collider missing near (${x}, ${z})`);
+            }
+        }
+        // Order is preserved (ball.js stops at the first solid hit).
+        const cell = arena.getNearbyCollidables({ x: 0, z: 0 }, 1);
+        const indexes = cell.map(c => all.indexOf(c));
+        assert.deepEqual(indexes, [...indexes].sort((a, b) => a - b), `${id}: grid keeps collidables order`);
+    }
+});
+
+test('playArea size knob: a large court gets matching bounds, spawns and bot walk limits', async () => {
+    const { applyPlayArea } = await import('../js/arena.js');
+    const { Bot } = await import('../js/bot.js');
+    MAPS.test_xl = applyPlayArea({ ...MAPS.pillar, name: 'XL test', playArea: { halfWidth: 110, halfDepth: 140 }, gameplay: { mechanics: [], fallDeathY: -12 } });
+    try {
+        assert.equal(MAPS.test_xl.courtWidth, 220);
+        assert.equal(MAPS.test_xl.courtLength, 280);
+        assert.equal(applyPlayArea({ playArea: { halfWidth: 999, halfDepth: 1 } }).courtWidth, 300, 'clamped to MAP_LIMITS');
+        const arena = new Arena(makeRenderer(), 'test_xl');
+        assert.deepEqual([arena.bounds.minX, arena.bounds.maxX, arena.bounds.minZ, arena.bounds.maxZ], [-110, 110, -140, 140]);
+        const red = arena.getPlayerSpawn('red');
+        const blue = arena.getPlayerSpawn('blue');
+        assert.ok(red.z < 0 && blue.z > 0 && Math.abs(red.z) < 140 && Math.abs(red.z) > 60, 'spawns scale with depth');
+        const bot = new Bot({ ...makeRenderer(), createOutlineMesh: g => new THREE.Mesh(g), createTargetOutline: () => ({ userData: { materials: [], setVisible() {}, dispose() {} } }) }, arena, 'bot-xl', 'red', 'medium');
+        bot._gameRef = { _ffa: false, _skillsDisabled: true, getCourtConfinementSide: team => (team === 'red' ? -1 : 1) };
+        bot.skillChance = 0;
+        bot.respawn();
+        const ball = { active: true, position: new THREE.Vector3(30, 1, 100), velocity: new THREE.Vector3(0, 0, 0), targetPlayer: null, currentSpeed: 17, attackRange: 3 };
+        const start = bot.position.clone();
+        for (let i = 0; i < 600; i++) bot.update(1 / 60, ball);
+        assert.ok(bot.position.x >= -110 && bot.position.x <= 110 && bot.position.z >= -140 && bot.position.z < 0, `bot stays on its half: ${bot.position.toArray()}`);
+        assert.ok(bot.position.distanceTo(start) > 1, 'bot moves on a large court');
+    } finally {
+        delete MAPS.test_xl;
+    }
+});

@@ -603,7 +603,25 @@ export const MAPS = {
     }
 };
 
+// Play-area size knob. A map entry sets either courtWidth/courtLength (full
+// extents, metres) or `playArea: { halfWidth, halfDepth }` (half extents from
+// the centre spot; depth runs along z, the team axis). playArea wins and is
+// clamped to 20..300 m (MAP_LIMITS in js/map-config.js). Everything else derives from the
+// court size: arena.bounds (players, bots, ball), spawn depth, walls, floor,
+// spectator bounds, parkour anchors and the fog floor (applyMapLighting).
+export function applyPlayArea(config) {
+    const area = config.playArea;
+    if (area && typeof area === 'object') {
+        const width = Number(area.halfWidth) * 2;
+        const length = Number(area.halfDepth) * 2;
+        if (Number.isFinite(width)) config.courtWidth = Math.min(300, Math.max(20, width));
+        if (Number.isFinite(length)) config.courtLength = Math.min(300, Math.max(20, length));
+    }
+    return config;
+}
+
 function ensureMapMetadata(config) {
+    applyPlayArea(config);
     const halfW = config.courtWidth / 2;
     const halfL = config.courtLength / 2;
     const maxY = config.ceilingHeight > 0 ? config.ceilingHeight : Math.max(config.wallHeight, 24);
@@ -834,6 +852,48 @@ export function blockCollider(block) {
     return {
         minX: x - hw, maxX: x + hw, minY: bottom, maxY: h, minZ: z - hd, maxZ: z + hd,
         bottom, top: h
+    };
+}
+
+// --- Collider broadphase -------------------------------------------------------
+// Uniform XZ grid over arena.collidables. Each collider is filed in every cell
+// its footprint (box extents, or pos +/- radius) touches, grown by
+// COLLIDER_GRID_PAD, so a query point within PAD metres of a collider always
+// lands in one of its cells. Callers whose reach exceeds PAD get the full list.
+// Collidables are static once built (nothing moves pos after load), so the grid
+// is rebuilt only when the list is replaced or grows (Arena.getNearbyCollidables).
+export const COLLIDER_GRID_CELL = 8;
+export const COLLIDER_GRID_PAD = 4;
+const EMPTY_COLLIDERS = Object.freeze([]);
+
+export function buildColliderGrid(colliders, cellSize = COLLIDER_GRID_CELL, pad = COLLIDER_GRID_PAD) {
+    const cells = new Map();
+    const overflow = [];
+    for (const c of colliders) {
+        const r = Number(c.radius) || 0;
+        const minX = Number.isFinite(c.minX) ? c.minX : c.pos?.x - r;
+        const maxX = Number.isFinite(c.maxX) ? c.maxX : c.pos?.x + r;
+        const minZ = Number.isFinite(c.minZ) ? c.minZ : c.pos?.z - r;
+        const maxZ = Number.isFinite(c.maxZ) ? c.maxZ : c.pos?.z + r;
+        if (![minX, maxX, minZ, maxZ].every(Number.isFinite)) { overflow.push(c); continue; }
+        const x0 = Math.floor((minX - pad) / cellSize), x1 = Math.floor((maxX + pad) / cellSize);
+        const z0 = Math.floor((minZ - pad) / cellSize), z1 = Math.floor((maxZ + pad) / cellSize);
+        for (let x = x0; x <= x1; x++) {
+            for (let z = z0; z <= z1; z++) {
+                const key = x * 65536 + z;
+                const list = cells.get(key);
+                if (list) list.push(c); else cells.set(key, [c]);
+            }
+        }
+    }
+    // Colliders without a usable footprint are checked everywhere.
+    if (overflow.length) for (const list of cells.values()) list.push(...overflow);
+    const fallback = overflow.length ? overflow : EMPTY_COLLIDERS;
+    return {
+        list: colliders, count: colliders.length, cellSize, pad,
+        query(x, z) {
+            return cells.get(Math.floor(x / cellSize) * 65536 + Math.floor(z / cellSize)) || fallback;
+        }
     };
 }
 
@@ -1327,6 +1387,20 @@ export class Arena {
     // band. Use _addSolidBox / _addSolidColumn (exact extents, standable tops).
     addCollidable(mesh, pos, radius) {
         this.collidables.push({ mesh, pos: pos.clone(), radius });
+    }
+
+    // Broadphase: the collidables that can touch a body at `position` whose
+    // reach (radius + this frame's travel) is `reach`. Same objects, same order
+    // as this.collidables, just fewer. See buildColliderGrid.
+    getNearbyCollidables(position, reach = 0) {
+        const list = this.collidables;
+        if (!list?.length || !(reach <= COLLIDER_GRID_PAD)
+            || !Number.isFinite(position?.x) || !Number.isFinite(position?.z)) return list;
+        let grid = this._colliderGrid;
+        if (!grid || grid.list !== list || grid.count !== list.length) {
+            grid = this._colliderGrid = buildColliderGrid(list);
+        }
+        return grid.query(position.x, position.z);
     }
 
     // Seeded random for prop placement (Math.random fallback for bare hosts).
@@ -5811,8 +5885,12 @@ varying float vNearFade;`)
             ambient.intensity = preset?.ambientIntensity ?? base.ambientIntensity ?? ambient.intensity;
         }
         if (scene.fog && Number.isFinite(base.fogNear)) {
-            scene.fog.near = preset?.fogNear ?? base.fogNear;
-            scene.fog.far = preset?.fogFar ?? base.fogFar;
+            // Fog never swallows the far end of the court: enemies and the ball
+            // stay readable however large playArea makes it.
+            const diagonal = Math.hypot(this.config?.courtWidth || 0, this.config?.courtLength || 0);
+            const far = Math.max(preset?.fogFar ?? base.fogFar, diagonal * 1.1);
+            scene.fog.far = far;
+            scene.fog.near = Math.min(preset?.fogNear ?? base.fogNear, far * 0.6);
         }
     }
 
