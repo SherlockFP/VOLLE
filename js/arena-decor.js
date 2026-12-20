@@ -112,6 +112,19 @@ export function courtClearanceShift(footprint, halfW, halfL, margin = 0.5) {
 // THREE-dependent runtime
 // ---------------------------------------------------------------------------
 
+// Lets a decor material glow with its own colour/texture (no scene light needed).
+export function selfLight(mat, strength = 0.6) {
+    if (mat.map) {
+        mat.emissiveMap = mat.map;
+        mat.emissive.setRGB(1, 1, 1);
+    } else {
+        mat.emissive.copy(mat.color).addScalar(0.12);
+    }
+    mat.emissiveIntensity = strength;
+    mat.needsUpdate = true;
+    return mat;
+}
+
 // Scales `root` uniformly so its bounding-box height matches targetHeight, then
 // centers it on X/Z and grounds its lowest point to local Y=0.
 function normalizeAndGround(root, targetHeight) {
@@ -161,9 +174,12 @@ export async function loadArenaDecor(scene, mapDef, arenaSize) {
                 if (!child.isMesh) return;
                 child.castShadow = false;
                 child.receiveShadow = false;
-                if (kind !== 'lights' || !child.material) return;
+                if (!child.material) return;
                 const mats = Array.isArray(child.material) ? child.material : [child.material];
-                mats.forEach(mat => { if ('emissiveIntensity' in mat) mat.emissiveIntensity = 1.5; });
+                if (kind === 'lights') mats.forEach(mat => { if ('emissiveIntensity' in mat) mat.emissiveIntensity = 1.5; });
+                // The scoreboard hangs under the roof where indoor maps get almost
+                // no light, so its dark PBR faces read as a black slab: self-light it.
+                if (kind === 'scoreboard') mats.forEach(mat => { if (mat.emissive) selfLight(mat); });
             });
             const holder = new THREE.Group();
             holder.position.set(spot.x, spot.y, spot.z);

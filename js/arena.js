@@ -1070,7 +1070,7 @@ export const PARKOUR_THEMES = Object.freeze({
     mecha: { style: 'container', body: 0x556677, cap: 0x88aacc, anchor: { x: 28, z: 24 } },
     atlantis: { style: 'stone', body: 0x2f7f86, cap: 0x6ee0dc },
     minecraft: { style: 'block', body: 0x8a6a3a, cap: 0x7cb342 },
-    esport_arena: { style: 'pad', body: 0x1d2230, cap: 0x4fc3ff, glow: true },
+    esport_arena: { style: 'pad', body: 0x3d5274, cap: 0x4fc3ff, glow: true },
     dropworks: { style: 'container', body: 0x4f5961, cap: 0xffb347 },
     grand_stadium: { style: 'stone', body: 0xe6e9ee, cap: 0x2e7d32 },
     mega_pinball: { style: 'pad', body: 0x1a2a44, cap: 0x70ddff, glow: true },

@@ -21,7 +21,8 @@ const {
     computeNormalizeScale,
     computeGroundOffset,
     computeDecorPlacements,
-    disposeArenaDecor
+    disposeArenaDecor,
+    selfLight
 } = await import(`data:text/javascript;base64,${Buffer.from(decorModuleSource).toString('base64')}`);
 
 test('DECOR_ASSETS ships a url and a positive targetHeight for every known kind', () => {
@@ -180,4 +181,15 @@ test('every MAPS.decor entry in arena.js resolves to a known DECOR_ASSETS kind',
         const resolved = resolveDecorKinds(config.decor);
         assert.deepEqual(resolved, config.decor, `${id}.decor has no unknown/duplicate keys`);
     }
+});
+
+test('selfLight makes the dark scoreboard GLB glow with its own texture or colour', () => {
+    const color = (r, g, b) => ({ r, g, b, setRGB(r2, g2, b2) { Object.assign(this, { r: r2, g: g2, b: b2 }); return this; },
+        copy(c) { return this.setRGB(c.r, c.g, c.b); }, addScalar(v) { return this.setRGB(this.r + v, this.g + v, this.b + v); } });
+    const textured = selfLight({ map: { id: 1 }, color: color(0, 0, 0), emissive: color(0, 0, 0) });
+    assert.equal(textured.emissiveMap, textured.map);
+    assert.equal(textured.emissive.r, 1);
+    assert.ok(textured.emissiveIntensity > 0 && textured.needsUpdate);
+    const plain = selfLight({ map: null, color: color(0.1, 0.2, 0.3), emissive: color(0, 0, 0) });
+    assert.ok(Math.abs(plain.emissive.b - 0.42) < 1e-9);
 });
