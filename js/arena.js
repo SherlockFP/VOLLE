@@ -1334,7 +1334,7 @@ export class Arena {
         this.objects = [];
         this.collidables = [];  // ball collision objects: {mesh, radius, pos}
         // In-court gameplay props (parkour + cover layout). Matches roll this per
-        // map load (mostly off, see Game._rollMapProps); menus/tests keep them on.
+        // map load (always on, see MAP_PROPS_CHANCE in game.js); menus/tests keep them on.
         this.propsEnabled = true;
         this.hazardZones = [];
         this.portals = [];

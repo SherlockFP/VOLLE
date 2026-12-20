@@ -1,7 +1,8 @@
-// cover-state-cue.test.mjs — the per-match props roll (js/game.js rollMapProps,
-// 30% on) is visible: a countdown chip "COVER ON" / "OPEN COURT", a one-line
-// state on the Tab scoreboard, and a lobby note that cover is rolled per match.
-// Host and client must agree: 20 seeded starts drive the real host roll, the
+// cover-state-cue.test.mjs — the per-match props state (js/game.js rollMapProps,
+// always on since cover is the map design) is visible: a countdown chip "COVER
+// ON" / "OPEN COURT" and a one-line state on the Tab scoreboard; the old lobby
+// "rolled per match" note is hidden at 100%.
+// Host and client must agree: 20 starts drive the real host state, the
 // real Arena.setPropsEnabled, the real Game.startGameFromNetwork /
 // handleLateJoin adoption and the real UI methods, and compare the texts.
 import test from 'node:test';
@@ -179,7 +180,10 @@ test('host and client show the same cue in 20 seeded starts, including late join
     const seen = { on: 0, off: 0 };
     for (let start = 0; start < 20; start++) {
         // Host/solo: startGame rolls, then shows its intro with the live state.
-        hostArena.setPropsEnabled(rollMapProps(rng));
+        // Matches always roll cover on; the open-court state still travels
+        // the same host->client path, so both states are exercised here.
+        assert.equal(rollMapProps(rng), true, `start ${start}: real matches always get cover`);
+        hostArena.setPropsEnabled(start % 3 !== 0);
         const hostDoc = makeDocument();
         const hostUi = makeUi(hostDoc);
         runIntroCall.call({ arena: hostArena, mode: { name: 'Classic' }, ui: hostUi });
@@ -217,8 +221,8 @@ test('host and client show the same cue in 20 seeded starts, including late join
     for (const arena of [hostArena, clientArena, lateArena]) arena.clearMap();
 });
 
-test('the lobby says cover is rolled per match, in EN and TR, from the real chance', () => {
-    assert.equal(MAP_PROPS_CHANCE, 0.3);
+test('cover is always on, so the lobby hides the rolled-per-match note (strings kept for EN and TR)', () => {
+    assert.equal(MAP_PROPS_CHANCE, 1);
     assert.match(en.match.coverRolled, /\{pct\}%/);
     assert.match(tr.match.coverRolled, /%\{pct\}/);
     i18n.setLanguage('en', { persist: false, root: null });
@@ -231,6 +235,7 @@ test('the lobby says cover is rolled per match, in EN and TR, from the real chan
         assert.equal(typeof tr.match[key], 'string', `tr match.${key}`);
     }
     assert.match(mainSource, /this\._drawLobbyMapPreview\(config\);\r?\n\s*this\._showLobbyCoverNote\(\);/);
+    assert.match(mainSource, /if \(MAP_PROPS_CHANCE >= 1\) \{ document\.getElementById\('carousel-cover-note'\)\?\.remove\(\); return; \}/);
     assert.match(mainSource, /setText\(note, 'match\.coverRolled', \{ pct: Math\.round\(MAP_PROPS_CHANCE \* 100\) \}\);/);
     assert.match(mainSource, /document\.querySelector\('#carousel-card \.carousel-info'\)/);
 });

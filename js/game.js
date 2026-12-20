@@ -73,9 +73,10 @@ import {
 import { sanitizeName } from './match-analytics.js';
 
 const BASE_HIT_DAMAGE = 25;
-// Chance a match opens with its in-court props (parkour + cover). Mostly off so
-// the default court stays an open rally floor; the host rolls, clients follow.
-export const MAP_PROPS_CHANCE = 0.3;
+// Chance a match opens with its in-court props (parkour + cover). Always on:
+// each map's designed layout IS its gameplay (docs/MAP_REVIEW.md). The roll +
+// host->client `props` sync stay so a host can still run an open court.
+export const MAP_PROPS_CHANCE = 1;
 
 export function rollMapProps(random = Math.random) {
     return random() < MAP_PROPS_CHANCE;

@@ -63,14 +63,14 @@ test('Mouse1 spam cannot keep a deflect hitbox up: live window is shorter than t
     assert.match(game, /const swingWindow = Number\(player\.attackActive\) \|\|/);
 });
 
-test('in-court props are rolled per match (mostly off) and follow the host on clients', async () => {
+test('in-court props are always on in matches and follow the host on clients', async () => {
     const arenaSrc = await readFile(new URL('../js/arena.js', import.meta.url), 'utf8');
     const { MAP_PROPS_CHANCE, rollMapProps } = await import('../js/game.js').catch(() => ({}));
     const chance = MAP_PROPS_CHANCE ?? Number(game.match(/export const MAP_PROPS_CHANCE = ([\d.]+);/)?.[1]);
-    assert.ok(chance > 0 && chance < 0.5, 'props appear sometimes, but mostly off');
+    assert.equal(chance, 1, 'designed cover/height is always present in matches');
     if (rollMapProps) {
-        assert.equal(rollMapProps(() => chance - 0.01), true);
-        assert.equal(rollMapProps(() => chance), false);
+        assert.equal(rollMapProps(() => 0), true);
+        assert.equal(rollMapProps(() => 0.999999), true);
     }
     assert.match(arenaSrc, /if \(this\.propsEnabled\) \{\s*this\.buildGameplayLayout\(\);\s*this\.buildParkour\(\);\s*\}/);
     assert.match(arenaSrc, /if \(this\.propsEnabled\) this\.buildParkour\(\);/);

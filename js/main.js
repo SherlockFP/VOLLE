@@ -5665,6 +5665,8 @@ updateCarousel() {
     _showLobbyCoverNote() {
         const info = document.querySelector('#carousel-card .carousel-info');
         if (!info) return;
+        // Cover is always on now: no "rolled each match" note.
+        if (MAP_PROPS_CHANCE >= 1) { document.getElementById('carousel-cover-note')?.remove(); return; }
         let note = document.getElementById('carousel-cover-note');
         if (!note) {
             note = document.createElement('small');

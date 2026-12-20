@@ -26,8 +26,10 @@ A dodgeball map is four pieces. Only the first is required.
    `{ halfWidth, halfDepth, height, style }`), `columns` (solid cylinders,
    `{ radius, height, style }`), `decks` (one-way platforms), `rails`.
    Tops up to `SOLID_TOP_STANDABLE_MAX` (4.5 m) become standable.
-   Note: in matches, cover only spawns `MAP_PROPS_CHANCE` (30 %) of the time
-   (`js/game.js` `rollMapProps`); design the map so the bare court still plays.
+   Cover and parkour are always built in matches (`MAP_PROPS_CHANCE = 1` in
+   `js/game.js`; it was 30 % before 2026-12-20). The `props` flag still syncs
+   host -> client, so an open-court variant remains possible. Any randomness
+   must be purely decorative scenery, seeded from the map id.
 3. **Parkour theme** (`PARKOUR_THEMES[mapId]`): style + colours; the climbable
    step/ledge/perch chain is generated per quadrant. Set `anchor: { x, z }` if
    it lands on your cover.
