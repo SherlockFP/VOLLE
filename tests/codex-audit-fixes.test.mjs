@@ -466,3 +466,13 @@ test('#21 ultimate effects end on simulation time and on death/respawn, never vi
     assert.match(source, /if \(this\._ultimateEnd && \(this\._ultimateRemaining -= dt\) <= 0\) this\.endUltimateEffect\(\);/);
     assert.doesNotMatch(extractGameMethod('activateUltimate'), /setTimeout/);
 });
+
+test('#12 modes with no implemented effect are not selectable', async () => {
+    const { resolveSportRoute } = await import('../js/sports.js');
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    for (const id of ['multiball', 'tiny', 'giant', 'freeze']) {
+        assert.doesNotMatch(html, new RegExp(`data-mode="${id}"`));
+        assert.equal(resolveSportRoute({ sportId: 'dodgeball', rulesetId: id }).rulesetId, 'classic');
+    }
+    assert.equal(resolveSportRoute({ sportId: 'dodgeball', rulesetId: 'hotpotato' }).rulesetId, 'hotpotato');
+});

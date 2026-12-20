@@ -695,6 +695,8 @@ export class Ball {
         this.perfectWindowDuration = 0.25;
         this.perfectRange = 2.8;      // hedefe bu mesafede perfect açılır
         this.lastPerfectBy = null;    // son perfect yapan entity
+        // Per-frame steering scratch (update() hot path): reused instead of cloned.
+        this._steerScratch = { toTarget: new THREE.Vector3(), targetDir: new THREE.Vector3(), velDir: new THREE.Vector3(), desired: new THREE.Vector3(), preSteer: new THREE.Vector3() };
         this._perfectWindowTarget = null;
 
         // Charge-up throw — hold to charge, release for power throw.
@@ -956,8 +958,8 @@ export class Ball {
             * (this.arena.config?.lowGravity ? 0.55 : 1)
             * (this.arena.config?.gameplay?.ballGravityScale ?? 1);
         const bounceRouteDt = this._consumeBounceRouteOwnership(dt);
-        // ponytail: store previous position for swept sphere hit detection
-        this._prevPosition = this.position.clone();
+        // ponytail: store previous position for swept sphere hit detection (reused, no per-frame alloc)
+        (this._prevPosition ??= new THREE.Vector3()).copy(this.position);
         if (this._noHitTimer > 0) this._noHitTimer -= dt;
 
         // NaN guard — position bozulursa topu resetle
@@ -1009,31 +1011,31 @@ export class Ball {
             return false;
         } else if (this.state === 'falling') {
             if (!this._affixNoGravity) this.velocity.y += arenaGravity * dt;
-            this.position.add(this.velocity.clone().multiplyScalar(dt));
+            this.position.addScaledVector(this.velocity, dt);
             if (this.position.y < 4) this.state = 'homing';
         } else if (this.state === 'homing') {
             let dist = 999;
             let homingDt = Math.max(0, dt - bounceRouteDt);
             if (this.targetPlayer) {
                 const targetPos = this._getTargetPos();
-                const toTarget = new THREE.Vector3().subVectors(targetPos, this.position);
+                const toTarget = this._steerScratch.toTarget.subVectors(targetPos, this.position);
                 dist = toTarget.length();
                 if (dist > 0.5) {
-                    const targetDir = toTarget.clone().normalize();
-                    const velDir = this.velocity.clone().normalize();
+                    const targetDir = this._steerScratch.targetDir.copy(toTarget).normalize();
+                    const velDir = this._steerScratch.velDir.copy(this.velocity).normalize();
                     // ponytail: graduated approach — slowing near target for fair deflect window
-                    let desired;
+                    const desired = this._steerScratch.desired.copy(targetDir);
                     if (dist < 1.5) {
                         // Very close: mostly momentum (slows approach, player can react)
-                        desired = targetDir.clone().lerp(velDir, 0.22).normalize();
+                        desired.lerp(velDir, 0.22).normalize();
                     } else if (dist < 3) {
                         // Close: moderate blend — direct but not instant
-                        desired = targetDir.clone().lerp(velDir, 0.18).normalize();
+                        desired.lerp(velDir, 0.18).normalize();
                     } else {
                         const momentum = 0.40;
                         const aimW = Math.min(dist / 10, 1) * momentum;
                         const deflPull = Math.max(0.10, 1 - this.deflections * 0.065);
-                        desired = targetDir.clone().lerp(velDir, aimW * deflPull).normalize();
+                        desired.lerp(velDir, aimW * deflPull).normalize();
                     }
                     const speedFactor = this.currentSpeed > 500
                         ? 1 + (this.currentSpeed - 500) / 400
@@ -1061,32 +1063,32 @@ export class Ball {
                 this.position.addScaledVector(this._bounceRouteVelocity, bounceRouteDt);
                 this.position.addScaledVector(this.velocity, homingDt);
             } else {
-                this.position.add(this.velocity.clone().multiplyScalar(dt));
+                this.position.addScaledVector(this.velocity, dt);
             }
         } else if (this.state === 'rally') {
             let dist = 999;
             let playerSteeringDt = bounceRouteDt > 0 ? Math.max(0, dt - bounceRouteDt) : null;
-            const preSteerVelocity = this.velocity.clone();
+            const preSteerVelocity = this._steerScratch.preSteer.copy(this.velocity);
             if (this.targetPlayer) {
                 const targetPos = this._getTargetPos();
-                const toTarget = new THREE.Vector3().subVectors(targetPos, this.position);
+                const toTarget = this._steerScratch.toTarget.subVectors(targetPos, this.position);
                 dist = toTarget.length();
                 if (this.aimed && this._steeringActive) {
                     playerSteeringDt = this._updatePlayerSteering(dt, targetPos, bounceRouteDt);
                 } else if (dist > 0.5) {
-                    const targetDir = toTarget.clone().normalize();
-                    const velDir = this.velocity.clone().normalize();
+                    const targetDir = this._steerScratch.targetDir.copy(toTarget).normalize();
+                    const velDir = this._steerScratch.velDir.copy(this.velocity).normalize();
                     // ponytail: graduated approach — slowing near target for fair deflect window
-                    let desired;
+                    const desired = this._steerScratch.desired.copy(targetDir);
                     if (dist < 1.5) {
-                        desired = targetDir.clone().lerp(velDir, 0.22).normalize();
+                        desired.lerp(velDir, 0.22).normalize();
                     } else if (dist < 3) {
-                        desired = targetDir.clone().lerp(velDir, 0.18).normalize();
+                        desired.lerp(velDir, 0.18).normalize();
                     } else {
                         const momentum = this.aimed ? 0.72 : 0.46;
                         const aimW = Math.min(dist / 10, 1) * momentum;
                         const deflPull = Math.max(0.10, 1 - this.deflections * 0.065);
-                        desired = targetDir.clone().lerp(velDir, aimW * deflPull).normalize();
+                        desired.lerp(velDir, aimW * deflPull).normalize();
                     }
                     const speedFactor = this.currentSpeed > 500
                         ? 1 + (this.currentSpeed - 500) / 400
@@ -1130,9 +1132,11 @@ export class Ball {
                     dt,
                     playerSteeringDt
                 );
-                this.position.add(new THREE.Vector3(displacement.x, displacement.y, displacement.z));
+                this.position.x += displacement.x;
+                this.position.y += displacement.y;
+                this.position.z += displacement.z;
             } else {
-                this.position.add(this.velocity.clone().multiplyScalar(dt));
+                this.position.addScaledVector(this.velocity, dt);
             }
 
             // Magnus effect from strafe curve spin: additive lateral velocity
@@ -1164,9 +1168,9 @@ export class Ball {
         if ((this.state === 'rally' || this.state === 'homing') && this.targetPlayer) {
             const tPos = this._getTargetPos();
             const proxDist = this.position.distanceTo(tPos);
-            const toTarget = new THREE.Vector3().subVectors(tPos, this.position);
+            const toTarget = this._steerScratch.toTarget.subVectors(tPos, this.position);
             const approachDot = this.velocity.lengthSq() > 0.001 && toTarget.lengthSq() > 0.001
-                ? this.velocity.clone().normalize().dot(toTarget.normalize())
+                ? this._steerScratch.velDir.copy(this.velocity).normalize().dot(toTarget.normalize())
                 : 0;
             // Reflections use the same close safety lane as regular homing. The
             // approach gate still prevents a ball travelling away from the
