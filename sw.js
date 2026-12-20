@@ -27,6 +27,7 @@ const SHELL_URLS = [
     'css/spectator.css',
     'css/postgame.css',
     'css/touch.css',
+    'css/progress.css',
     'css/menu-arena.css',
     'css/locker.css',
     'css/mobile.css',
