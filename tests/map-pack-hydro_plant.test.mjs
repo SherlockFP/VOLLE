@@ -58,8 +58,8 @@ test('hydro_plant art inside the play volume is declared pass-through decor', ()
                 inside = Math.abs(v.x) < halfW - 0.01 && Math.abs(v.z) < halfL - 0.01 && v.y > 0.05 && v.y < top;
             }
             if (!inside) continue;
-            if (object.userData.decorative && object.userData.passThrough) plumes = object;
-            else offenders.push(object.name || object.type);
+            if (!(object.userData.decorative && object.userData.passThrough)) offenders.push(object.name || object.type);
+            else if (object.name === 'hydro-steam') plumes = object;
         }
         assert.deepEqual(offenders, [], `${quality}: solid-looking art inside the court`);
         assert.ok(plumes, `${quality}: steam plumes built`);
@@ -92,5 +92,22 @@ test('the hanging turbine runner and crane stay above the ball ceiling', () => {
         if (Math.abs(x) < halfW && Math.abs(z) < halfL) lowest = Math.min(lowest, pos.getY(k));
     }
     assert.ok(lowest > arena.ceilingHeight, `lowest overhead part ${lowest.toFixed(2)} > ceiling ${arena.ceilingHeight}`);
+    arena.clearMap();
+});
+
+test('hall structure is mirrored front/back, so neither team gets a clipped or odd end', () => {
+    const arena = build('medium');
+    const structure = arena.objects.find(o => o.name === 'hydro-hall-structure');
+    const pos = structure.geometry.getAttribute('position');
+    const keys = new Set();
+    const key = (x, y, z) => [x, y, z].map(v => Math.round(v * 10)).join('|');
+    for (let k = 0; k < pos.count; k++) keys.add(key(pos.getX(k), pos.getY(k), pos.getZ(k)));
+    const missing = [];
+    // The pitched runner blades over the net are the one deliberate exception.
+    for (let k = 0; k < pos.count; k++) {
+        const z = pos.getZ(k);
+        if (Math.abs(z) > 12 && !keys.has(key(pos.getX(k), pos.getY(k), -z))) missing.push(key(pos.getX(k), pos.getY(k), z));
+    }
+    assert.deepEqual(missing.slice(0, 5), [], `${missing.length} structure vertices have no z-mirror`);
     arena.clearMap();
 });

@@ -21,6 +21,8 @@ const VENTS = [
 ];
 // Pressure-release vent across the centre lane on each side of the net.
 const HAZARD = { x: 0, z: 14, halfWidth: 6, halfDepth: 3 };
+// Mid turbine housings (standable cover); the art paints them.
+const HOUSING = { x: 20, z: 20, halfWidth: 4, halfDepth: 3, height: 2.7 };
 // Turbine-blade gates on the mid-flanks.
 const GATES = [{ x: 50, z: 16, spin: 1 }, { x: -50, z: 16, spin: -1 }];
 
@@ -43,7 +45,7 @@ export default Object.freeze({
         blocks: [
             // Mid: knee-high pipe barriers by the net, standable turbine housings.
             ...mirrorXZ(9, 7, { halfWidth: 2.4, halfDepth: 0.5, height: 1.1, style: 'jersey' }),
-            ...mirrorXZ(20, 20, { halfWidth: 4, halfDepth: 3, height: 2.7, style: 'bunker' }),
+            ...mirrorXZ(HOUSING.x, HOUSING.z, { halfWidth: HOUSING.halfWidth, halfDepth: HOUSING.halfDepth, height: HOUSING.height, style: 'bunker' }),
             // Flanks: crates by the net, a container lane edge further back.
             ...mirrorXZ(42, 5, { halfWidth: 1.5, halfDepth: 1, height: 1.36, style: 'crate-stack' }),
             ...mirrorXZ(64, 30, { halfWidth: 1.25, halfDepth: 3.05, height: 2.6, style: 'container' }),
@@ -64,7 +66,7 @@ export default Object.freeze({
     sky: Object.freeze({ horizonColor: 0xc4d2d8, sun: false, sunColor: 0xf4f8ff, cloudAmount: 0.5 }),
     dynamics: Object.freeze([
         ...VENTS.flatMap(v => pairZ({ type: 'jumpPad', x: v.x, z: v.z, impulse: v.impulse, color: 0x9ff4ff })),
-        ...pairZ({ type: 'periodicHazard', look: 'steam', ...HAZARD, height: 3,
+        ...pairZ({ type: 'periodicHazard', ...HAZARD, height: 3,
             period: 11, start: 4, duration: 1.6, warn: 2.2, damage: 15, knockback: 13, color: 0xe8f6ff }),
         ...GATES.flatMap(g => pairZ({ type: 'rotatingBarrier', x: g.x, z: g.z, length: 6, radius: 0.6, height: 1.2,
             period: 7, spin: g.spin, color: AMBER }))
@@ -86,6 +88,9 @@ function buildHall(ctx, kit) {
     const TOP = 36;        // wall top / truss bottom
     const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
     const cyl = (rt, rb, h, seg = 20, open = false) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, open);
+    // Wall piers + roof trusses, mirrored about z = 0 and clear of the unit
+    // signs at z = +-22 / +-66 (each sign sits in the bay between two piers).
+    const PIERS = [11, 33, 55, 77, 99, WZ - 1].flatMap(z => [-z, z]);
 
     // Hall floor around the court: steel-trowelled concrete with slab joints.
     const concrete = kit.canvasTexture(ctx, 256, 256, (g, w, h) => {
@@ -130,11 +135,9 @@ function buildHall(ctx, kit) {
         s.add(box(1.2, 14, WZ * 2), x, 7, 0, { color: CONCRETE });
         s.add(box(1.6, 1.2, WZ * 2), x - sx * 0.2, 14.6, 0, { color: CONCRETE_DK });
         s.add(box(1.6, 1.6, WZ * 2), x - sx * 0.2, TOP - 0.8, 0, { color: CONCRETE_DK });
-        for (let z = -WZ; z <= WZ + 0.1; z += 18) {
-            s.add(box(2.4, TOP, 2.4), x - sx * 0.8, TOP / 2, z, { color: CONCRETE_DK });
-        }
-        for (let z = -WZ + 6; z < WZ; z += 6) {
-            if (Math.abs(((z + WZ) % 18)) < 0.1) continue;
+        for (const z of PIERS) s.add(box(2.4, TOP, 2.4), x - sx * 0.8, TOP / 2, z, { color: CONCRETE_DK });
+        for (let z = -WZ + 3; z < WZ; z += 6) {
+            if (PIERS.some(p => Math.abs(p - z) < 1.6)) continue;
             s.add(box(0.5, TOP - 16, 0.4), x, 15.2 + (TOP - 16) / 2, z, { color: STEEL_DK });
         }
         s.add(box(0.5, 0.35, WZ * 2), x, 23, 0, { color: STEEL_DK });
@@ -142,7 +145,7 @@ function buildHall(ctx, kit) {
         s.add(box(1.6, 1.0, WZ * 2), x - sx * 1.8, 29.9, 0, { color: YELLOW });
         // Penstock main along the wall + drops into each generator.
         s.add(cyl(1.3, 1.3, WZ * 2, 16), x - sx * 3.2, 17.5, 0, { rx: Math.PI / 2, color: PAINT });
-        for (let z = -WZ + 9; z < WZ; z += 18) s.add(cyl(1.42, 1.42, 0.5, 16), x - sx * 3.2, 17.5, z, { rx: Math.PI / 2, color: STEEL_DK });
+        for (const z of PIERS) s.add(cyl(1.42, 1.42, 0.5, 16), x - sx * 3.2, 17.5, z, { rx: Math.PI / 2, color: STEEL_DK });
     }
     // End walls: intake arches below, window band above.
     for (const sz of [-1, 1]) {
@@ -168,7 +171,7 @@ function buildHall(ctx, kit) {
         for (let x = -WX + 3; x < WX; x += 4) s.add(box(0.12, 1.1, 0.12), x, 1.4, sz * (halfL + 9.7), { color: YELLOW });
     }
     // Roof: trusses every 18 m, purlins, deck.
-    for (let z = -WZ; z <= WZ + 0.1; z += 18) {
+    for (const z of PIERS) {
         s.add(box(WX * 2, 0.8, 0.8), 0, TOP + 0.4, z, { color: STEEL_DK });
         s.add(box(WX * 2, 0.6, 0.6), 0, TOP + 4.2, z, { color: STEEL_DK });
         for (let x = -WX; x < WX; x += 9) {
@@ -209,7 +212,7 @@ function buildHall(ctx, kit) {
             }
             s.add(cyl(0.9, 0.9, 6.4, 12), gx + sx * 4.5, 13.8, gz, { color: PAINT });
             // Unit control cabinet beside the drum, facing the court.
-            s.add(box(1.2, 2.4, 4), gx, 1.2, gz + 9.5, { color: 0x5a6a72 });
+            s.add(box(1.2, 2.4, 4), gx, 1.2, gz - Math.sign(gz) * 9.5, { color: 0x5a6a72 });
         }
     }
     // Stair towers by the catwalk wings (outside the court, behind each corner).
@@ -223,19 +226,20 @@ function buildHall(ctx, kit) {
     // Self-lit parts: lamp rows under the trusses, generator status rings,
     // cabinet screens, hazard stripes on the crane. One unlit batch.
     const lights = new GeoBatch({ colors: true });
-    for (let z = -WZ + 9; z < WZ; z += 18) {
+    const BAYS = [0, 22, 44, 66, 88, 106].flatMap(z => (z ? [-z, z] : [0]));
+    for (const z of BAYS) {
         for (let x = -WX + 12; x < WX; x += 24) lights.add(box(5, 0.25, 0.8), x, TOP - 0.2, z, { color: 0xf4fbff });
     }
     // Daylight skylights between the trusses.
     for (const x of [-72, -36, 0, 36, 72]) {
-        for (let z = -WZ + 9; z < WZ; z += 18) lights.add(new THREE.PlaneGeometry(7, 15), x, TOP + 4.85, z, { rx: Math.PI / 2, color: 0xd6ecf4 });
+        for (const z of BAYS) if (Math.abs(z) < 100) lights.add(new THREE.PlaneGeometry(7, 15), x, TOP + 4.85, z, { rx: Math.PI / 2, color: 0xd6ecf4 });
     }
     for (const sx of [-1, 1]) {
         const gx = sx * (halfW + 15);
         for (const gz of [-66, -22, 22, 66]) {
             lights.add(new THREE.TorusGeometry(5.7, 0.16, 6, 40), gx, 5.6, gz, { rx: Math.PI / 2, color: 0x6ff6ee });
             lights.add(new THREE.TorusGeometry(4.5, 0.14, 6, 36), gx, 8.75, gz, { rx: Math.PI / 2, color: 0x6ff6ee });
-            lights.add(box(0.1, 1.2, 3), gx - sx * 0.65, 1.6, gz + 9.5, { color: 0x7dffb0 });
+            lights.add(box(0.1, 1.2, 3), gx - sx * 0.65, 1.6, gz - Math.sign(gz) * 9.5, { color: 0x7dffb0 });
         }
     }
     const lightMesh = lights.build(new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -284,7 +288,7 @@ function buildHall(ctx, kit) {
         const signs = new GeoBatch();
         const add = (i, x, y, z, ry, w = 12) => signs.add(new THREE.PlaneGeometry(w, w / 4), x, y, z, { ry, ...atlas.uv(i) });
         for (const sx of [-1, 1]) {
-            [-66, -22, 22, 66].forEach((gz, k) => add(sx < 0 ? k : 3 - k, sx * (WX - 0.7), 12.2, gz, -sx * Math.PI / 2, 10));
+            [-66, -22, 22, 66].forEach((gz, k) => add(sx < 0 ? k : 3 - k, sx * (WX - 0.7), 20.6, gz, -sx * Math.PI / 2, 10));
         }
         for (const sz of [-1, 1]) {
             const ry = sz > 0 ? Math.PI : 0;
@@ -306,6 +310,13 @@ function buildHall(ctx, kit) {
         grad.addColorStop(1, 'rgba(235,250,255,0)');
         g.fillStyle = grad;
         g.fillRect(0, 0, w, h);
+        // Carve vertical gaps so the column reads as wisps, not a glass tube.
+        g.globalCompositeOperation = 'destination-out';
+        for (let i = 0; i < 16; i++) {
+            g.fillStyle = `rgba(0,0,0,${0.45 + ctx.rng() * 0.5})`;
+            g.fillRect(ctx.rng() * w, ctx.rng() * h * 0.3, 2 + ctx.rng() * 7, h);
+        }
+        g.globalCompositeOperation = 'source-over';
     });
     const steam = new GeoBatch();
     for (const v of VENTS) for (const sz of [-1, 1]) {
@@ -314,11 +325,33 @@ function buildHall(ctx, kit) {
     }
     const steamMesh = steam.build(kit.animate(new THREE.MeshBasicMaterial({
         color: 0xe4f6ff, map: steamTex, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-        opacity: steamTex ? 0.45 : 0.2
+        opacity: steamTex ? 0.4 : 0.2
     }), ctx, { mode: 'pulse', amp: 0.55, speed: 3, freq: 0.08 }));
     if (steamMesh) {
+        steamMesh.name = 'hydro-steam';
         steamMesh.userData.passThrough = true;
         ctx.decor(steamMesh, 'steam plume over a geyser jump pad (pass-through vfx)');
+    }
+
+    // Turbine housings: machine-teal paint + status band on the stock bunker
+    // faces (flush skins; the bunker underneath is the collider).
+    const skin = new GeoBatch({ colors: true });
+    const { halfWidth: hw, halfDepth: hd } = HOUSING;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const cx = sx * HOUSING.x;
+        const cz = sz * HOUSING.z;
+        for (const f of [-1, 1]) {
+            for (const [y, h, color] of [[1.45, 1.5, PAINT], [2.32, 0.16, 0x6ff6ee]]) {
+                skin.add(new THREE.PlaneGeometry(hd * 2 - 0.4, h), cx + f * (hw + 0.03), y, cz, { ry: f * Math.PI / 2, color });
+                skin.add(new THREE.PlaneGeometry(hw * 2 - 0.4, h), cx, y, cz + f * (hd + 0.03), { ry: f > 0 ? 0 : Math.PI, color });
+            }
+        }
+    }
+    const skinMesh = skin.build(new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    if (skinMesh) {
+        skinMesh.name = 'hydro-housing-skins';
+        skinMesh.userData.passThrough = true;
+        ctx.decor(skinMesh, 'paint skins flush on the turbine-housing cover blocks');
     }
 
     // Floor paint: slab joints, hazard stripes round the vents and the
