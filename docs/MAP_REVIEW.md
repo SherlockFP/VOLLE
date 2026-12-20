@@ -4,6 +4,78 @@ Status: 2026-12-20. Owner direction: many good maps (CS/Source-style variety),
 bigger maps, cheap enough for phones. No map is removed from rotation; weak maps
 get improved or upscaled instead.
 
+## Survey (2026-12-20)
+
+Method: real app (`?debug=1`), solo bot match, every dodgeball map loaded with
+cover on, iPhone 13 landscape (844x390), quality Medium, Chromium/SwiftShader.
+"Frame calls" = `renderer.info.render.calls` averaged over 20 frames from the
+red spawn, including shadow pass, bloom, bots, ball, VFX and HUD-in-3D. It is
+noisy (+-40: view direction, how many bots are alive, hit/death debris), so
+the deterministic column is "arena draws": drawable meshes the synchronous
+arena build leaves in the scene (court, walls, props, layout, parkour; the
+lazily loaded map-art/backdrop/GLB decor add ~5-12 more per map).
+Totals over the 36 maps: arena draws **5411 -> 2272**; average frame calls
+**283 -> ~224**. On Low (no shadows/bloom): subway 111, casino 169,
+beach/harbor ~189.
+
+What remains above the 120-call phone target is mostly not map geometry:
+- bots: ~12 meshes each (+ shadow + outline), ~50 calls for 4 bots (js/bot.js);
+- hit/death debris and speed-line VFX: one mesh per particle, up to ~70
+  transient calls after a KO (js/game.js / js/ball.js; candidate for one
+  InstancedMesh per effect);
+- the shadow pass (~30 casters, mostly bots) on Medium/High.
+
+Bots were checked headless on all 36 maps (4 medium bots, 30 s at 60 Hz, a
+ball wandering the court): every bot kept moving (41-99 m travelled), was
+still for 3 s in at most 4 of 10 windows (waiting on the ball, as designed),
+never ended up inside a prop and never left the court. In the real-app
+survey runs bots claimed the ball and scored while maps were switched under
+them (blue reached 5-0); per-map throw counts were not recorded.
+
+Rotation: no map was removed (owner: many maps, bigger maps). Weak maps are
+marked "improve next".
+
+| Map | Layout / gameplay | Visual / readability | Arena draws (sync build) before -> after | Frame calls, phone medium, before -> after | Verdict |
+|---|---|---|---|---|---|
+| beach | Open box + boardwalk-carts layout (new); crates, palms | Bright resort skyline, strong identity; orange ball reads on red/blue court | 112 -> 47 | 303 -> 272 | keep (improved) |
+| beach_open | Volleyball court (separate sport) | Good beach dressing | 184 -> 67 | 340 -> 273 | keep (volleyball) |
+| industrial | Container-yard layout (new): head-high boxes, 2-high stacks, barriers | Grey factory, haze washes the far end | 101 -> 61 | 287 -> 214 | keep (improved) |
+| space | Open box, parkour only | Purple space, low contrast floor lines | 111 -> 58 | 164 -> 191 | improve next: needs layout |
+| neon | Neon-alleys layout (new): AC units + stacks | Strong purple skyline + signage | 162 -> 65 | 232 -> 269 | keep (improved) |
+| circuit_dome | Flagship: lane rails split the front court | Strong neon dome | 154 -> 58 | 252 -> 207 | keep |
+| dojo | Dojo-garden layout (new): lanterns, censers, planters | Calm mountain/pines, pink trees | 99 -> 47 | 257 -> 201 | keep (improved) |
+| colosseum | Arena-ruins layout (new): columns, stumps, fallen drums | Warm stone, readable | 125 -> 43 | 271 -> 237 | keep (improved) |
+| volcano | Flagship: net vents + lava hazard zones | Best mood: red sky, volcano landmark | 157 -> 70 | 246 -> 187 | keep |
+| ice | Open box, few props | Fog very white, far court washes out | 133 -> 41 | 222 -> 250 | improve next: layout + fog |
+| cloud | Sky-shrines layout (new) | White-on-white, low contrast for a white/pale ball | 227 -> 95 | 281 -> 215 | keep (improved); tune palette |
+| jungle | Open box, random props | Hazy green, little landmark | 106 -> 43 | 304 -> 220 | improve next |
+| cyber | Data-pylons layout (new) | Teal skyline, clean | 125 -> 54 | 300 -> 201 | keep (improved) |
+| canyon | Wide (163 m) court, boulders | Desert mesas, warm | 91 -> 40 | 261 -> 168 | keep; widest map |
+| pillar | Flagship: bank pillars | Neutral stone | 101 -> 39 | 299 -> 260 | keep |
+| lava | Lava strip + hazards | Strong red mood | 89 -> 45 | 199 -> 254 | keep |
+| crystal | Random crystal props (asymmetric) | Pastel crystals, good | 135 -> 54 | 233 -> 255 | improve next: symmetric layout |
+| mecha | Flagship: gantry decks (height) | Grey mech yard | 129 -> 52 | 259 -> 261 | keep |
+| atlantis | Open, animated sea life | Teal underwater look; 237 sync draws (per-mesh kelp/fish) | 295 -> 237 | 431 -> 190 | improve next: instance sea life |
+| minecraft | Voxel blocks | Green floor breaks red/blue team readability | 310 -> 143 | 363 -> 259 | keep; check team floor colours |
+| esport_arena | Stage-barriers layout (new) | Scoreboard was a black slab (fixed: self-lit); parkour no longer black | 97 -> 42 | 192 -> 244 | keep (improved) |
+| dropworks | Vertical drop + void hazards | Industrial towers | 101 -> 44 | 214 -> 217 | keep (special mode) |
+| grand_stadium | Big open stadium, stands | Stadium dressing | 109 -> 40 | 364 -> 288 | keep |
+| mega_pinball | 960x1180 m mega arena | Dark, empty, hard to read at phone res | 89 -> 49 | 263 -> 219 | keep (special mode) |
+| temple_sym | Small 62x39 court, statues | Warm temple | 89 -> 40 | 193 -> n/m | keep |
+| aquarium | Reef cover + glass tunnel | Distinct; 230 sync draws (animated fish) | 344 -> 230 | 464 -> 341 | keep; instance fish next |
+| museum | Colonnade cover | Gallery, clean | 386 -> 53 | 332 -> 245 | keep |
+| casino | Slot-bank cover | Neon casino | 311 -> 65 | 427 -> 189 | keep |
+| subway | Pillar cover + mezzanines | Metro, dark | 351 -> 49 | 468 -> 177 | keep |
+| neon_rooftop | AC-unit cover | Night city | 94 -> 42 | 290 -> 239 | keep |
+| sunken_temple | Broken colonnade | Jungle ruins | 93 -> 42 | 303 -> 216 | keep |
+| orbital_station | Reactor pylons + cargo | Space station | 97 -> 44 | 179 -> 184 | keep |
+| sunbaked_bazaar | Market stalls, carts, wells | Warm landmark map | 75 -> 43 | 199 -> 188 | keep |
+| harbor_nightworks | Container stacks | Rainy night harbour | 73 -> 41 | 202 -> 200 | keep |
+| alpine_research | Bunkers, masts, berms | Snowy base | 76 -> 44 | 230 -> 247 | keep |
+| jade_garden | Lanterns, rockeries, planters | Pagoda garden | 80 -> 45 | 266 -> 218 | keep |
+
+Screenshots of the improved maps (spawn + overview): see the session report.
+
 ## How to add a map (contract)
 
 A dodgeball map is four pieces. Only the first is required.
@@ -40,6 +112,14 @@ A dodgeball map is four pieces. Only the first is required.
    animation (no per-frame JS). Backdrop (skyline/terrain outside the court) is
    `MAP_BACKDROPS` + `js/map-art/backdrop.js`, capped at
    `BACKDROP_DRAW_CALL_BUDGET` (8) calls.
+
+### Static batching (automatic)
+After the synchronous build, `Arena._batchStaticMeshes()` merges top-level
+static meshes with equivalent materials into one mesh per material. Keep a
+mesh out of it by referencing it from an arena field (as animated props do),
+naming it, parenting it, or setting `mesh.userData.noBatch = true`.
+Map-art and GLB decor load later and are never batched, so merge those
+yourself (`GeoBatch`, `instanced`).
 
 ### Collision rules
 - Every solid prop goes through `arena._addSolidBox` / `arena._addSolidColumn`
