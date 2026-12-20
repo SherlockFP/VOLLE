@@ -22,7 +22,7 @@ test('nonlethal and lethal presentation gates preserve normal impact feedback', 
 
 test('local and P2P source paths gate death FX but retain normal hit feedback', async () => {
     const game = await readFile(new URL('../js/game.js', import.meta.url), 'utf8');
-    const localStart = game.indexOf('    _doApplyHit(hitTarget, name, scorerName, attacker, shot) {');
+    const localStart = game.indexOf('    _doApplyHit(hitTarget, name, scorerName, attacker, shot, contactPos = null, splitBall = false) {');
     const clientStart = game.indexOf('    applyPlayerHit(data = {}) {');
     const clientEnd = game.indexOf('    _reconcileHostRevive(', clientStart);
     assert.ok(localStart >= 0 && clientStart > localStart && clientEnd > clientStart);

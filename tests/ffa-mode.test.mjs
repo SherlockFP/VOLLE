@@ -15,5 +15,6 @@ test('FFA is one-shot and ends with one individual winner', async () => {
     assert.match(game, /data\?\.winner === 'ffa' && data\.winnerName/);
     assert.match(game, /const rankedFfa = \[\.\.\.stats\]\.sort/);
     assert.match(game, /this\._won = this\._ffa \? winner === this\.playerName/);
-    assert.match(player, /this\.game\?\.state === 'PLAYING' && !this\.game\?\._ffa/);
+    // FFA (like every elimination mode) never auto-respawns mid-round; only Goal Rush does.
+    assert.match(player, /this\.game\?\.state === 'PLAYING' && this\.game\?\._goalRush === true/);
 });

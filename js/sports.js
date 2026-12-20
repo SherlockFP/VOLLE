@@ -8,9 +8,11 @@ export const SPORT_IDS = Object.freeze({
     VOLLEYBALL: 'volleyball'
 });
 
+// multiball / tiny / giant / freeze exist in GAME_MODES but nothing consumes their
+// mutators yet (ballCount, courtScale, freezeOnHit): not selectable until implemented.
 const DODGEBALL_RULESETS = Object.freeze([
-    'classic', 'speedball', 'lowgrav', 'instagib', 'tanky', 'multiball',
-    'tiny', 'giant', 'freeze', 'hotpotato', 'ffa', 'competitive',
+    'classic', 'speedball', 'lowgrav', 'instagib', 'tanky',
+    'hotpotato', 'ffa', 'competitive',
     'rally_duel', 'pinball', 'goal_rush'
 ]);
 

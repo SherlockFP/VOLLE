@@ -1067,12 +1067,14 @@ export class Player {
         this.longJumpEvent = null;
         if (!this.alive) {
             this.deathTimer -= dt;
-            // ponytail: auto-respawn after death timer expires (round-mid death)
-            if (this.deathTimer <= 0 && this.game?.state === 'PLAYING' && !this.game?._ffa) {
+            // Mid-round auto-respawn only where the mode respawns (Goal Rush). Elimination
+            // rounds revive at round start / host revive, like bots and remotes.
+            if (this.deathTimer <= 0 && this.game?.state === 'PLAYING' && this.game?._goalRush === true) {
                 this.respawn();
             }
             return;
         }
+        if (this._ultimateEnd && (this._ultimateRemaining -= dt) <= 0) this.endUltimateEffect();
 
         // Stamina regen (skip if holding Shift while moving)
         const holdingShift = (this.keys['ShiftLeft'] || this.keys['ShiftRight']);
@@ -1538,7 +1540,25 @@ export class Player {
         this.totalDamageDealt += amount;
     }
 
+    // Timed ultimate effects run on simulation time and belong to the player, so death,
+    // respawn and match reset end them; no stray wall-clock timeout fires into a new life.
+    startUltimateEffect(duration, end = null) {
+        this.endUltimateEffect();
+        this.ultimateActive = true;
+        this._ultimateRemaining = duration;
+        this._ultimateEnd = end || (() => {});
+    }
+
+    endUltimateEffect() {
+        const end = this._ultimateEnd;
+        this._ultimateEnd = null;
+        this._ultimateRemaining = 0;
+        this.ultimateActive = false;
+        end?.();
+    }
+
     die() {
+        this.endUltimateEffect();
         this.alive = false;
         this.deathTimer = 2.0;
         this.hp = 0;
@@ -1726,6 +1746,7 @@ export class Player {
     }
 
     respawn() {
+        this.endUltimateEffect();
         const spawn = this.arena.getPlayerSpawn(this.team);
         this.position.copy(spawn);
         this.position.y = this.height;

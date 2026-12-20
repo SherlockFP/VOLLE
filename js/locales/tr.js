@@ -845,6 +845,7 @@ export default {
         openFor: 'Kasa aç — {price} kredi'
     },
     match: {
+        openingServe: 'Açılış Servisi',
         arena: 'Arena: {name}',
         mode: 'Mod: {name}',
         emoteCooldown: 'Emote bekleme süresinde…',

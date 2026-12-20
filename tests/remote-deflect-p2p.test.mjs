@@ -1,3 +1,4 @@
+import * as netAuthority from '../js/net-authority.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileGameMethod, extractGameMethod } from './game-source.mjs';
@@ -192,9 +193,12 @@ function hostAttackFixture({ queued = false, alive = true, ballActive = true } =
         _pendingLethalVictim: null,
         _pendingLethalExpiresAt: 0,
         _doApplyHit(target) { target.alive = false; target.hp = 0; ball.active = false; },
+        // The modelled hit is lethal (it kills in _doApplyHit), so it earns the grace window.
+        _hitDamage() { return { dmg: 100 }; },
         getAimedEnemy: () => null,
         _claimOpeningOwner() {},
         _pushDeflectHistory() {},
+        _recordShotOrigin() {},
         _applyRallyHeat() {},
         scoreboard: { recordDeflection() {} },
         matchAnalytics: { recordDeflect() {} },
@@ -211,6 +215,7 @@ function hostAttackFixture({ queued = false, alive = true, ballActive = true } =
         targetFeetY
     });
     const method = compileGameMethod('remoteAttack', {
+        ...netAuthority,
         STATES,
         THREE: { Vector3 },
         performance: { now: () => now },

@@ -9,7 +9,7 @@ const [game, main, network] = await Promise.all([
 ]);
 
 test('remote and bot character ids update the canonical rig only when the id changed', () => {
-    const guardedSync = /if \(data\.charId && data\.charId !== p\.charId\) \{\s*p\.charId = data\.charId;\s*p\.rig\?\.setCharacter\(data\.charId\);/;
+    const guardedSync = /if \(data\.charId && data\.charId !== p\.charId && this\._acceptRemoteCharChange\(p\)\) \{\s*p\.charId = data\.charId;\s*p\.rig\?\.setCharacter\(data\.charId\);/;
     const botSync = /if \(bd\.charId && bd\.charId !== p\.charId\) \{\s*p\.charId = bd\.charId;\s*p\.rig\?\.setCharacter\(bd\.charId\);/;
     const rosterSync = /if \(pl\.charId && pl\.charId !== p\.charId\) \{\s*p\.charId = pl\.charId;\s*p\.rig\?\.setCharacter\(pl\.charId\);/;
     assert.match(game, guardedSync);
