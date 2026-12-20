@@ -776,7 +776,7 @@ function addCityDressing(batches) {
     for (const [x, z, w, d] of [[0, b.minZ - .6, b.maxX * 2 + 2, 1.2], [0, b.maxZ + .6, b.maxX * 2 + 2, 1.2], [b.minX - .6, 0, 1.2, b.maxZ * 2], [b.maxX + .6, 0, 1.2, b.maxZ * 2]]) {
         box(solid, w, 1.5, d, x, .75, z, PALETTE.hedge);
     }
-    box(solid, 420, .1, 420, 0, -.06, 0, PALETTE.asphalt);
+    box(solid, 420, .1, 420, 0, -.3, 0, PALETTE.asphalt); // well below y=0: a 1 cm gap z-fought the ground at phone DPR
 }
 
 // Skyline ring outside the bounds: big lit-window towers give the plaza a city
