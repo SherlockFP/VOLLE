@@ -448,9 +448,17 @@ export class Game {
         const bootAudio = () => this._preloadBlobAudio([this._musicTracks[this._musicIndex]]).then(() => {
             this._startMusic(); // boot music once the opening track is ready
         });
+        // Browsers refuse to play audio before a user gesture anyway, so the ~1.3 MB
+        // track is fetched on the first tap/key instead of on every page load.
         if (typeof window === 'undefined') void bootAudio();
-        else if (document.readyState === 'complete') (window.requestIdleCallback || setTimeout)(() => void bootAudio(), { timeout: 1500 });
-        else window.addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => void bootAudio(), { timeout: 1500 }), { once: true });
+        else {
+            const gestures = ['pointerdown', 'keydown', 'touchstart'];
+            const onGesture = () => {
+                for (const type of gestures) window.removeEventListener(type, onGesture, true);
+                void bootAudio();
+            };
+            for (const type of gestures) window.addEventListener(type, onGesture, { capture: true, passive: true });
+        }
     }
 
     // Per-team alive/total for the HUD's CS-style player pips. Reuses one object per
@@ -490,18 +498,27 @@ export class Game {
         const srcFor = (path) => this._blobUrls[path] || path;
         const nextTrack = () => this._musicTracks[(this._musicIndex + 1) % this._musicTracks.length];
         const prefetchNext = () => { if (!this._blobUrls[nextTrack()]) void this._preloadBlobAudio([nextTrack()]); };
+        // Fetch the next track only in the last 30 s of this one (was: immediately,
+        // a second ~1.3 MB download right after boot that most sessions never play).
+        const armPrefetch = audio => {
+            audio.ontimeupdate = () => {
+                if (audio.duration - audio.currentTime > 30) return;
+                audio.ontimeupdate = null;
+                prefetchNext();
+            };
+        };
         const playNext = () => {
             this._musicIndex = (this._musicIndex + 1) % this._musicTracks.length;
             this._musicAudio = new Audio(srcFor(this._musicTracks[this._musicIndex]));
             this._musicAudio.volume = this._musicVolume;
             this._musicAudio.play().catch(() => {});
             this._musicAudio.onended = playNext;
-            prefetchNext();
+            armPrefetch(this._musicAudio);
         };
-        prefetchNext();
         const track = this._musicTracks[this._musicIndex];
         this._musicAudio = new Audio(srcFor(track));
         this._musicAudio.volume = this._musicVolume;
+        armPrefetch(this._musicAudio);
         // Browser autoplay policy: need user gesture. Adding retry on first click.
         const tryPlay = () => {
             this._musicAudio.play().then(() => {

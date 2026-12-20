@@ -162,7 +162,9 @@ export function checkAchievements(store, ctx = {}) {
             if (a.check(derived, ctx)) {
                 unlocked.push(a.id);
                 newlyUnlocked.push(a);
-                store.grant({ currency: a.reward });
+                // Accounts get XP instead of coins they could never keep (js/store.js#grantLocalReward).
+                if (store.grantLocalReward) store.grantLocalReward(a.reward);
+                else store.grant({ currency: a.reward });
             }
         } catch {}
     });

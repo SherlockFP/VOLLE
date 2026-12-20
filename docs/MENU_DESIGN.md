@@ -97,3 +97,28 @@ in `js/main.js`.
 - **Accessibility.** Arrow keys move between tiles. Focus rings are always
   visible. Reduced motion turns off the pops and transitions, and Inspect
   holds a single presented frame instead of animating.
+
+## Shop
+
+Implementation: `css/shop-store.css` (after `locker.css`, before `mobile.css`),
+`js/shop-storefront.js` (pure hero pick + countdown helpers), rendering in
+`js/ui.js` (`_renderStorefront`, `_showShopConfirm`, `celebrateShopUnlock`).
+
+- **Featured first.** The Shop opens on Featured: the rarest unowned daily deal
+  (else the rarest new arrival) as a hero with the live-market countdown, then
+  rails for daily deals, new arrivals, balls and cases, and Gems / Battle Pass
+  promos. A tile opens its tab with that item already previewed. Featured only
+  spotlights items other tabs already sell; prices and odds are untouched.
+- **Rarity is one colour scale.** `--ui-rarity-common|rare|epic|legendary|mythic`
+  in `ui-tokens.css`. Any element with `data-shop-rarity` gets `--r` and uses it
+  for its frame, glow and pill.
+- **Buying.** Every credit purchase button (`.shop-buy`, `.live-offer-buy`) opens
+  one confirm sheet (price, balance after). Confirm re-dispatches the original
+  click, so the existing purchase handler and guest gate are unchanged. A
+  successful buy plays a short rarity-lit unlock card.
+- **Scale and cost.** Shop cards use `content-visibility: auto`; 3D thumbnails
+  stay lazy. The 3D showcase stops on the full-width tabs (Featured, Cases,
+  Gems). No backdrop blur on coarse pointers.
+- **Phone landscape.** Stage + buy button on the left, catalog scrolls on the
+  right, one filter row, compact footer. Locker, Battle Pass, Arcade and Profile
+  follow the same full-screen sheet pattern in `mobile.css` section 4.

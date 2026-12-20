@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
     <title>VOLLE — Enter the Arena</title>
     <meta name="description" content="VOLLE is a fast, competitive first-person ball combat game. Master movement, classes, and the arena.">
-    <link rel="icon" type="image/png" href="assets/generated/volle-logo-512.png">
+    <link rel="icon" type="image/webp" href="assets/generated/volle-logo-256.webp">
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="theme-color" content="#06151b">
     <link rel="apple-touch-icon" href="assets/generated/volle-logo-512.png">
@@ -26,10 +26,12 @@
     <link rel="stylesheet" href="css/spectator.css?v=1">
     <link rel="stylesheet" href="css/postgame.css?v=2">
     <link rel="stylesheet" href="css/touch.css?v=1">
+    <link rel="stylesheet" href="css/progress.css?v=1">
     <!-- Arena menu layer (docs/MENU_DESIGN.md): loaded last so it owns the menu/shell
          cascade without editing the older sheets. Uses the existing DM Sans + Nunito faces. -->
     <link rel="stylesheet" href="css/menu-arena.css?v=1">
     <link rel="stylesheet" href="css/locker.css?v=1">
+    <link rel="stylesheet" href="css/shop-store.css?v=1">
     <link rel="stylesheet" href="css/mobile.css?v=1">
     <script type="importmap">
     {
@@ -90,7 +92,7 @@
     <!-- Loading Screen -->
     <div id="loading-screen">
         <div class="loading-content">
-            <img class="brand-mark brand-mark-loading" src="assets/generated/volle-logo-512.png" alt="">
+            <img class="brand-mark brand-mark-loading" src="assets/generated/volle-logo-256.webp" alt="">
             <div class="loading-logo">VOLLE</div>
             <div class="loading-bar-track"><div class="loading-bar-fill"></div></div>
             <div class="loading-status" aria-live="polite" data-i18n="loading.status">Warming up the arena…</div>
@@ -151,7 +153,7 @@
                 <span></span><i></i><b></b>
             </div>
             <div class="match-loading-copy">
-                <img class="brand-mark brand-mark-match" src="assets/generated/volle-logo-512.png" alt="">
+                <img class="brand-mark brand-mark-match" src="assets/generated/volle-logo-256.webp" alt="">
                 <span id="match-loading-mode">CLASSIC</span>
                 <h2 id="match-loading-map">BEACH OPEN</h2>
                 <p id="match-loading-tip">Tip: move after every throw.</p>
@@ -271,7 +273,7 @@
                 </div>
                 <div class="ow-splash">
                     <span class="ow-kicker" data-i18n="menu.welcomeKicker">WELCOME TO THE ARENA</span>
-                    <img class="brand-mark brand-mark-menu" src="assets/generated/volle-logo-512.png" alt="VOLLE emblem" data-i18n-attr="alt:menu.emblem">
+                    <img class="brand-mark brand-mark-menu" src="assets/generated/volle-logo-256.webp" alt="VOLLE emblem" data-i18n-attr="alt:menu.emblem">
                     <div class="ow-logo">VOLLE</div>
                     <div class="ow-tagline" data-i18n="menu.tagline">FIRST PERSON DODGEBALL</div>
                     <div class="ow-mode-chip" id="menu-mode-status"><span data-i18n="menu.quickPlayCaps">QUICK PLAY</span><b data-i18n="menu.createOrJoin">Create or join a lobby</b></div>
@@ -467,8 +469,8 @@
             </div>
             <div class="social-lobby-heading">
                 <span class="social-lobby-kicker">VOLLE WORLD</span>
-                <strong>SOCIAL HUB</strong>
-                <span id="social-lobby-status">Exploring Neon Clubhouse</span>
+                <strong>VOLLE CITY</strong>
+                <span id="social-lobby-status">Exploring VOLLE City</span>
             </div>
             <div class="social-lobby-online-pill" title="Players in this lobby">
                 <span class="social-lobby-online-dot" aria-hidden="true"></span>
@@ -479,20 +481,28 @@
         <section class="social-lobby-map-card" aria-label="Social Hub map">
             <div class="social-lobby-map-heading">
                 <span id="social-lobby-map-title"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"></use></svg> AURORA GRAND PLAZA MAP</span>
-                <small id="social-lobby-map-credit">Neon Clubhouse · Kenney Furniture Kit CC0 props</small>
+                <small id="social-lobby-map-credit">VOLLE City · Kenney CC0 props</small>
             </div>
             <canvas id="social-lobby-map" width="260" height="180"></canvas>
             <div class="social-lobby-map-legend">
                 <span><i class="map-you"></i>You</span>
                 <span><i class="map-player"></i>Players</span>
+                <span><i class="map-practice"></i>Places</span>
             </div>
+        </section>
+
+        <div id="social-lobby-activity" class="social-lobby-activity hidden" role="status" aria-live="polite"></div>
+        <section id="social-lobby-portal" class="social-lobby-portal-card hidden" aria-live="polite">
+            <span id="social-lobby-portal-label" class="social-lobby-portal-label">VOLLE CITY</span>
+            <strong id="social-lobby-prompt">Walk into a glowing ring</strong>
+            <button id="social-lobby-interact" type="button"><kbd id="social-lobby-interact-key">E</kbd><span id="social-lobby-interact-label">Use</span></button>
         </section>
 
         <div class="social-lobby-bottom">
             <section class="social-lobby-controls" aria-label="Social Hub controls">
                 <div class="social-lobby-controls-copy">
                     <span class="social-lobby-kicker">CONTROLS</span>
-                    <p><kbd>WASD</kbd> Move <kbd>Space</kbd> Swim up <kbd>C</kbd> Dive <kbd>Y</kbd> Chat</p>
+                    <p><kbd>WASD</kbd> Move <kbd>Space</kbd> Jump <kbd>E</kbd> Use <kbd>Y</kbd> Chat</p>
                 </div>
                 <div class="social-lobby-actions">
                     <button id="social-lobby-inspect" type="button" aria-label="Inspect nearest player" title="Inspect nearest player">
@@ -628,7 +638,7 @@
     <div id="lobby-screen" class="screen hidden">
         <!-- Top bar -->
         <div class="cs-topbar">
-            <div class="cs-roomcode" data-i18n="lobby.room"><img class="brand-mark brand-mark-room" src="assets/generated/volle-logo-512.png" alt=""> Room: <span id="room-code">LOCAL</span></div>
+            <div class="cs-roomcode" data-i18n="lobby.room"><img class="brand-mark brand-mark-room" src="assets/generated/volle-logo-256.webp" alt=""> Room: <span id="room-code">LOCAL</span></div>
             <div class="cs-lobby-name">
                 <input id="lobby-name-input" class="cs-lobby-name-input" type="text" maxlength="32" placeholder="Lobby Name" value="Lobby" spellcheck="false" data-i18n-attr="placeholder:lobby.namePlaceholder">
             </div>
@@ -1170,7 +1180,8 @@
         <div class="panel wide-panel shell-panel shop-shell">
             <div class="shop-toolbar">
                 <div class="shop-tabs" id="shop-tabs" role="tablist" aria-label="Shop categories" data-i18n-attr="aria-label:shop.categories">
-                    <button id="shop-tab-chars" class="shop-tab selected" role="tab" aria-selected="true" aria-controls="shop-grid" data-tab="chars"><svg class="ui-icon" aria-hidden="true"><use href="#i-user"></use></svg><span data-i18n="shop.characters">Characters</span></button>
+                    <button id="shop-tab-featured" class="shop-tab selected" role="tab" aria-selected="true" aria-controls="shop-grid" data-tab="featured"><svg class="ui-icon" aria-hidden="true"><use href="#i-star"></use></svg><span data-i18n="shop.featured">Featured</span></button>
+                    <button id="shop-tab-chars" class="shop-tab" role="tab" aria-selected="false" aria-controls="shop-grid" data-tab="chars"><svg class="ui-icon" aria-hidden="true"><use href="#i-user"></use></svg><span data-i18n="shop.characters">Characters</span></button>
                     <button id="shop-tab-live" class="shop-tab" role="tab" aria-selected="false" aria-controls="shop-grid" data-tab="live"><svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span data-i18n="common.liveDeals">Live Deals</span></button>
                     <button id="shop-tab-balls" class="shop-tab" role="tab" aria-selected="false" aria-controls="shop-grid" data-tab="balls"><svg class="ui-icon" aria-hidden="true"><use href="#i-ball"></use></svg><span data-i18n="shop.balls">Balls</span></button>
                     <button id="shop-tab-avatars" class="shop-tab" role="tab" aria-selected="false" aria-controls="shop-grid" data-tab="avatars"><svg class="ui-icon" aria-hidden="true"><use href="#i-access"></use></svg><span data-i18n="shop.skins">Skins</span></button>
@@ -1238,7 +1249,7 @@
                         <button type="button" class="shop-filter-chip" data-filter="affordable" aria-pressed="false" data-i18n="shop.affordable">Affordable</button>
                     </div>
                     <div id="shop-no-results" class="shop-no-results" hidden><strong data-i18n="shop.noResults">No matching items</strong><p data-i18n="shop.noResultsCopy">Try another name, rarity or equipment slot.</p><button id="shop-clear-filters" class="btn btn-secondary btn-small" type="button" data-i18n="shop.clearFilters">Clear filters</button></div>
-                    <div class="shop-grid" id="shop-grid" role="tabpanel" aria-labelledby="shop-tab-chars" tabindex="0"></div>
+                    <div class="shop-grid" id="shop-grid" role="tabpanel" aria-labelledby="shop-tab-featured" tabindex="0"></div>
                 </section>
             </main>
             <footer class="shop-footer">

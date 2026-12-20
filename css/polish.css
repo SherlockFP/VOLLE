@@ -3031,7 +3031,7 @@ body.high-contrast #main-menu :is(.ow-topbar, .ow-showcase, .ow-action-panel, .f
 #character-screen .rune-card:hover { transform: translateY(-2px); border-color: rgba(105, 241, 226, .7); }
 #character-screen .skill-card.selected,
 #character-screen .rune-card.selected { border-color: #66f2df; background: linear-gradient(145deg, rgba(27, 111, 119, .62), rgba(7, 44, 60, .9)); box-shadow: 0 0 0 1px rgba(198, 255, 247, .25), 0 16px 35px rgba(26, 223, 206, .16); }
-.loadout-icon { width: 58px; height: 58px; margin-bottom: 10px; border: 1px solid rgba(150, 245, 255, .45); border-radius: 15px; background-image: url('../assets/generated/ui/loadout-icon-atlas-v1.png'); background-size: 400% 400%; background-position: var(--icon-x) var(--icon-y); box-shadow: 0 8px 18px rgba(0, 0, 0, .35); }
+.loadout-icon { width: 58px; height: 58px; margin-bottom: 10px; border: 1px solid rgba(150, 245, 255, .45); border-radius: 15px; background-image: url('../assets/generated/ui/loadout-icon-atlas-v1.webp'); background-size: 400% 400%; background-position: var(--icon-x) var(--icon-y); box-shadow: 0 8px 18px rgba(0, 0, 0, .35); }
 .rune-icon { border-color: rgba(109, 243, 223, .58); }
 .loadout-card-title { color: #f1ffff; font-weight: 900; letter-spacing: .03em; }
 .loadout-card-meta { margin-top: 8px; color: #72efe1; font-size: .7rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
@@ -8240,3 +8240,135 @@ body.reduced-motion .juice-flash,
 
 /* Lobby: clicking a team column joins that team (js/main.js _setupLobbyDragDrop). */
 #lobby-screen .cs-team-players { cursor: pointer; }
+
+/* ===== VOLLE City hub: interact prompt, activity pill, phone landscape ===== */
+#social-lobby-hud .social-lobby-portal-card {
+    position: absolute;
+    left: 50%;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 104px);
+    width: min(420px, calc(100vw - 28px));
+    transform: translateX(-50%);
+    animation: none;
+}
+
+#social-lobby-hud .hidden {
+    display: none;
+}
+
+#social-lobby-interact-label {
+    font-size: 0.86rem;
+    letter-spacing: 0.04em;
+}
+
+.social-lobby-activity {
+    position: absolute;
+    top: calc(max(14px, env(safe-area-inset-top)) + 92px);
+    left: 50%;
+    padding: 7px 16px;
+    transform: translateX(-50%);
+    color: #ffe2a8;
+    background: rgba(32, 18, 6, 0.8);
+    border: 1px solid rgba(255, 192, 77, 0.55);
+    border-radius: 999px;
+    font: 900 0.8rem var(--font, sans-serif);
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+@media (max-height: 500px) {
+    #social-lobby-hud {
+        padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+    }
+
+    .social-lobby-status-card {
+        width: min(330px, 46vw);
+        min-height: 0;
+        padding: 5px 8px;
+        grid-template-columns: 30px minmax(0, 1fr) auto;
+        gap: 8px;
+        border-radius: 13px;
+    }
+
+    .social-lobby-mark {
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+    }
+
+    .social-lobby-mark .ui-icon {
+        width: 18px;
+        height: 18px;
+    }
+
+    .social-lobby-heading .social-lobby-kicker {
+        display: none;
+    }
+
+    .social-lobby-heading strong {
+        font-size: 0.86rem;
+    }
+
+    #social-lobby-status {
+        font-size: 0.64rem;
+    }
+
+    .social-lobby-online-pill {
+        min-height: 24px;
+        padding: 3px 8px;
+    }
+
+    .social-lobby-map-card {
+        top: 6px;
+        right: max(10px, env(safe-area-inset-right));
+        width: 124px;
+        padding: 5px;
+        border-radius: 12px;
+    }
+
+    .social-lobby-map-heading,
+    .social-lobby-map-legend {
+        display: none;
+    }
+
+    #social-lobby-map {
+        margin: 0;
+    }
+
+    .social-lobby-bottom {
+        grid-template-columns: auto;
+        justify-content: start;
+    }
+
+    .social-lobby-controls {
+        min-height: 0;
+        padding: 5px;
+        border-radius: 13px;
+    }
+
+    .social-lobby-controls-copy,
+    .social-movement-hud {
+        display: none;
+    }
+
+    .social-lobby-actions button {
+        min-height: 38px;
+        padding: 6px 10px;
+    }
+
+    #social-lobby-hud .social-lobby-portal-card {
+        bottom: max(8px, env(safe-area-inset-bottom));
+        width: min(320px, 38vw);
+        padding: 7px 9px;
+    }
+
+    #social-lobby-interact {
+        min-width: 96px;
+        min-height: 44px;
+    }
+
+    .social-lobby-activity {
+        top: 52px;
+        font-size: 0.7rem;
+    }
+}

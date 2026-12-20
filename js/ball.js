@@ -408,6 +408,8 @@ export const TRAIL_STYLE_PROFILES = Object.freeze({
 });
 
 let sharedTrailGeometries = null;
+// Max live trail dots per ball (addTrailDot caps the trail at 44 + 24 = 68).
+const TRAIL_INSTANCE_CAP = 96;
 
 function getSharedTrailGeometries() {
     if (!sharedTrailGeometries) {
@@ -664,12 +666,23 @@ export class Ball {
         this._trailSamplePosition = new THREE.Vector3();
         this._trailHasLastPosition = false;
         this._trailGeometries = getSharedTrailGeometries();
+        // Trail dots are plain records; _syncTrailInstances draws them with one
+        // InstancedMesh per (geometry, blending). Was one Mesh + material + draw
+        // call per dot — up to ~68 extra draw calls during a fast rally.
         this._trailPool = new ObjectPool(
-            () => new THREE.Mesh(this._trailGeometries.orb, new THREE.MeshBasicMaterial({ transparent: true })),
-            mesh => { this.scene.remove(mesh); mesh.visible = false; },
-            mesh => mesh.material.dispose(),
-            64
+            () => ({
+                visible: false,
+                geometry: this._trailGeometries.orb,
+                position: new THREE.Vector3(),
+                scale: new THREE.Vector3(1, 1, 1),
+                material: { color: new THREE.Color(), opacity: 1, blending: THREE.NormalBlending, depthWrite: false, depthTest: true }
+            }),
+            dot => { dot.visible = false; },
+            null,
+            TRAIL_INSTANCE_CAP
         );
+        this._trailBatches = new Map();
+        this._trailMatrix = new THREE.Matrix4();
         this.bounceCount = 0;
         this.spin = 0;
         this.lastShot = 'flat';
@@ -1768,6 +1781,7 @@ export class Ball {
             while (this.trail.length > 0 && past(this.trail[this.trail.length - 1].mesh.position)) {
                 this._trailPool.release(this.trail.pop().mesh);
             }
+            this._syncTrailInstances?.();
             // Close the streak exactly at the contact corner (same spacing rule
             // as _emitTrail) and continue it from there.
             const previous = this._trailLastPosition;
@@ -2144,7 +2158,6 @@ export class Ball {
             dot.position.x += offset;
             dot.position.z += offset;
         }
-        this.scene.add(dot);
         // Faster ball = longer trail life
         const maxLife = (0.42 + sr * 0.24) * (style === 'frost' ? 1.15 : style === 'void' ? 1.08 : 1);
         this.trail.push({ mesh: dot, life: maxLife, maxLife, radius: r, opacity, profile });
@@ -2168,6 +2181,63 @@ export class Ball {
                 this.trail.splice(i, 1);
             }
         }
+        this._syncTrailInstances?.();
+    }
+
+    _trailBatch(geometry, blending) {
+        const key = `${geometry.uuid}|${blending}`;
+        let batch = this._trailBatches.get(key);
+        if (batch) return batch;
+        const material = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending });
+        // Per-instance fade: opacity * aTrailAlpha (instanceColor carries the hue).
+        material.onBeforeCompile = shader => {
+            shader.vertexShader = 'attribute float aTrailAlpha;\nvarying float vTrailAlpha;\n'
+                + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvTrailAlpha = aTrailAlpha;');
+            shader.fragmentShader = 'varying float vTrailAlpha;\n'
+                + shader.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( diffuse, opacity * vTrailAlpha );');
+        };
+        material.customProgramCacheKey = () => 'ball-trail-instanced';
+        // Own geometry copy: the alpha attribute must not leak onto the shared trail geometry.
+        const ownGeometry = geometry.clone();
+        const alpha = new THREE.InstancedBufferAttribute(new Float32Array(TRAIL_INSTANCE_CAP), 1);
+        alpha.setUsage(THREE.DynamicDrawUsage);
+        ownGeometry.setAttribute('aTrailAlpha', alpha);
+        batch = new THREE.InstancedMesh(ownGeometry, material, TRAIL_INSTANCE_CAP);
+        batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        batch.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TRAIL_INSTANCE_CAP * 3), 3);
+        batch.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        batch.frustumCulled = false;
+        batch.count = 0;
+        batch.name = 'ball-trail';
+        this._trailBatches.set(key, batch);
+        this.scene?.add(batch);
+        return batch;
+    }
+
+    // Writes the live trail into the instanced batches. Called after every trail edit.
+    _syncTrailInstances() {
+        if (!this._trailBatches) return;
+        for (const batch of this._trailBatches.values()) batch.count = 0;
+        const matrix = this._trailMatrix;
+        for (let i = 0; i < this.trail.length; i++) {
+            const dot = this.trail[i].mesh;
+            const batch = this._trailBatch(dot.geometry, dot.material.blending);
+            if (batch.count >= TRAIL_INSTANCE_CAP) continue;
+            const index = batch.count++;
+            matrix.makeScale(dot.scale.x, dot.scale.y, dot.scale.z).setPosition(dot.position);
+            batch.setMatrixAt(index, matrix);
+            batch.setColorAt(index, dot.material.color);
+            batch.geometry.attributes.aTrailAlpha.array[index] = dot.material.opacity;
+        }
+        for (const batch of this._trailBatches.values()) {
+            if (batch.count === 0) { batch.visible = false; continue; }
+            batch.visible = true;
+            // Re-attach if a scene reset detached it (dots used to be re-added per spawn).
+            if (batch.parent !== this.scene) this.scene?.add(batch);
+            batch.instanceMatrix.needsUpdate = true;
+            batch.instanceColor.needsUpdate = true;
+            batch.geometry.attributes.aTrailAlpha.needsUpdate = true;
+        }
     }
 
     clearTrail() {
@@ -2177,6 +2247,7 @@ export class Ball {
         this.trail = [];
         this.trailTimer = 0;
         this._trailHasLastPosition = false;
+        this._syncTrailInstances?.();
     }
 
     // Client-side: visual-only update when lerping from network

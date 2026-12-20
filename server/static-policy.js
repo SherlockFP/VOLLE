@@ -32,4 +32,21 @@ function isImmutableAsset(relativeUrlPath) {
     return /^\/dist\/app\/[^/]+\.(?:js|map)$/.test(relativeUrlPath);
 }
 
-module.exports = { resolvePublicPath, resolveEntryHtml, isImmutableAsset, PUBLIC_FILES, PUBLIC_DIRS };
+// Hashed bundle: a year. Media (unhashed names under assets/music/sfx/vendor): an
+// hour fresh, then served stale while it revalidates, so phones reopen the game
+// without re-downloading ~2 MB. Pages/scripts/styles: always revalidate (ETag 304).
+function cacheControlFor(relativeUrlPath) {
+    if (isImmutableAsset(relativeUrlPath)) return 'public, max-age=31536000, immutable';
+    const ext = path.extname(relativeUrlPath).toLowerCase();
+    if (/^\/(?:assets|music|sfx|vendor)\//.test(relativeUrlPath) && !['.js', '.css', '.html', '.json'].includes(ext)) {
+        return 'public, max-age=3600, stale-while-revalidate=86400';
+    }
+    return 'no-cache';
+}
+
+// Weak validator from size + mtime (no hashing of large media on every request).
+function etagFor(stats) {
+    return `W/"${stats.size.toString(36)}-${Math.floor(stats.mtimeMs).toString(36)}"`;
+}
+
+module.exports = { resolvePublicPath, resolveEntryHtml, isImmutableAsset, cacheControlFor, etagFor, PUBLIC_FILES, PUBLIC_DIRS };

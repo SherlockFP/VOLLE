@@ -20,7 +20,7 @@ const { createCheckoutSession, paymentEventFromStripe, readRawBody, stripeConfig
 const { TelemetryStore } = require('./server/telemetry');
 const { ProductAnalyticsStore } = require('./server/product-analytics');
 const { MatchAuthority } = require('./server/match-authority');
-const { resolvePublicPath, resolveEntryHtml, isImmutableAsset } = require('./server/static-policy');
+const { resolvePublicPath, resolveEntryHtml, cacheControlFor, etagFor } = require('./server/static-policy');
 const { CompressionCache } = require('./server/compress');
 const staticCompression = new CompressionCache();
 const { createLiveMarket, findLiveOffer } = require('./server/live-market');
@@ -206,7 +206,7 @@ const LOBBY_SPORTS = Object.freeze({
 const HOSTABLE_LOBBY_SPORTS = new Set(['dodgeball']);
 const socialHubs = new Map(); // code -> { code, mapId, mapName, hostName, players, updatedAt }
 const SOCIAL_HUB_MAP_NAMES = Object.freeze({
-    plaza: 'Neon Clubhouse'
+    plaza: 'VOLLE City'
 });
 matchAuthority = new MatchAuthority(profiles, { getLobby: code => lobbies.get(code) || null });
 const partyStore = new PartyStore({
@@ -801,6 +801,20 @@ const server = http.createServer(async (req, res) => {
         }, result.status);
         return;
     }
+    if (urlPath === '/api/profile/weekly/claim' && req.method === 'POST') {
+        if (!allowRequest(req, res, 'dailyChallenge')) return;
+        const body = await readBody(req, 1024);
+        const profile = requireAuth(req, res, body)?.profile;
+        if (!profile) return;
+        const result = profiles.claimWeeklyChest(profile, req.headers['idempotency-key'] || body.requestId);
+        sendJson(res, result.error ? { error: result.error } : {
+            coins: result.coins,
+            caseId: result.caseId,
+            replayed: result.replayed === true,
+            profile: result.profile
+        }, result.status);
+        return;
+    }
     if (urlPath === '/api/matches/complete' && req.method === 'POST') {
         if (!allowRequest(req, res, 'matchAuthority')) return;
         const b = await readBody(req, 4096);
@@ -1320,28 +1334,34 @@ const server = http.createServer(async (req, res) => {
     if (!fullPath) {
         res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('404 Not Found'); return;
     }
-    fs.readFile(fullPath, (err, data) => {
-        if (err) {
-            res.writeHead(404, { 'Content-Type': 'text/plain' });
-            res.end('404 Not Found: ' + filePath);
-            console.log('404', filePath);
+    const notFound = () => {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('404 Not Found: ' + filePath);
+        console.log('404', filePath);
+    };
+    fs.stat(fullPath, (statErr, stats) => {
+        if (statErr || !stats.isFile()) { notFound(); return; }
+        const ext = path.extname(fullPath).toLowerCase();
+        const etag = etagFor(stats);
+        const headers = {
+            'Content-Type': MIME[ext] || 'application/octet-stream',
+            'Cache-Control': cacheControlFor(urlPath),
+            'ETag': etag,
+            'Vary': 'Accept-Encoding'
+        };
+        if (req.headers['if-none-match'] === etag) {
+            res.writeHead(304, headers);
+            res.end();
             return;
         }
-        const ext = path.extname(fullPath).toLowerCase();
-        const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
-        if (isImmutableAsset(urlPath)) {
-            headers['Cache-Control'] = 'public, max-age=31536000, immutable';
-        } else if (ext === '.html' || ext === '.css' || ext === '.js') {
-            headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
-        }
-        const { body, encoding } = staticCompression.encode(data, ext, req.headers['accept-encoding']);
-        if (encoding) {
-            headers['Content-Encoding'] = encoding;
-            headers['Vary'] = 'Accept-Encoding';
-        }
-        headers['Content-Length'] = body.length;
-        res.writeHead(200, headers);
-        res.end(body);
+        fs.readFile(fullPath, (err, data) => {
+            if (err) { notFound(); return; }
+            const { body, encoding } = staticCompression.encode(data, ext, req.headers['accept-encoding']);
+            if (encoding) headers['Content-Encoding'] = encoding;
+            headers['Content-Length'] = body.length;
+            res.writeHead(200, headers);
+            res.end(body);
+        });
     });
 });
 

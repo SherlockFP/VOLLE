@@ -32,6 +32,7 @@ const {
     publicDailyState
 } = require('./daily-challenge-service');
 const { GEM_PRICES } = require('./payment-ledger');
+const { WEEKLY_CHEST, advanceWeekly, normalizeWeeklyState, publicWeeklyState, weeklyComplete } = require('./weekly-mission-service');
 const GEM_SPEND_REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{8,96}$/;
 
 const CATALOG = {
@@ -80,6 +81,10 @@ const AD_REWARD_COOLDOWN_MS = 90 * 1000;
 // lastFirstMatchDay per profile; never trust a client-sent "is this my
 // first match today" flag.
 const FIRST_MATCH_OF_DAY_BONUS = 80;
+// Rewarded solo settlements per UTC day. Six keeps every daily "Play N" task
+// (max play_6) reachable for a solo-only player; above it solo still plays,
+// it just stops paying (MatchAuthority answers 429 and the client says so).
+const SOLO_DAILY_REWARD_LIMIT = 6;
 
 // Main-menu login-streak badge (js/store.js#claimLoginStreak) — UTC-day
 // consecutive counter, +20/day with a +150 bonus every 7th day (cycles,
@@ -395,12 +400,16 @@ class ProfileStore {
     _public(record, now = Date.now()) {
         if (this._rolloverBattlepass(record, now)) this._save();
         if (this._ensureDailyChallenges(record, now)) this._save();
-        const { tokenHash, rewardedMatches, purchaseReceipts, premiumTransactions, gemSpendReceipts, caseReceipts, cardRewardReceipts, cardTradeReceipts, battlepassBoostReceipts, adRewards, dailyStreak, soloRewards, dailyChallenges, ...profile } = record;
+        const { tokenHash, rewardedMatches, purchaseReceipts, premiumTransactions, gemSpendReceipts, caseReceipts, cardRewardReceipts, cardTradeReceipts, battlepassBoostReceipts, adRewards, dailyStreak, soloRewards, dailyChallenges, weeklyMissions, ...profile } = record;
         const activeBoost = normalizeBattlepassActiveBoost(record.battlepassActiveBoost);
         return {
             ...profile,
             battlepassActiveBoost: activeBoost && activeBoost.expiresAt > now ? activeBoost : null,
             dailyChallenges: publicDailyState(record.dailyChallenges),
+            weeklyMissions: publicWeeklyState(record.weeklyMissions, now),
+            soloRewardsLeft: this.canRewardSolo(record, now)
+                ? SOLO_DAILY_REWARD_LIMIT - (record.soloRewards?.day === utcDateKey(now) ? Math.max(0, Number(record.soloRewards.count) || 0) : 0)
+                : 0,
             adRewards: this._adRewardStatus(record, now),
             dailyStreak: this._dailyStreakStatus(record, now)
         };
@@ -463,6 +472,7 @@ class ProfileStore {
         record.currency = currentCurrency + coins;
         this._rolloverBattlepass(record, now);
         record.battlepass = addBattlepassXp(record.battlepass, xpGranted);
+        record.weeklyMissions = advanceWeekly(record.weeklyMissions, 'daily', now);
         record.dailyChallenges = {
             ...state,
             challenges,
@@ -473,6 +483,27 @@ class ProfileStore {
         record.updatedAt = now;
         this._save();
         return { status: 200, replayed: false, coins, xpGranted, profile: this._public(record) };
+    }
+
+    // Weekly Chest: all three weekly missions done -> coins + one earned case,
+    // once per UTC week. Idempotent per requestId like the other claims.
+    claimWeeklyChest(record, requestId, now = Date.now()) {
+        if (!record || typeof requestId !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(requestId)) {
+            return { status: 400, error: 'invalid weekly chest claim' };
+        }
+        const state = normalizeWeeklyState(record.weeklyMissions, now);
+        if (state.receipts.includes(requestId)) {
+            return { status: 200, replayed: true, coins: WEEKLY_CHEST.coins, caseId: WEEKLY_CHEST.caseId, profile: this._public(record, now) };
+        }
+        if (state.chestClaimed) return { status: 409, error: 'weekly chest already claimed' };
+        if (!weeklyComplete(state)) return { status: 409, error: 'weekly missions not complete' };
+        record.currency = Math.max(0, Number(record.currency) || 0) + WEEKLY_CHEST.coins;
+        record.earnedCases = { ...(record.earnedCases || {}), [WEEKLY_CHEST.caseId]: Math.max(0, Number(record.earnedCases?.[WEEKLY_CHEST.caseId]) || 0) + 1 };
+        record.weeklyMissions = { ...state, chestClaimed: true, receipts: [...state.receipts, requestId].slice(-8) };
+        record.economyRevision = Math.max(0, Number(record.economyRevision) || 0) + 1;
+        record.updatedAt = now;
+        this._save();
+        return { status: 200, replayed: false, coins: WEEKLY_CHEST.coins, caseId: WEEKLY_CHEST.caseId, profile: this._public(record, now) };
     }
 
     // Server time, never browser time, defines the season boundary. This is
@@ -834,7 +865,7 @@ class ProfileStore {
 
     canRewardSolo(record, now = Date.now()) {
         const state = record?.soloRewards || {};
-        return state.day !== utcDateKey(now) || Math.max(0, Number(state.count) || 0) < 3;
+        return state.day !== utcDateKey(now) || Math.max(0, Number(state.count) || 0) < SOLO_DAILY_REWARD_LIMIT;
     }
 
     hasRewardedMatch(record, matchId) { return Array.isArray(record?.rewardedMatches) && record.rewardedMatches.includes(matchId); }
@@ -844,8 +875,8 @@ class ProfileStore {
         const state = record.soloRewards && typeof record.soloRewards === 'object' ? record.soloRewards : { day: '', count: 0, matchIds: [] };
         if (state.day === day && Array.isArray(state.matchIds) && state.matchIds.includes(matchId)) return true;
         const count = state.day === day ? Math.max(0, Number(state.count) || 0) : 0;
-        if (count >= 3) return false;
-        record.soloRewards = { day, count: count + 1, matchIds: [...(state.day === day && Array.isArray(state.matchIds) ? state.matchIds : []), matchId].slice(-3) };
+        if (count >= SOLO_DAILY_REWARD_LIMIT) return false;
+        record.soloRewards = { day, count: count + 1, matchIds: [...(state.day === day && Array.isArray(state.matchIds) ? state.matchIds : []), matchId].slice(-SOLO_DAILY_REWARD_LIMIT) };
         this._save();
         return true;
     }
@@ -906,6 +937,7 @@ class ProfileStore {
         // Daily tasks only consume MatchAuthority-settled result facts. The
         // replay guard above makes this exactly-once even when clients retry.
         const dailyProgress = this._advanceDailyChallenges(record, { won: match.won === true }, now);
+        record.weeklyMissions = advanceWeekly(record.weeklyMissions, 'match', now);
         record.economyRevision = Math.max(0, Number(record.economyRevision) || 0) + 1;
         record.rewardedMatches.push(matchId);
         record.rewardedMatches = record.rewardedMatches.slice(-50);

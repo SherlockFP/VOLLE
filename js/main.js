@@ -49,6 +49,7 @@ import { CAMERA_MODES, Spectator } from './spectator.js';
 import { JOINED_SPECTATOR_MODES } from './spectator.js';
 import { BALL_SKINS, ballShapeParts } from './ball.js';
 import { accountRankLabel, MATCH_XP, matchXp, prestigeTitle } from './prestige.js';
+import { openProgressPanel, paintMenuFlair, renderMenuProgressChip, renderPostGameProgress } from './progress-panel.js';
 import { Console } from './console.js';
 import { tournament } from './tournament.js';
 import { Friends } from './friends.js';
@@ -57,7 +58,8 @@ import { getRank } from './ranked.js';
 import { CHARACTERS } from './characters.js';
 import { appendClanMessage, createClan, listClans } from './social.js';
 import { account } from './account.js';
-import { SOCIAL_HUB_MAPS, SOCIAL_HUB_MAP_ID, SocialLobby, getSocialLobbyMapState } from './social-lobby.js';
+import { SOCIAL_HUB_MAPS, SOCIAL_HUB_MAP_ID, SOCIAL_HUB_SPOTS, SocialLobby, getSocialLobbyMapState } from './social-lobby.js';
+import { Leaderboard } from './leaderboard.js';
 import { applyUiPreferences, loadUiPreferences, normalizeTheme, normalizeUiScale } from './ui-theme.js';
 import { initSettingsTabs, initThemeSwatches, initSettingsExtras, shouldRenderFrame } from './settings-controller.js';
 import { formatMapSize } from './map-display.js';
@@ -95,6 +97,7 @@ import {
     renderCrosshair
 } from './crosshair.js';
 import { selectMvp, resolveMvpLoadout } from './mvp-select.js';
+import { ADAPTIVE_LEVELS, FrameGovernor, detectDeviceProfile } from './perf-governor.js';
 import { applyI18n, getLanguage, initI18n, localizedName, onLanguageChange, setLanguage, setText, t } from './i18n.js';
 
 const SOCIAL_DISCOVERY_KEY = 'warrball.social.discovery.v1';
@@ -185,7 +188,8 @@ const GUEST_GATED_SELECTOR = [
     '.daily-claim', '.daily-login-claim', '.daily-case-open', '.contract-claim', '#menu-streak-badge',
     '.card-equip', '#btn-card-tradeup',
     '#btn-ranked', '#btn-ranked-play', '#btn-tournament',
-    '#btn-menu-party-invite', '#btn-menu-squad-center', '#btn-social-center', '#btn-social-lobby',
+    // The social hub itself is open to guests (solo city when offline).
+    '#btn-menu-party-invite', '#btn-menu-squad-center', '#btn-social-center',
     '#btn-fbar-guest-signup', '.fbar-add-toggle', '#fbar-party-follow'
 ].join(', ');
 
@@ -264,6 +268,14 @@ class App {
         // Init systems
         const container = document.getElementById('game-container');
         this.renderer = new Renderer(container);
+        // Phones start on a phone-sized render (DPR cap, cheaper shadows) unless the
+        // player picked a preset; the frame governor then adapts live (autoQuality).
+        this._deviceProfile = detectDeviceProfile(window);
+        this._frameGovernor = new FrameGovernor();
+        if (this.store.get('settings')?.qualityUserSet !== true && this._deviceProfile.mobile) {
+            this.renderer.setDeviceProfile(this._deviceProfile);
+        }
+        this.renderer.setQuality(this._effectiveQuality());
         this.arena = new Arena(this.renderer, 'beach_open', {
             portalsEnabled: this.store.get('portalsEnabled') !== false,
             // Lobby preview weather varies per session; matches re-roll and sync it.
@@ -432,7 +444,16 @@ class App {
             },
             onPoseArea: inside => {
                 if (inside) this.ui.showMessage?.(t('toast.poseArea'), 1800);
-            }
+            },
+            onAction: action => this._runSocialHubAction(action),
+            onHud: state => this._renderSocialHubPrompt(state),
+            onToast: text => this.ui.showMessage?.(text, 3200),
+            // Score-only city records (personal bests, stars, hunt streak); no currency.
+            records: {
+                load: () => this.store.get('hubRecords') || {},
+                save: value => this.store.set('hubRecords', value)
+            },
+            fetchLeaderboard: () => Leaderboard.fetchBoard('ranked', { limit: 5, around: false })
         });
         this._socialRemoteSeen = new Map();
         this.network.onSocialPresence = data => this._receiveSocialPresence(data);
@@ -751,6 +772,11 @@ class App {
                 }
             }
             if (this.game.state === STATES.SOCIAL_HUB) {
+                const typing = document.activeElement?.id === 'social-lobby-chat-input';
+                if (e.code === 'KeyE' && !e.repeat && !typing && this.socialLobby.interact()) {
+                    e.preventDefault();
+                    return;
+                }
                 if (e.code === 'KeyY' || e.code === 'Enter') {
                     e.preventDefault();
                     document.getElementById('social-lobby-chat')?.classList.remove('hidden');
@@ -773,6 +799,12 @@ class App {
                 e.preventDefault();
                 e.stopPropagation();
             }
+        }, { signal: this._mainAbort.signal, capture: true });
+        // Target Gallery: left click throws (touch uses the on-screen Throw button).
+        document.addEventListener('mousedown', e => {
+            if (this.game.state !== STATES.SOCIAL_HUB || e.button !== 0) return;
+            if (e.target?.closest?.('#social-lobby-hud button, #social-lobby-chat') || !this.socialLobby.getActivityState().gallery) return;
+            this.socialLobby.interact();
         }, { signal: this._mainAbort.signal, capture: true });
         document.addEventListener('keyup', e => {
             if (e.code !== 'Tab') return;
@@ -1395,9 +1427,49 @@ class App {
         this.game.setMusicVolume((settings.musicVolume ?? settings.volume ?? 2) / 100);
     }
 
+    // Saved preset, except that an untouched low-end phone starts on 'low'.
+    _effectiveQuality() {
+        const settings = this.store.get('settings') || {};
+        if (settings.qualityUserSet !== true && this._deviceProfile?.lowEnd) return 'low';
+        return settings.quality || 'medium';
+    }
+
+    // Called once per rendered frame with the wall time since the previous one.
+    _updateFrameGovernor(frameMs) {
+        const governor = this._frameGovernor;
+        const state = this.game.state;
+        const live = state === STATES.PLAYING || state === STATES.COUNTDOWN || state === STATES.ROUND_END
+            || state === STATES.CELEBRATION || state === STATES.SOCIAL_HUB || state === STATES.COSMETIC_PRACTICE;
+        if (!live || this.store.get('settings')?.autoQuality === false) {
+            // Menus keep the learned level; turning the setting off restores full quality.
+            this._governorState = null;
+            if (live && governor.level !== 0) {
+                governor.reset(0);
+                this.renderer.setAdaptiveLevel(ADAPTIVE_LEVELS[0]);
+            }
+            return;
+        }
+        if (this._governorState !== state) {
+            // Map loads and screen swaps stall a few frames; let them pass first.
+            this._governorState = state;
+            governor.reset(governor.level);
+        }
+        const limit = this.store.get('fpsLimit') || 0;
+        governor.setTargetFps(limit > 0 ? Math.min(limit, 60) : 60);
+        // Never resize buffers while a ball is homing in on the local player.
+        const ball = this.game.ball;
+        const hold = state === STATES.PLAYING && ball?.active === true && ball.targetPlayer === this.player;
+        const level = governor.sample(frameMs, hold);
+        if (level !== null) this.renderer.setAdaptiveLevel(ADAPTIVE_LEVELS[level]);
+    }
+
     applyAccessibility() {
         const settings = this.store.get('settings');
-        this.renderer.setQuality(settings.quality || 'medium');
+        this.renderer.setQuality(this._effectiveQuality());
+        if (settings.autoQuality === false && this._frameGovernor?.level) {
+            this._frameGovernor.reset(0);
+            this.renderer.setAdaptiveLevel(ADAPTIVE_LEVELS[0]);
+        }
         const resolution = this.store.get('resolution');
         if (resolution?.w && resolution?.h) this.renderer.setResolutionTarget(resolution.w, resolution.h);
         this.renderer.setRenderScale(this.store.get('renderScale') || 1);
@@ -1414,7 +1486,7 @@ class App {
 
         const values = {
             'setting-fps-limit': this.store.get('fpsLimit') ?? 0,
-            'setting-quality': settings.quality || 'medium',
+            'setting-quality': this._effectiveQuality(),
             'setting-auto-quality': settings.autoQuality !== false,
             'setting-public-diagnostics': settings.publicDiagnostics !== false,
             'setting-music-volume': settings.musicVolume ?? settings.volume ?? 2,
@@ -1444,6 +1516,8 @@ class App {
 
     refreshMetaStats() {
         this.ui.updateMetaStats?.(this.store);
+        renderMenuProgressChip(this.store, () => this._openProgress());
+        paintMenuFlair(this.store);
         // Progressive disclosure: competitive/meta surfaces unlock after match one.
         document.body.classList.toggle('is-new-player', isNewPlayerProfile(this.store.data));
         const showcase = document.getElementById('menu-character-showcase');
@@ -1666,6 +1740,18 @@ class App {
         badge.appendChild(label);
     }
 
+    // Progress overlay (Level Road / Weekly Missions / Map Mastery), js/progress-panel.js.
+    _openProgress() {
+        openProgressPanel(this.store, {
+            mapName: id => Arena.MAPS[id]?.name || id,
+            onChange: result => {
+                if (result?.ok) this.ui.showMessage?.(t('progress.chestDone', { coins: result.coins }), 2600);
+                else if (result?.error) this.ui.showMessage?.(t('progress.chestFailed'), 2400);
+                this.refreshMetaStats();
+            }
+        });
+    }
+
     async _claimRetentionStreak() {
         const badge = document.getElementById('menu-streak-badge');
         if (!badge || badge.disabled) return;
@@ -1726,6 +1812,8 @@ class App {
         const draw = winner === 'DRAW';
         const matchId = this.game.matchId || createMatchId();
         const isRanked = this._activeMatchMode === 'ranked';
+        // Progress snapshot before anything is granted, for the post-match Progress block.
+        const progressBefore = { account: this.store.getAccount(), weekly: this.store.getWeeklyMissions() };
         const matchResult = draw ? 'draw' : won ? 'win' : 'loss';
         const ranked = !this.store.remoteReady && isRanked
             ? this.store.recordRankedMatch({
@@ -1795,6 +1883,22 @@ class App {
         // local presentation/progression while the economy profile is synced
         // from the lifecycle completion response.
         const result = this.store.grant({ currency: this.store.remoteReady ? 0 : rewardCalc.total, xp });
+        this.store.recordWeeklyMatch();
+        const mapId = this.arena.mapId;
+        const mapMastery = this.store.recordMapMastery(mapId, won);
+        const paintProgress = (soloCapped = false) => {
+            if (this.game.matchId !== matchId) return;
+            renderPostGameProgress({
+                before: progressBefore.account,
+                after: this.store.getAccount(),
+                weeklyBefore: progressBefore.weekly,
+                weeklyAfter: this.store.getWeeklyMissions(),
+                mastery: mapMastery,
+                mapLabel: Arena.MAPS[mapId]?.name || mapId,
+                soloCapped
+            });
+        };
+        paintProgress();
         // Account profiles receive their cache result only from the server's
         // idempotent match-reward record. Local fallback remains for legacy
         // offline development profiles.
@@ -1802,6 +1906,8 @@ class App {
         if (!this.store.remoteReady) cardReward = this.store.awardArenaCache({ matchId, won, leveledUp: result.leveledUp });
         this.ui._lastMatchReward = { ...rewardCalc, kills: myStat.score || 0, deflects: myStat.deflections || 0 };
         const started = await this._matchAuthorityReady;
+        // Daily solo rewards used up: say so instead of "settling" forever.
+        const soloCapped = !started && this.store.remoteReady && this.store.lastMatchStartRefusal?.matchId === matchId;
         const synced = started && await this.store.grantMatchRemote({
             matchId,
             mode: this._activeMatchMode || (isRanked ? 'ranked' : 'solo'),
@@ -1857,7 +1963,7 @@ class App {
             this.ui.queueToast?.(t('toast.levelUp', { label: accountRankLabel(result) }), 2200);
         }
         newAch.forEach(a => {
-            this.ui.queueToast?.(t('toast.achievement', { name: a.name, reward: a.reward }), 2000);
+            this.ui.queueToast?.(t('toast.achievement' + (this.store.localRewardUnit() === 'xp' ? 'Xp' : ''), { name: a.name, reward: a.reward }), 2000);
         });
         if (mastery.masteryLeveledUp) {
             this.ui.queueToast?.(t('toast.mastery', { name: CHARACTERS[this.player.charId]?.name || 'Rally', level: mastery.masteryLevel }), 2000);
@@ -1884,7 +1990,8 @@ class App {
         // The report receives a receipt only after this player's local or
         // authoritative settlement. A pending remote completion stays pending;
         // it must not borrow the host's P2P economy or invent a total.
-        const settledReceipt = this.store.remoteReady && (!synced || synced.pending) ? null : {
+        paintProgress(soloCapped);
+        const settledReceipt = this.store.remoteReady && !soloCapped && (!synced || synced.pending) ? null : {
             xp,
             xpSources,
             coins: synced ? {
@@ -1892,9 +1999,9 @@ class App {
                 bonus: synced.bonus,
                 firstOfDay: synced.firstOfDay,
                 total: synced.coins
-            } : rewardCalc,
-            battlepassXp: synced ? synced.battlepassXp : xp,
-            dailies: synced ? synced.dailyRows : Daily.takeLastMatchProgress?.()
+            } : soloCapped ? { base: 0, bonus: 0, firstOfDay: 0, total: 0 } : rewardCalc,
+            battlepassXp: synced ? synced.battlepassXp : soloCapped ? 0 : xp,
+            dailies: synced ? synced.dailyRows : soloCapped ? [] : Daily.takeLastMatchProgress?.()
         };
         // An async remote result may arrive after the post-game overlay rendered.
         // Never let that receipt paint onto a new rematch or a non-terminal game.
@@ -1907,7 +2014,7 @@ class App {
             const dailies = this.store.getDailyChallenges?.() || Daily.getChallenges?.() || [];
             this.ui.setPostGameDailyNudge?.(matchId, nearestDailyNudge(dailies));
         }
-        if (settledReceipt && synced?.replayed !== true) this.ui.queueToast?.(t('toast.rewardsSummary', { coins: settledReceipt.coins.total, xp }), 2000);
+        if (settledReceipt && !soloCapped && synced?.replayed !== true) this.ui.queueToast?.(t('toast.rewardsSummary', { coins: settledReceipt.coins.total, xp }), 2000);
 
         // Replay kaydet
         const replay = Replay.stopRecording();
@@ -2271,10 +2378,11 @@ class App {
         });
 
         bind('btn-shop', () => {
-            this.ui.renderShop(this.store, 'chars');
+            this.ui.renderShop(this.store, 'featured');
             this.ui.showScreen('shop');
             this._syncShopShowcase();
-            this.shopShowcase?.start();
+            this._syncShopShowcaseRunning();
+            void this._refreshShopLiveMarket();
         });
 
         bind('btn-battlepass', () => {
@@ -2322,6 +2430,7 @@ class App {
         bind('social-hub-browser-close', () => this._closeSocialHubBrowser());
         bind('social-hub-browser-refresh', () => this._refreshSocialHubList());
         bind('social-lobby-exit', () => this._exitSocialLobby());
+        bind('social-lobby-interact', () => this.socialLobby.interact());
         bind('social-lobby-photo', () => this._togglePhotoMode());
         bind('social-lobby-inspect', () => this._inspectNearestSocialPlayer());
         bind('social-lobby-chat-send', () => this._sendSocialLobbyChat());
@@ -3035,7 +3144,7 @@ bind('btn-remove-bot', () => {
             if (drop?.type === 'case' && CASES[drop.id]) {
                 this.ui.showScreen('shop');
                 this.ui.renderShop(this.store, 'cases');
-                this.shopShowcase?.start();
+                this._syncShopShowcaseRunning();
                 requestAnimationFrame(() => document.querySelector(`.case-select[data-id="${drop.id}"]`)?.click());
             } else if (drop?.type === 'card' && ARENA_CARDS[drop.id]) {
                 this.ui.renderCharacterSelect(this.store);
@@ -3286,7 +3395,10 @@ bind('carousel-next', () => {
         bindSetting('setting-quality', e => {
             const s = this.store.get('settings');
             s.quality = e.target.value;
+            s.qualityUserSet = true;
             this.store.set('settings', s);
+            // An explicit preset wins over the phone defaults picked at boot.
+            this.renderer.setDeviceProfile({ mobile: false });
             this.renderer.setQuality(e.target.value);
             this.ui.showMessage?.(t('toast.quality', { value: e.target.selectedOptions?.[0]?.textContent || e.target.value }), 1500);
         });
@@ -3790,6 +3902,7 @@ updateCSLobbyInfo();
                 if (ok) {
                     this.productAnalytics.track('shop_purchase_success', { itemType: 'live_offer', itemId: liveOfferBtn.dataset.offerId });
                     this.ui.showMessage?.(t('toast.liveDealBought'));
+                    this.ui.celebrateShopUnlock?.();
                     await this._refreshShopLiveMarket();
                     this.refreshMetaStats();
                 } else {
@@ -3832,6 +3945,7 @@ updateCSLobbyInfo();
                 if (ok) {
                     this.productAnalytics.track('shop_purchase_success', { itemType: type, itemId: id });
                     this.ui.showMessage?.(t('toast.purchased'));
+                    this.ui.celebrateShopUnlock?.();
                     const activeTab = document.querySelector('.shop-tab.selected')?.dataset.tab || 'chars';
                     if (document.body.dataset.screen === 'shop') this.ui.renderShop(this.store, activeTab);
                     this.refreshMetaStats();
@@ -4040,7 +4154,7 @@ updateCSLobbyInfo();
             const contractClaim = e.target.closest('.contract-claim');
             if (contractClaim) {
                 const reward = this.store.claimSeasonContract(contractClaim.dataset.id);
-                this.ui.showMessage?.(reward ? t('toast.contractDone', { reward }) : t('toast.contractNotReady'));
+                this.ui.showMessage?.(reward ? t(this.store.localRewardUnit() === 'xp' ? 'toast.contractDoneXp' : 'toast.contractDone', { reward }) : t('toast.contractNotReady'));
                 this.ui.renderCareer(this.store);
                 this.refreshMetaStats();
                 return;
@@ -4087,7 +4201,8 @@ updateCSLobbyInfo();
                 document.querySelectorAll('.shop-tab').forEach(t => t.classList.remove('selected'));
                 tabBtn.classList.add('selected');
                 this.ui.renderShop(this.store, tabBtn.dataset.tab);
-                if (tabBtn.dataset.tab === 'live') {
+                this._syncShopShowcaseRunning();
+                if (tabBtn.dataset.tab === 'live' || tabBtn.dataset.tab === 'featured') {
                     void this._refreshShopLiveMarket();
                 }
             }
@@ -4282,6 +4397,7 @@ updateCSLobbyInfo();
     _setMatchWorldVisible(visible) {
         const nodes = [
             ...(this.arena.objects || []),
+            this.arena.weather?.group,
             this.game.ball?.mesh,
             ...this.game.bots.map(bot => bot.group),
             ...[...this.game.remotePlayers.values()].map(player => player.group || player.mesh)
@@ -4307,6 +4423,7 @@ updateCSLobbyInfo();
         if (!this._matchWorldVisibility) return;
         const nodes = [
             ...(this.arena.objects || []),
+            this.arena.weather?.group,
             this.game.ball?.mesh,
             ...this.game.bots.map(bot => bot.group),
             ...[...this.game.remotePlayers.values()].map(player => player.group || player.mesh)
@@ -4416,29 +4533,33 @@ updateCSLobbyInfo();
         this.network.playerName = name;
         this._socialHubMapId = mapId;
         this._closeSocialHubBrowser();
-        try {
-            if (roomCode) {
-                this.network.onHostLeft = () => {
-                    if (this.socialLobby.active) this._exitSocialLobby();
-                    this.ui.showMessage?.('Social Hub host left.', 2500);
-                };
-                await this.network.joinGame(roomCode, name);
-            } else {
-                const code = await this.network.hostGame(name);
-                this._socialHubCode = code;
-                this._setupSocialHubHost(code);
-                await this._registerSocialHub(code);
+        // Guests and players whose P2P room cannot open still get the city, solo.
+        let online = !this._guest && account.isLoggedIn?.() === true;
+        if (online) {
+            try {
+                if (roomCode) {
+                    this.network.onHostLeft = () => {
+                        if (this.socialLobby.active) this._exitSocialLobby();
+                        this.ui.showMessage?.('Social Hub host left.', 2500);
+                    };
+                    await this.network.joinGame(roomCode, name);
+                } else {
+                    const code = await this.network.hostGame(name);
+                    this._socialHubCode = code;
+                    this._setupSocialHubHost(code);
+                    await this._registerSocialHub(code);
+                }
+            } catch (error) {
+                online = false;
+                this._socialHubCode = null;
+                this.network.disconnect();
             }
-            await this._showMatchLoading(950, { name: map.name, modeName: 'Social Hub' });
-            this._enterSocialLobby(mapId);
-        } catch (error) {
-            this._socialHubCode = null;
-            this.network.disconnect();
-            this.ui.showMessage?.(`Could not join ${map.name}.`, 2500);
         }
+        await this._showMatchLoading(950, { name: map.name, modeName: online ? 'Social Hub' : 'Solo City' });
+        this._enterSocialLobby(mapId, { solo: !online });
     }
 
-    _enterSocialLobby(mapId = this._socialHubMapId || SOCIAL_HUB_MAP_ID, { autoLock = true } = {}) {
+    _enterSocialLobby(mapId = this._socialHubMapId || SOCIAL_HUB_MAP_ID, { autoLock = true, solo = false } = {}) {
         if (this.socialLobby.active) return;
         this._longJumpTrack = null;
         const name = document.getElementById('player-name-input')?.value?.trim()
@@ -4456,14 +4577,15 @@ updateCSLobbyInfo();
             exposure: this.renderer.renderer.toneMappingExposure,
             handVisible: this.player.armGroup?.visible === true
         };
-        if (this.renderer.sun) this.renderer.sun.intensity = 0.9;
-        this.renderer.renderer.toneMappingExposure = 0.9;
-        this.renderer.renderer.setClearColor(0x8ed8f3);
+        if (this.renderer.sun) this.renderer.sun.intensity = 1.25;
+        this.renderer.renderer.toneMappingExposure = 0.95;
+        this.renderer.renderer.setClearColor(0xf0b48c);
         this.renderer.setHubPerformance?.(true);
+        // Evening haze matching the sky horizon: depth for the skyline.
         if (this.renderer.scene.fog) {
-            this.renderer.scene.fog.color.set(0xc6ddef);
-            this.renderer.scene.fog.near = 170;
-            this.renderer.scene.fog.far = 720;
+            this.renderer.scene.fog.color.set(0xe9b28f);
+            this.renderer.scene.fog.near = 90;
+            this.renderer.scene.fog.far = 330;
         }
         this.ui.hideAll();
         document.getElementById('social-lobby-hud')?.classList.remove('hidden');
@@ -4480,9 +4602,11 @@ updateCSLobbyInfo();
         if (mapCredit) mapCredit.textContent = map.credit;
         this.socialLobby.loadAssets().then(() => {
             if (!this.socialLobby.active || !status) return;
-            status.textContent = `${map.name} - public room active`;
+            status.textContent = solo ? `${map.name} - solo (offline)` : `${map.name} - public room active`;
         });
-        this._appendSocialLobbyChat('VOLLE', `Welcome to ${map.name}. Explore and chat with the room.`, true);
+        this._appendSocialLobbyChat('VOLLE', solo
+            ? `Welcome to ${map.name}. You are exploring solo; sign in with a connection to meet other players.`
+            : `Welcome to ${map.name}. Explore and chat with the room.`, true);
         if (autoLock) this.player.lock();
     }
 
@@ -4499,6 +4623,7 @@ updateCSLobbyInfo();
         for (const id of this._socialRemoteSeen.keys()) this.socialLobby.removeRemoteVisitor(id);
         this._socialRemoteSeen.clear();
         document.getElementById('social-lobby-hud')?.classList.add('hidden');
+        this._renderSocialHubPrompt(null);
         document.body.classList.remove('social-hub-active');
         this._setMatchWorldVisible(true);
         if (this._hubVisualState) {
@@ -4526,6 +4651,31 @@ updateCSLobbyInfo();
         this._leaveSocialLobby();
         this.ui.showScreen('mainMenu');
         this.refreshMetaStats();
+    }
+
+    // City kiosks/portals leave the hub and open the same screen as the menu tab,
+    // so guest gating and new-player locks still apply.
+    _runSocialHubAction(action) {
+        const target = { play: 'btn-play', shop: 'btn-shop', locker: 'btn-character', battlepass: 'btn-battlepass', leaderboard: 'btn-leaderboard', arcade: 'btn-practice' }[action];
+        if (!target) return;
+        this._exitSocialLobby();
+        document.getElementById(target)?.click();
+    }
+
+    _renderSocialHubPrompt(state) {
+        const card = document.getElementById('social-lobby-portal');
+        const activity = document.getElementById('social-lobby-activity');
+        const prompt = state?.prompt;
+        card?.classList.toggle('hidden', !prompt);
+        if (prompt && card) {
+            document.getElementById('social-lobby-portal-label').textContent = prompt.label;
+            document.getElementById('social-lobby-prompt').textContent = prompt.hint;
+            document.getElementById('social-lobby-interact-label').textContent = prompt.button;
+            const key = document.getElementById('social-lobby-interact-key');
+            if (key) key.textContent = prompt.key || 'E';
+        }
+        activity?.classList.toggle('hidden', !state?.activity);
+        if (activity && state?.activity) activity.textContent = state.activity;
     }
 
     _updateSocialPresence(presence) {
@@ -4565,6 +4715,12 @@ updateCSLobbyInfo();
             const blockWidth = Math.max(1, (block.maxX - block.minX) / rangeX * width);
             const blockHeight = Math.max(1, (block.maxZ - block.minZ) / rangeZ * height);
             ctx.fillRect(x, y, blockWidth, blockHeight);
+        }
+        ctx.fillStyle = '#ffd36b';
+        for (const spot of SOCIAL_HUB_SPOTS) {
+            const x = (spot.x - state.bounds.minX) / rangeX * width;
+            const y = (spot.z - state.bounds.minZ) / rangeZ * height;
+            ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
         }
         for (const visitor of state.visitors) {
             const marker = point(visitor);
@@ -5850,10 +6006,18 @@ updateCarousel() {
         if (retry) { retry.disabled = true; retry.textContent = 'Refreshing…'; }
         const ready = await this.store.refreshLiveMarket();
         // Refresh the cache without taking over a tab the player switched to.
-        if (document.body.dataset.screen === 'shop' && document.querySelector('.shop-tab.selected')?.dataset.tab === 'live') {
-            this.ui.renderShop(this.store, 'live');
+        const tab = document.querySelector('.shop-tab.selected')?.dataset.tab;
+        if (document.body.dataset.screen === 'shop' && (tab === 'live' || tab === 'featured')) {
+            this.ui.renderShop(this.store, tab);
         }
         return ready;
+    }
+
+    // The 3D stage is hidden on the full-width tabs; don't keep rendering it there.
+    _syncShopShowcaseRunning() {
+        const tab = document.querySelector('.shop-tab.selected')?.dataset.tab;
+        if (['featured', 'cases', 'gems'].includes(tab)) this.shopShowcase?.stop();
+        else this.shopShowcase?.start();
     }
 
     // Reflect the same accessibility setting that controls the renderer.
@@ -5937,7 +6101,7 @@ updateCarousel() {
         }, { signal: this._mainAbort.signal });
         window.addEventListener('warrball:screen', event => {
             if (event.detail?.screen === 'shop') {
-                this.shopShowcase?.start();
+                this._syncShopShowcaseRunning();
             } else {
                 this.shopShowcase?.stop();
                 this._applyShopShowcaseCosmetics(this.store.get('equippedWearables'));
@@ -6855,7 +7019,7 @@ updateCarousel() {
         }
         if (state.status === 'completed') {
             const result = this.store.saveMovementTrialResult(state.trial, state.record);
-            const suffix = `${result.personalBest ? ' - NEW PB' : ''}${result.reward ? ` - +${result.reward} coins` : ''}`;
+            const suffix = `${result.personalBest ? ' - NEW PB' : ''}${result.reward ? ` - +${result.reward} ${this.store.localRewardUnit() === 'xp' ? 'XP' : 'coins'}` : ''}`;
             this.ui.showMessage?.(`${state.trial.name}: ${(state.elapsed / 1000).toFixed(2)}s${suffix}`, 4200);
             this.refreshMetaStats();
         } else if (state.status === 'failed') {
@@ -9503,6 +9667,7 @@ updateCarousel() {
             requestAnimationFrame(this._nextFrame);
             return;
         }
+        if (this._lastFrameTime) this._updateFrameGovernor(_now - this._lastFrameTime);
         this._lastFrameTime = _now;
         requestAnimationFrame(this._nextFrame);
         const frameSeconds = this.clock.getDelta();
