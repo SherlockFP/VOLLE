@@ -325,6 +325,7 @@ test('#20 an entity left alive at 0 HP by burn/thorns is eliminated by the host 
         getAllTargets: () => [burnt, healthy],
         scoreboard: { recordDeath: name => deaths.push(name) },
         spawnDeathExplosion() {},
+        _zoneTick: () => false,
         _checkTeamElimination: () => { checked++; return false; }
     }, 0.016);
     assert.equal(burnt.alive, false);

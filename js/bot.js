@@ -453,7 +453,8 @@ export class Bot {
     update(dt, ball) {
         if (!this.alive || !Number.isFinite(dt) || dt <= 0) return;
         const hazard = Number.isFinite(this._hazardMoveMul) && this._hazardMoveMul > 0 ? this._hazardMoveMul : 1;
-        const moveSpeed = this.moveSpeed * hazard * (this._chillTimer > 0 ? 0.8 : 1);
+        const boost = Number.isFinite(this._powerUpSpeedMultiplier) && this._powerUpSpeedMultiplier > 0 ? this._powerUpSpeedMultiplier : 1;
+        const moveSpeed = this.moveSpeed * hazard * boost * (this._chillTimer > 0 ? 0.8 : 1);
         const previousX = this.position.x;
         const previousZ = this.position.z;
         this._interceptFresh = false;
@@ -561,6 +562,7 @@ export class Bot {
                     this._defenseStrafe = this.strafeDir;
                 }
                 if (!isTargeted) this._seekParkour(moveSpeed, dt);
+                if (!isTargeted || this.seekTarget?.urgent) this._seekPoint(moveSpeed, dt);
             }
         } else {
             // No ball — wander with random strafe
@@ -570,6 +572,7 @@ export class Bot {
                 this.strafeTimer = 1.5 + Math.random() * 2.5;
             }
             this.position.x += this.strafeDir * moveSpeed * 0.3 * dt;
+            this._seekPoint(moveSpeed, dt);
         }
 
         // The scripted mount hop owns the body (the AI step above is dropped); a
@@ -981,6 +984,20 @@ export class Bot {
         const step = moveSpeed * 0.5 * dt;
         position.x += dx / distance * step;
         position.z += dz / distance * step;
+    }
+
+    // Host-assigned goal (game.js _updateBotSeek): a power-up to contest, or the
+    // safe-zone centre when the round-pressure circle is closing (urgent).
+    _seekPoint(moveSpeed, dt) {
+        const target = this.seekTarget;
+        if (!target) return;
+        const dx = target.x - this.position.x;
+        const dz = target.z - this.position.z;
+        const distance = Math.hypot(dx, dz);
+        if (distance < 0.5) return;
+        const step = Math.min(distance, moveSpeed * (target.urgent ? 0.9 : 0.85) * dt);
+        this.position.x += dx / distance * step;
+        this.position.z += dz / distance * step;
     }
 
     _tryMountParkour(ball) {
