@@ -20,7 +20,7 @@ const jet = (x, z, start, halfWidth, halfDepth) => Object.freeze({
 
 const cart = x => pairZ({
     type: 'movingCover', halfWidth: 1.3, halfDepth: 2.6, height: 2.2, period: 14,
-    path: [{ x, z: -14 }, { x, z: -44 }], color: 0x8a5a34, emissive: 0x2a1408
+    path: [{ x, z: -14 }, { x, z: -44 }], color: 0xc8843c, emissive: 0x4a2408
 });
 
 export default Object.freeze({
@@ -57,7 +57,7 @@ export default Object.freeze({
     weather: Object.freeze({ rain: 0.15 }),
     backdrop: 'far_garden',
     sky: Object.freeze({ horizonColor: 0x5a3a5a, sun: true, sunColor: 0xdfe6ff, cloudAmount: 0.25, stars: 0.8 }),
-    lighting: Object.freeze({ sun: [-0.35, 0.6, 0.7], sunColor: 0xb4c0ff, hemiSky: 0x7a6aaa, hemiGround: 0x6a4428,
+    lighting: Object.freeze({ sun: [0.4, 0.6, 0.65], sunColor: 0xb4c0ff, hemiSky: 0x7a6aaa, hemiGround: 0x6a4428,
         hemiIntensity: 0.85, ambient: 0x8a7a9a, ambientIntensity: 0.8, fogNear: 110, fogFar: 380 }),
     dynamics: Object.freeze([
         // Fountain on the net: ring jets first, then the centre jet.
@@ -82,8 +82,9 @@ function buildLanternOldTownArt(ctx, kit) {
     const { THREE, GeoBatch, instanced, animate, canvasTexture, courtDecal, signAtlas, paintSign, facadeBox } = kit;
     const { halfW, halfL, rng, high } = ctx;
     const low = ctx.tier === 'low';
-    const plazaX = halfW + 70;
-    const plazaZ = halfL + 70;
+    // Covers the backdrop's ground hole (far_garden leaves halfW/L + 70 open).
+    const plazaX = halfW + 72;
+    const plazaZ = halfL + 72;
 
     // Cobblestone plaza out to the house rows.
     const cobble = canvasTexture(ctx, 256, 256, (g, w, h) => {
@@ -105,7 +106,7 @@ function buildLanternOldTownArt(ctx, kit) {
         }
     }, { repeatX: plazaX / 4, repeatY: plazaZ / 4 });
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(plazaX * 2, plazaZ * 2),
-        new THREE.MeshLambertMaterial({ color: 0xffffff, map: cobble }));
+        new THREE.MeshLambertMaterial({ color: 0x9a8c8c, map: cobble }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.03;
     ground.receiveShadow = true;
@@ -113,7 +114,7 @@ function buildLanternOldTownArt(ctx, kit) {
 
     // --- Half-timbered houses: one facade texture (+ a lit-window emissive map).
     const drawFacade = (lit) => (g, w, h) => {
-        const floorH = h / 3;
+        const floorH = h / 4;
         g.fillStyle = lit ? '#000000' : '#ffffff';
         g.fillRect(0, 0, w, h);
         if (!lit) {
@@ -130,10 +131,10 @@ function buildLanternOldTownArt(ctx, kit) {
                     g.strokeRect(x, y, 28, 12);
                 }
             }
-            // Timber frame on the two upper floors.
+            // Timber frame on the three upper floors.
             g.fillStyle = TIMBER;
             g.strokeStyle = TIMBER;
-            for (let f = 0; f < 2; f++) {
+            for (let f = 0; f < 3; f++) {
                 const y0 = f * floorH;
                 g.fillRect(0, y0, w, 7);
                 g.fillRect(0, y0 + floorH - 8, w, 8);
@@ -178,7 +179,7 @@ function buildLanternOldTownArt(ctx, kit) {
                 }
             }
         };
-        for (let f = 0; f < 2; f++) {
+        for (let f = 0; f < 3; f++) {
             for (const cx of [w * 0.25, w * 0.75]) pane(cx - 15, f * floorH + 22, 30, 36, (f + cx) % 3 !== 0);
         }
         pane(w * 0.12, h - floorH + 18, 52, 40, true);
@@ -192,8 +193,8 @@ function buildLanternOldTownArt(ctx, kit) {
             g.fillRect(w * 0.68 + 26, h - floorH / 2 + 10, 4, 4);
         }
     };
-    const facade = canvasTexture(ctx, 256, 256, drawFacade(false));
-    const facadeLit = canvasTexture(ctx, 256, 256, drawFacade(true));
+    const facade = canvasTexture(ctx, 256, 384, drawFacade(false));
+    const facadeLit = canvasTexture(ctx, 256, 384, drawFacade(true));
     for (const t of [facade, facadeLit]) if (t) t.wrapS = t.wrapT = THREE.RepeatWrapping;
 
     const houses = new GeoBatch({ colors: true });
@@ -216,34 +217,51 @@ function buildLanternOldTownArt(ctx, kit) {
         // Chimney.
         if (rng() < 0.6) roofs.add(new THREE.BoxGeometry(1, 3, 1), x + (rng() - 0.5) * 2, h + 3, z + (rng() - 0.5) * len * 0.6, { color: 0x6a5a50 });
     };
-    const rowX = halfW + 26;
+    const rowX = halfW + 18;
     for (const sx of [-1, 1]) {
         let z = -halfL - 30;
         while (z < halfL + 30) {
             const len = 8 + Math.floor(rng() * 3) * 2;
             // Leave the clock tower's square free on the west flank.
-            if (!(sx < 0 && Math.abs(z + len / 2) < 16)) house(sx * (rowX + 5), z + len / 2, len, 10 + Math.floor(rng() * 3) * 2, 10, 'z');
+            if (!(sx < 0 && Math.abs(z + len / 2) < 16)) house(sx * (rowX + 5), z + len / 2, len, 15 + Math.floor(rng() * 3) * 2, 10, 'z');
             z += len + 0.3;
         }
     }
-    const rowZ = halfL + 24;
+    const rowZ = halfL + 16;
     for (const sz of [-1, 1]) {
         let x = -rowX - 6;
         while (x < rowX + 6) {
             const len = 8 + Math.floor(rng() * 3) * 2;
             // A gateway street opens behind each spawn.
-            if (x + len < -12 || x > 12) house(x + len / 2, sz * (rowZ + 5), len, 10 + Math.floor(rng() * 3) * 2, 10, 'x');
+            if (x + len < -12 || x > 12) house(x + len / 2, sz * (rowZ + 5), len, 15 + Math.floor(rng() * 3) * 2, 10, 'x');
             x += len + 0.3;
         }
     }
-    // The town beyond: lower density, fading into the haze.
-    const townCount = low ? 40 : high ? 110 : 80;
-    for (let i = 0; i < townCount; i++) {
+    // Second row: taller townhouses peeking over the first.
+    for (const sx of [-1, 1]) {
+        for (let z = -halfL - 36; z < halfL + 36;) {
+            const len = 9 + Math.floor(rng() * 3) * 2;
+            if (!(sx < 0 && Math.abs(z + len / 2) < 14)) house(sx * (rowX + 18), z + len / 2, len, 19 + Math.floor(rng() * 4) * 2, 10, 'z');
+            z += len + 0.3;
+        }
+    }
+    for (const sz of [-1, 1]) {
+        for (let x = -rowX - 12; x < rowX + 12;) {
+            const len = 9 + Math.floor(rng() * 3) * 2;
+            if (x + len < -14 || x > 14) house(x + len / 2, sz * (rowZ + 18), len, 19 + Math.floor(rng() * 4) * 2, 10, 'x');
+            x += len + 0.3;
+        }
+    }
+    // The town beyond: scattered roofs on the hills, fading into the haze.
+    const townCount = low ? 70 : high ? 130 : 100;
+    for (let placed = 0, tries = 0; placed < townCount && tries < townCount * 4; tries++) {
         const angle = rng() * Math.PI * 2;
-        const dist = 150 + rng() * 120;
-        const x = Math.cos(angle) * dist * 1.15;
+        const dist = 115 + rng() * 120;
+        const x = Math.cos(angle) * dist * 1.2;
         const z = Math.sin(angle) * dist;
-        house(x, z, 8 + rng() * 8, 8 + rng() * 10, 9, rng() < 0.5 ? 'x' : 'z');
+        if (Math.abs(x) < rowX + 30 && Math.abs(z) < rowZ + 30) continue;
+        house(x, z, 8 + rng() * 8, 13 + rng() * 10, 9, rng() < 0.5 ? 'x' : 'z');
+        placed++;
     }
     const houseMesh = houses.build(new THREE.MeshLambertMaterial({
         color: 0xffffff, map: facade, emissive: 0xffffff, emissiveMap: facadeLit, emissiveIntensity: facadeLit ? 0.9 : 0
@@ -252,7 +270,7 @@ function buildLanternOldTownArt(ctx, kit) {
 
     // --- Stone + wood batch: clock tower, gateways, lamp posts, market awnings.
     const stone = roofs;
-    const TOWER = { x: -(rowX + 6), z: 0 };
+    const TOWER = { x: -(halfW + 22), z: 0 };
     const tw = 12;
     stone.add(new THREE.BoxGeometry(tw + 4, 4, tw + 4), TOWER.x, 2, TOWER.z, { color: 0x7a6e62 });
     stone.add(new THREE.BoxGeometry(tw, 40, tw), TOWER.x, 24, TOWER.z, { color: 0xb8a890 });
@@ -314,9 +332,20 @@ function buildLanternOldTownArt(ctx, kit) {
     const stoneMesh = stone.build(new THREE.MeshLambertMaterial({ color: 0xffffff }));
     if (stoneMesh) { stoneMesh.receiveShadow = true; ctx.add(stoneMesh); }
 
-    // --- Glowing faces: clock dials (4 sides) + the moon, one atlas texture.
-    const dial = canvasTexture(ctx, 512, 256, (g) => {
-        // Cell 0: clock face (pointing at ten to midnight).
+    // Warm floodlight washes up the tower and the two gateways (additive).
+    const wash = kit.glowTexture(ctx, '255,196,120');
+    const washes = new GeoBatch();
+    for (const [ox, oz, ry] of [[tw / 2 + 0.3, 0, Math.PI / 2], [0, tw / 2 + 0.3, 0], [0, -tw / 2 - 0.3, Math.PI]]) {
+        washes.add(new THREE.PlaneGeometry(tw - 1, 30), TOWER.x + ox, 19, TOWER.z + oz, { ry, rz: Math.PI });
+    }
+    for (const sz of [-1, 1]) washes.add(new THREE.PlaneGeometry(20, 16), 0, 10, sz * (rowZ + 5) - sz * 5.4, { ry: sz > 0 ? Math.PI : 0, rz: Math.PI });
+    const washMesh = washes.build(new THREE.MeshBasicMaterial({ map: wash, color: wash ? 0xffffff : 0x000000, transparent: true,
+        opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    if (washMesh) ctx.add(washMesh);
+
+    // --- Glowing clock dials on all four sides of the tower.
+    const dial = canvasTexture(ctx, 256, 256, (g) => {
+        // Clock face, ten to midnight.
         const cx = 128, cy = 128;
         g.fillStyle = '#1a1208';
         g.fillRect(0, 0, 256, 256);
@@ -343,28 +372,11 @@ function buildLanternOldTownArt(ctx, kit) {
         hand((11.83 / 12) * Math.PI * 2, 55, 9);
         hand((50 / 60) * Math.PI * 2, 85, 6);
         g.beginPath(); g.arc(cx, cy, 8, 0, Math.PI * 2); g.fill();
-        // Cell 1: the moon.
-        const mx = 384;
-        const mg = g.createRadialGradient(mx, cy, 20, mx, cy, 126);
-        mg.addColorStop(0, 'rgba(255,250,230,1)');
-        mg.addColorStop(0.72, 'rgba(240,232,210,1)');
-        mg.addColorStop(0.74, 'rgba(200,200,255,0.25)');
-        mg.addColorStop(1, 'rgba(200,200,255,0)');
-        g.fillStyle = '#000000';
-        g.fillRect(256, 0, 256, 256);
-        g.fillStyle = mg;
-        g.fillRect(256, 0, 256, 256);
-        for (let i = 0; i < 9; i++) {
-            g.fillStyle = 'rgba(180,170,150,0.35)';
-            g.beginPath(); g.arc(mx - 50 + rng() * 100, cy - 50 + rng() * 100, 6 + rng() * 14, 0, Math.PI * 2); g.fill();
-        }
     });
     const glows = new GeoBatch();
-    const cell = i => ({ uvScale: [0.5, 1], uvOffset: [i * 0.5, 0] });
     for (const [ox, oz, ry] of [[0, tw / 2 + 0.05, 0], [0, -tw / 2 - 0.05, Math.PI], [tw / 2 + 0.05, 0, Math.PI / 2], [-tw / 2 - 0.05, 0, -Math.PI / 2]]) {
-        glows.add(new THREE.CircleGeometry(4.6, 32), TOWER.x + ox, 35, TOWER.z + oz, { ry, ...cell(0) });
+        glows.add(new THREE.CircleGeometry(5.2, 32), TOWER.x + ox, 35, TOWER.z + oz, { ry });
     }
-    glows.add(new THREE.PlaneGeometry(40, 40), -160, 150, 260, { ry: Math.PI - 0.55, ...cell(1) });
     const glowMesh = glows.build(new THREE.MeshBasicMaterial({ map: dial, color: dial ? 0xffffff : 0xffe0a0, transparent: true, fog: false }));
     if (glowMesh) ctx.add(glowMesh);
 
@@ -391,11 +403,9 @@ function buildLanternOldTownArt(ctx, kit) {
     const bulbMesh = instanced(new THREE.OctahedronGeometry(0.24, 0),
         animate(new THREE.MeshBasicMaterial({ color: 0xffffff }), ctx, { mode: 'flicker', amp: 0.6, speed: 5 }), bulbs);
     if (bulbMesh) ctx.decor(bulbMesh, 'string lights hang far above the throw arcs');
-    if (!low) {
-        const wireGeo = new THREE.BufferGeometry();
-        wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3));
-        ctx.decor(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x241a14 })), 'string-light wires');
-    }
+    const wireGeo = new THREE.BufferGeometry();
+    wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3));
+    ctx.decor(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x241a14 })), 'string-light wires');
 
     // Warm light pools under the lamps (additive, flat on the plaza).
     const poolTex = canvasTexture(ctx, 64, 64, (g, w, h) => {
@@ -455,20 +465,30 @@ function buildLanternOldTownArt(ctx, kit) {
     // Court: worn cobble texture, a fountain basin mosaic on the net, faded
     // gate names at each back line. Kept faint so the ball always reads.
     courtDecal(ctx, (g, w, h, ppm) => {
-        const cell = 0.9 * ppm;
-        for (let y = 0; y < h; y += cell) {
-            const off = (Math.round(y / cell) % 2) * cell * 0.5;
-            for (let x = -off; x < w; x += cell) {
-                g.fillStyle = `rgba(0,0,0,${0.05 + rng() * 0.08})`;
-                g.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+        // Warm dusk wash, then setts in a running bond: dark joints, each
+        // stone a slightly different tone. Low contrast keeps the ball readable.
+        g.fillStyle = 'rgba(52,38,34,0.22)';
+        g.fillRect(0, 0, w, h);
+        const sw = 1.1 * ppm;
+        const sh = 0.75 * ppm;
+        for (let y = 0, row = 0; y < h; y += sh, row++) {
+            const off = (row % 2) * sw * 0.5;
+            for (let x = -off; x < w; x += sw) {
+                const v = rng();
+                g.fillStyle = v < 0.5 ? `rgba(0,0,0,${0.04 + v * 0.12})` : `rgba(255,236,210,${(v - 0.5) * 0.1})`;
+                g.fillRect(x, y, sw, sh);
             }
+            g.fillStyle = 'rgba(18,12,10,0.38)';
+            g.fillRect(0, y, w, Math.max(1, sh * 0.12));
+            for (let x = -off; x < w; x += sw) g.fillRect(x, y, Math.max(1, sw * 0.08), sh);
         }
+        // Puddle sheen and worn patches.
         for (let i = 0; i < 40; i++) {
             const r = (1.5 + rng() * 4) * ppm;
             const x = rng() * w;
             const y = rng() * h;
             const grad = g.createRadialGradient(x, y, 0, x, y, r);
-            grad.addColorStop(0, 'rgba(30,20,30,0.18)');
+            grad.addColorStop(0, i % 3 ? 'rgba(30,20,30,0.2)' : 'rgba(255,200,140,0.12)');
             grad.addColorStop(1, 'rgba(30,20,30,0)');
             g.fillStyle = grad;
             g.fillRect(x - r, y - r, r * 2, r * 2);
@@ -476,10 +496,10 @@ function buildLanternOldTownArt(ctx, kit) {
         // Fountain basin: stone rim + water ring around the jets.
         const cx = w / 2;
         const cy = h / 2;
-        g.fillStyle = 'rgba(40,110,150,0.35)';
+        g.fillStyle = 'rgba(40,120,170,0.5)';
         g.beginPath(); g.ellipse(cx, cy, 15 * ppm, 10.5 * ppm, 0, 0, Math.PI * 2); g.fill();
-        g.strokeStyle = 'rgba(225,205,170,0.55)';
-        g.lineWidth = 0.9 * ppm;
+        g.strokeStyle = 'rgba(232,214,180,0.8)';
+        g.lineWidth = 1.2 * ppm;
         g.beginPath(); g.ellipse(cx, cy, 15 * ppm, 10.5 * ppm, 0, 0, Math.PI * 2); g.stroke();
         for (let k = 0; k < 24; k++) {
             const a = (k / 24) * Math.PI * 2;
