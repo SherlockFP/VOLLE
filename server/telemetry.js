@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+const { readJsonFile, writeJsonAtomic } = require('./json-file');
 
 const EVENT_ID_PATTERN = /^[A-Za-z0-9._:-]{8,96}$/;
 const PROFILE_ID_PATTERN = /^[A-Za-z0-9._:-]{8,96}$/;
@@ -68,19 +67,11 @@ class TelemetryStore {
     }
 
     _read() {
-        try {
-            const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
-            return Array.isArray(parsed) ? parsed.slice(-this.maxEvents) : [];
-        } catch {
-            return [];
-        }
+        return readJsonFile(this.filePath, { isValid: Array.isArray, empty: () => [] }).slice(-this.maxEvents);
     }
 
     _save() {
-        fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-        const temp = `${this.filePath}.tmp`;
-        fs.writeFileSync(temp, JSON.stringify(this.events));
-        fs.renameSync(temp, this.filePath);
+        writeJsonAtomic(this.filePath, this.events);
     }
 
     ingest(profileId, input) {

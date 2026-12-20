@@ -359,7 +359,7 @@ function allowRequest(req, res, bucketName) {
     return false;
 }
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
     const urlPath = req.url.split('?')[0];
 
     if (urlPath === '/healthz' && req.method === 'GET') {
@@ -715,9 +715,14 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         const profile = requireAuth(req, res, body)?.profile;
         if (!profile) return;
-        const offer = findLiveOffer(CATALOG, body.offerId);
-        if (!offer) { sendJson(res, { error: 'offer unavailable' }, 404); return; }
         const requestId = req.headers['idempotency-key'] || body.requestId;
+        // A retry whose original purchase succeeded replays from its receipt even
+        // after the market rotated at UTC midnight (offer ids embed the day).
+        const receipt = typeof requestId === 'string' && profile.purchaseReceipts?.find(item => item.requestId === requestId);
+        const offer = findLiveOffer(CATALOG, body.offerId)
+            || (receipt && String(body.offerId || '').endsWith(`:${receipt.kind}:${receipt.id}`)
+                ? { kind: receipt.kind, itemId: receipt.id, price: receipt.price } : null);
+        if (!offer) { sendJson(res, { error: 'offer unavailable' }, 404); return; }
         const result = profiles.purchase(profile, offer.kind, offer.itemId, requestId, offer.price);
         sendJson(res, result.error ? { error: result.error } : {
             profile: result.profile,
@@ -1334,35 +1339,52 @@ const server = http.createServer(async (req, res) => {
     if (!fullPath) {
         res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('404 Not Found'); return;
     }
-    const notFound = () => {
+    let stats;
+    try { stats = await fs.promises.stat(fullPath); } catch { stats = null; }
+    if (!stats || !stats.isFile()) {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         res.end('404 Not Found: ' + filePath);
         console.log('404', filePath);
+        return;
+    }
+    const ext = path.extname(fullPath).toLowerCase();
+    const etag = etagFor(stats);
+    const headers = {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Cache-Control': cacheControlFor(urlPath),
+        'ETag': etag,
+        'Vary': 'Accept-Encoding'
     };
-    fs.stat(fullPath, (statErr, stats) => {
-        if (statErr || !stats.isFile()) { notFound(); return; }
-        const ext = path.extname(fullPath).toLowerCase();
-        const etag = etagFor(stats);
-        const headers = {
-            'Content-Type': MIME[ext] || 'application/octet-stream',
-            'Cache-Control': cacheControlFor(urlPath),
-            'ETag': etag,
-            'Vary': 'Accept-Encoding'
-        };
-        if (req.headers['if-none-match'] === etag) {
-            res.writeHead(304, headers);
-            res.end();
-            return;
-        }
-        fs.readFile(fullPath, (err, data) => {
-            if (err) { notFound(); return; }
-            const { body, encoding } = staticCompression.encode(data, ext, req.headers['accept-encoding']);
-            if (encoding) headers['Content-Encoding'] = encoding;
-            headers['Content-Length'] = body.length;
-            res.writeHead(200, headers);
-            res.end(body);
-        });
-    });
+    if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, headers);
+        res.end();
+        return;
+    }
+    let data;
+    try { data = await fs.promises.readFile(fullPath); }
+    catch {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('404 Not Found: ' + filePath);
+        return;
+    }
+    const { body, encoding } = staticCompression.encode(data, ext, req.headers['accept-encoding']);
+    if (encoding) headers['Content-Encoding'] = encoding;
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers);
+    res.end(body);
+}
+
+// Request-level exception boundary: one failing request gets a 500 and is
+// logged; the process keeps serving everyone else.
+function failRequest(req, res, error) {
+    console.error(`[server] ${req.method} ${String(req.url).split('?')[0]} failed:`, error);
+    if (res.writableEnded) return;
+    if (res.headersSent) { res.destroy(); return; }
+    try { sendJson(res, { error: 'internal server error' }, 500); } catch { res.destroy(); }
+}
+
+const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch(error => failRequest(req, res, error));
 });
 
 // --- WebSocket lobby relay (fallback when WebRTC cannot connect) ---
@@ -1410,6 +1432,7 @@ function shutdown(signal) {
 }
 
 if (require.main === module) {
+    process.on('unhandledRejection', error => console.error('[server] unhandled promise rejection:', error));
     process.once('SIGTERM', () => shutdown('SIGTERM'));
     process.once('SIGINT', () => shutdown('SIGINT'));
     server.listen(PORT, () => {

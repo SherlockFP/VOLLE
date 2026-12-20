@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
+const { readJsonFile, saveRecords, isPlainObject } = require('./json-file');
 
 // The ONE real-money catalog. Checkout (server/stripe.js), the webhook price
 // check below and the client Gems tab (/api/payments/catalog) all read this;
@@ -90,19 +89,11 @@ class PaymentLedger {
     }
 
     _read() {
-        try {
-            const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
-            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-        } catch {
-            return {};
-        }
+        return readJsonFile(this.filePath, { isValid: isPlainObject, empty: () => ({}) });
     }
 
     _save() {
-        fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-        const temp = `${this.filePath}.tmp`;
-        fs.writeFileSync(temp, JSON.stringify(this.records, null, 2));
-        fs.renameSync(temp, this.filePath);
+        saveRecords(this.filePath, this.records);
     }
 
     apply(profileStore, input) {
