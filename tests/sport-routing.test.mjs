@@ -49,6 +49,8 @@ test('server allowlists sport routes and retains legacy Dodgeball compatibility'
     assert.equal(normalizeLobbySportPayload({ sportId: 'volleyball', rulesetId: 'classic', mapId: 'beach_open' }), null);
     assert.equal(normalizeLobbySportPayload({ sportId: 'volleyball', rulesetId: 'volleyball_rally_v1', mapId: 'industrial' }), null);
     assert.equal(normalizeLobbySportPayload({ sportId: 'unknown' }), null);
+    // Renamed map: the old voxel id still opens its replacement.
+    assert.equal(normalizeLobbySportPayload({ sportId: 'dodgeball', mapId: 'minecraft' }).mapId, 'stonecut_quarry');
 });
 
 test('Quick Play routes through sport selection and feature-gates Volleyball hosting', async () => {

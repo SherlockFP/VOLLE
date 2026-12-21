@@ -173,8 +173,9 @@ test('built parkour: solid boxes with standable tops, clear of spawns, hazards, 
     }
 });
 
-test('parkour builds on the Minecraft path too and is disposed with the map', () => {
+test('the legacy minecraft id builds Stonecut Quarry with parkour, disposed with the map', () => {
     const arena = new Arena(makeRenderer(), 'minecraft');
+    assert.equal(arena.mapId, 'stonecut_quarry', 'renamed map id resolves through MAP_ID_ALIASES');
     assert.equal(arena.collidables.filter(c => c.mesh?.userData?.parkour).length, 12);
     arena.rebuild('dojo');
     assert.equal(arena.objects.filter(o => o.userData.parkour).length, 4, 'wood style adds corner posts');

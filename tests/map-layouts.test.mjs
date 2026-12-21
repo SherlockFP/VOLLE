@@ -75,7 +75,7 @@ const BOT_RADIUS = 0.5;
 const MAX_TEAM_SPAWNS = 8;
 
 const FLAGSHIP_MAPS = ['pillar', 'circuit_dome', 'volcano', 'mecha'];
-const LANDMARK_MAPS = ['sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden'];
+const LANDMARK_MAPS = ['sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden', 'stonecut_quarry'];
 const ART_PASS_MAPS = ['neon_rooftop', 'sunken_temple', 'orbital_station', ...LANDMARK_MAPS];
 // Map packs (js/map-packs/) each ship a layout too and are held to the same rules.
 const { MAP_PACK_IDS } = await import('../js/map-packs/index.js');

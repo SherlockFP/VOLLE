@@ -38,7 +38,7 @@ const { SPORTS } = await import('../js/sports.js');
 
 const DODGEBALL_MAPS = SPORTS.dodgeball.mapIds;
 // Biomes where snow is believable; everything else may only rain.
-const SNOW_MAPS = new Set(['ice', 'alpine_research', 'dojo', 'crystal', 'minecraft', 'glacier_dam']);
+const SNOW_MAPS = new Set(['ice', 'alpine_research', 'dojo', 'crystal', 'glacier_dam']);
 // Enclosed rooms, space and underwater never get weather.
 const DRY_MAPS = new Set(['space', 'circuit_dome', 'esport_arena', 'aquarium', 'museum', 'casino', 'subway',
     'orbital_station', 'atlantis', 'cloud', 'mega_pinball', 'lava', 'sunbaked_bazaar']);
@@ -156,7 +156,7 @@ test('backdrops are deterministic and fully disposed with the map', () => {
         assert.equal(arena._backdropHaze, null, 'clearMap drops the haze uniforms');
         return sig;
     };
-    for (const id of ['beach_open', 'alpine_research', 'neon', 'minecraft']) assert.equal(signature(id), signature(id), id);
+    for (const id of ['beach_open', 'alpine_research', 'neon', 'stonecut_quarry']) assert.equal(signature(id), signature(id), id);
 });
 
 test('the resort backdrop is a hotel beach: sea, hotels with lit windows, palms, pool decks', () => {

@@ -11,7 +11,7 @@
 // determinism is assertable under `node --test` where there is no canvas and no WebGL.
 import * as THREE from 'three';
 
-// 8 blocks per tile keeps the Minecraft-adjacent read: with the repeat values arena.js
+// 8 blocks per tile keeps a chunky tiled read: with the repeat values arena.js
 // derives from court size, one block lands on roughly one world unit.
 export const BLOCKS_PER_TILE = 8;
 
@@ -179,7 +179,7 @@ export function luminanceSpread(pixels) {
 // restricted to the calm archetypes (grid/speck/checker) for ball readability.
 export function resolveMapSurfaces(config = {}) {
     const c = config;
-    if (c.isMinecraft) return { floor: 'checker', wall: 'stone', ceiling: 'checker', prop: 'stone' };
+    if (c.isQuarry) return { floor: 'checker', wall: 'stone', ceiling: 'stone', prop: 'stone' };
     if (c.isDojo) return { floor: 'grid', wall: 'plank', ceiling: 'plank', prop: 'plank' };
     if (c.isColosseum || c.isTemple || c.isPillar) return { floor: 'checker', wall: 'stone', ceiling: 'stone', prop: 'stone' };
     if (c.isVolcano || c.isLava) return { floor: 'speck', wall: 'stone', ceiling: 'stone', prop: 'stone' };

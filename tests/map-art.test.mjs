@@ -36,7 +36,8 @@ const NEW_MAPS = Object.freeze({
     sunbaked_bazaar: 'isBazaar',
     harbor_nightworks: 'isHarbor',
     alpine_research: 'isAlpine',
-    jade_garden: 'isJadeGarden'
+    jade_garden: 'isJadeGarden',
+    stonecut_quarry: 'isQuarry'
 });
 const LANDMARK_IDS = ['sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden'];
 const NEW_IDS = Object.keys(NEW_MAPS);
@@ -305,6 +306,23 @@ test('landmark maps: callouts, distinct mood presets, one ambient particle syste
     assert.equal(MAPS.jade_garden.ambientParticles, 'petal');
     assert.equal(MAPS.harbor_nightworks.weather, 'rain');
     assert.equal(MAPS.alpine_research.weather, 'snow');
+});
+
+test('stonecut quarry: no wall decor floating where the invisible walls are', () => {
+    // Banners/strips (batched or not, > 1 m) whose whole box sits above half the
+    // wall height; the 0.4 m ambient motes are allowed.
+    const floating = arena => arena.objects.filter(object => {
+        if (!object.isMesh || object.userData?.mapArt || object.userData?.backdrop) return false;
+        const box = new THREE.Box3().setFromObject(object);
+        const size = box.getSize(new THREE.Vector3());
+        return !box.isEmpty() && box.min.y > arena.wallHeight * 0.5 && Math.max(size.x, size.y, size.z) > 1;
+    }).length;
+    const quarry = new Arena(makeRenderer('medium'), 'stonecut_quarry');
+    assert.equal(floating(quarry), 0, 'no perimeter banners or light strips');
+    quarry.clearMap();
+    const beach = new Arena(makeRenderer('medium'), 'beach');
+    assert.ok(floating(beach) > 0, 'other maps keep their wall decor');
+    beach.clearMap();
 });
 
 test('harbor wet ground reflects a painted environment that clearMap drops', () => {

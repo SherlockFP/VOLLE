@@ -6,7 +6,7 @@ import { Ball, chargeProfile, CHARGE_OVERCHARGE_SECONDS, ballHeatLevel, BALL_HEA
 import { Bot, BOT_FALL_GRAVITY } from './bot.js';
 import { Scoreboard } from './scoreboard.js';
 import { calcDamage, missRampDamage } from './characters.js';
-import { Arena, isFallDeathPosition } from './arena.js';
+import { Arena, isFallDeathPosition, resolveMapId } from './arena.js';
 import { Juice } from './juice.js';
 import { applyMode, GAME_MODES } from './gamemodes.js';
 import { ChaosManager, CHAOS_MODES } from './chaos.js';
@@ -1586,6 +1586,7 @@ startGame(skipPreGame = false, matchId = null) {
     // Rebuild the arena as a different map (called from the lobby).
 selectMap(mapId) {
     if (this.state !== STATES.LOBBY && this.state !== STATES.MENU) return;
+    mapId = resolveMapId(mapId);
     if (this._rallyDuel) mapId = normalizeRallyDuelMap(mapId);
         if (this.arena.mapId === mapId) return;
         this.arena.rebuild(mapId);

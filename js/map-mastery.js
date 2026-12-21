@@ -17,7 +17,10 @@ export function normalizeMapMastery(value) {
         if (!MAP_ID.test(id)) continue;
         const games = Math.max(0, Math.floor(Number(entry?.games) || 0));
         const wins = Math.min(games, Math.max(0, Math.floor(Number(entry?.wins) || 0)));
-        if (games) out[id] = { games, wins };
+        if (!games) continue;
+        const key = id === 'minecraft' ? 'stonecut_quarry' : id; // renamed map (js/arena.js MAP_ID_ALIASES)
+        const prev = out[key];
+        out[key] = prev ? { games: prev.games + games, wins: prev.wins + wins } : { games, wins };
     }
     return out;
 }

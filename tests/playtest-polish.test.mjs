@@ -73,7 +73,8 @@ test('in-court props are always on in matches and follow the host on clients', a
         assert.equal(rollMapProps(() => 0.999999), true);
     }
     assert.match(arenaSrc, /if \(this\.propsEnabled\) \{\s*this\.buildGameplayLayout\(\);\s*this\.buildParkour\(\);\s*\}/);
-    assert.match(arenaSrc, /if \(this\.propsEnabled\) this\.buildParkour\(\);/);
+    // Every map (the old voxel map included) builds through that one path now.
+    assert.doesNotMatch(arenaSrc, /buildMinecraft/);
     assert.match(game, /if \(!this\.network\?\.connected \|\| this\.network\.isHost\) \{\s*const weatherSeed = Math\.floor\(Math\.random\(\) \* 1e9\);\s*this\.arena\.weatherSeed = weatherSeed;\s*if \(this\.arena\.setPropsEnabled\?\.\(rollMapProps\(\)\) !== true\) this\.arena\.setWeatherSeed\?\.\(weatherSeed\);/);
     assert.match(game, /props: this\.arena\?\.propsEnabled !== false,\s*weatherSeed: Number\.isFinite\(this\.arena\?\.weatherSeed\) \? this\.arena\.weatherSeed : 0,/);
     // Clients adopt the host's weather seed (re-roll in place unless the arena was rebuilt).

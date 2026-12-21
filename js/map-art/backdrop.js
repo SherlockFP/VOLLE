@@ -452,11 +452,6 @@ const TREES = {
         b.add(new THREE.CylinderGeometry(0.28, 0.28, 1.4, 6), -0.8, 3, 0, { rz: Math.PI / 2, color: 0x4f7a3a });
         b.add(new THREE.CylinderGeometry(0.28, 0.28, 1.4, 6), -1.4, 3.6, 0, { color: 0x4f7a3a });
     },
-    blocky: b => {
-        b.add(new THREE.BoxGeometry(1, 5, 1), 0, 2.5, 0, { color: 0x6b4a2a });
-        b.add(new THREE.BoxGeometry(5, 3, 5), 0, 6, 0, { color: 0x3f8a2a });
-        b.add(new THREE.BoxGeometry(3, 2, 3), 0, 8.5, 0, { color: 0x4a9a32 });
-    }
 };
 
 function treeTransforms(ctx, spots, { scale = [0.9, 1.5], tint = null } = {}) {
@@ -1093,27 +1088,34 @@ const THEMES = {
         instancedProps(ctx, kelp, kelps, 'kelp', hazed(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide }), ctx.haze));
     },
 
-    voxel(ctx) {
-        groundRing(ctx, { color: patchy(ctx, [0x6aa84a, 0x7cb342, 0x5a9a3a, 0x8ac04f], 0.04) });
+    // Worked-out quarry country: hills cut into 4 m benches (limestone faces,
+    // dusty tops), a few cypress on the far rims.
+    quarry(ctx) {
+        groundRing(ctx, { color: patchy(ctx, [0xcbbd9e, 0xd6c8a8, 0xbfae8c, 0xc4b597], 0.03) });
         const cell = ctx.low ? 18 : 12;
         const extent = Math.max(ctx.reach + 300, ctx.outer * 0.5);
         const cols = [];
-        const stone = 0x8a8a8a;
+        const benches = [0xd2c4a2, 0xbfae8a, 0xa89a80, 0xc8b894];
         for (let x = -extent; x <= extent; x += cell) {
             for (let z = -extent; z <= extent; z += cell) {
                 const r = Math.hypot(x, z);
-                if (r > extent || !ctx.clear(x, z, cell * 0.8 + 10)) continue;
+                if (r > extent || !ctx.clear(x, z, cell * 1.2 + 10)) continue;
                 const rise = smoothstep(ctx.reach + 20, ctx.reach + 260, r);
                 const n = ctx.noise(x * 0.012, z * 0.012) * 0.75 + ctx.noise(x * 0.04, z * 0.04) * 0.25;
                 const h = Math.floor((n * n * 90 * rise + rise * 8) / 4) * 4;
                 if (h < 4) continue;
-                const color = h > 64 ? 0xf4f7fa : h > 44 ? stone : h > 8 ? 0x5f9a3a : 0xd9c78a;
-                cols.push({ x, y: h / 2 - 0.06, z, sx: cell, sy: h, sz: cell, color });
+                const color = benches[(h / 4) % benches.length];
+                // Jittered, turned and resized slabs: worked rock benches, not a block grid.
+                const sx = cell * (0.9 + ctx.rng() * 0.6);
+                const sz = cell * (0.9 + ctx.rng() * 0.6);
+                const jx = (ctx.rng() - 0.5) * cell * 0.7;
+                const jz = (ctx.rng() - 0.5) * cell * 0.7;
+                cols.push({ x: x + jx, y: h / 2 - 0.06, z: z + jz, sx, sy: h, sz, ry: ctx.rng() * Math.PI, color });
             }
         }
-        instancedProps(ctx, templateGeometry(b => b.add(new THREE.BoxGeometry(1, 1, 1), 0, 0, 0, { color: 0xffffff })), cols, 'voxels');
+        instancedProps(ctx, templateGeometry(b => b.add(new THREE.BoxGeometry(1, 1, 1), 0, 0, 0, { color: 0xffffff })), cols, 'benches');
         if (ctx.low) return;
-        forest(ctx, 'blocky', 60, { min: 6, max: 80 });
+        forest(ctx, 'cypress', 40, { min: 40, max: 160 }, { scale: [0.9, 1.4] });
     },
 
     highlands(ctx) {

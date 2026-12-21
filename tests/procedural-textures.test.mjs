@@ -35,7 +35,7 @@ const {
 // against the key map types, not the full list.
 const TEST_MAPS = {
     beach: { hasOcean: true },
-    minecraft: { isMinecraft: true },
+    stonecut_quarry: { isQuarry: true },
     dojo: { isDojo: true },
     colosseum: { isColosseum: true },
     volcano: { isVolcano: true },

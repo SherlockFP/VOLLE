@@ -1,7 +1,7 @@
 // console.js — Source Engine-style in-game console. Toggle with `~`.
 // Host (lobby creator) can change game vars via commands.
 import { GAME_MODES } from './gamemodes.js';
-import { MAPS } from './arena.js';
+import { MAPS, resolveMapId } from './arena.js';
 
 // Persists through the store so the framing survives reloads (applied on boot in main.js).
 function setViewmodelOption(game, key, raw, log) {
@@ -135,7 +135,7 @@ export const COMMANDS = {
         hostOnly: true,
         args: '<mapid>',
         run: (game, args, log) => {
-            const id = args[0];
+            const id = resolveMapId(args[0]);
             const visibleMaps = Object.keys(MAPS).filter(mapId => !MAPS[mapId]?.hiddenFromRotation);
             if (!MAPS[id] || MAPS[id].hiddenFromRotation) { log(`Unknown map: ${id}. Try: ${visibleMaps.join(', ')}`); return false; }
             game.selectMap(id);
