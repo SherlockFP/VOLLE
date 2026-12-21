@@ -12,6 +12,7 @@ import { MAP_PACKS, packTable, packDisplayName, createMapDynamics } from './map-
 export const ARENA_PRESENTATION_PROFILES = Object.freeze({
     ...packTable('presentation'),
     default: Object.freeze({ exposure: 1.10, sun: 1.80, bloomRadius: 0.22, bloomThreshold: 0.78 }),
+    cloud: Object.freeze({ exposure: 0.98, sun: 1.9, bloomRadius: 0.16, bloomThreshold: 0.86 }),
     // Keep the open court vivid without bleaching the ball, players, or net into
     // the bright horizon. Strength remains quality-owned (including low=off).
     beach_open: Object.freeze({ exposure: 0.98, sun: 1.70, bloomRadius: 0.16, bloomThreshold: 0.84 }),
@@ -191,8 +192,11 @@ export const MAPS = {
     cloud: {
         name: '☁️ Cloud Realm',
         courtWidth: 120, courtLength: 132, wallHeight: 21, ceilingHeight: 29,
-        floorRed: 0xffd8e8, floorBlue: 0xd8e8ff, wallColor: 0xffffff,
-        skyTop: 0xaaddff, skyBottom: 0xffeef8, fogColor: 0xffeef8,
+        // Warm dusk-pastel sky and coloured shrine stone so a pale ball and both
+        // teams never melt into white-on-white (docs/MAP_REVIEW.md).
+        floorRed: 0xb4566e, floorBlue: 0x5872b8, wallColor: 0xd6c2ee,
+        skyTop: 0x4f7fd6, skyBottom: 0xffd2b8, fogColor: 0xf0c8c4,
+        teamCourt: { lightness: 0.3 },
         hasOcean: false, hasGlass: true, isCloud: true, size: 'large',
         lowGravity: true, weather: 'clear', openSides: true,
     },
@@ -703,6 +707,13 @@ function mirrorXZ(x, z, entry) {
     return out;
 }
 
+// Cloud Realm: grey garden stone -> coral shrine stone, violet roofs, teal moss.
+const CLOUD_SHRINE_PALETTE = Object.freeze({
+    0xa8a498: 0xe2927c, 0x9c988c: 0xc9776a, 0x8f8b80: 0x6a58b0,
+    0x8c8a80: 0x8f78c0, 0xd8d2c0: 0xffdca8, 0x7f8a86: 0x9c86cf, 0x8e8a80: 0xb59ae0, 0x747c78: 0x7c68b4,
+    0x4f7a3a: 0x4fb3a0, 0xe8e2d6: 0xf0b48c, 0x5a5e60: 0x6a58b0, 0x3e6a34: 0x3f9a8a, 0xffffff: 0xffd35a
+});
+
 const GAMEPLAY_LAYOUTS = {
     // Pillars: the centre lane stays open; a net quartet, wing pair and back-flank
     // pair per half give brief cover and bank-shot angles, never a wall.
@@ -859,16 +870,27 @@ const GAMEPLAY_LAYOUTS = {
             ...mirrorXZ(36, 30, { halfWidth: 1.7, halfDepth: 3.4, height: 2.8, style: 'cargo' })
         ]
     }),
-    // Cloud Realm: sky shrines — stone lanterns ring the centre, cloud-rock
-    // rockeries on the wings, low planters in front of each back line.
-    cloud: () => ({
-        idea: 'sky-shrines',
-        columns: mirrorXZ(14, 12, { radius: 1, height: 2.6, style: 'stone-lantern', lowCover: true }),
-        blocks: [
-            ...mirrorXZ(42, 30, { halfWidth: 2.2, halfDepth: 1.6, height: 1.7, style: 'rockery' }),
-            ...mirrorXZ(12, 34, { halfWidth: 3, halfDepth: 0.8, height: 1.3, style: 'planter' })
-        ]
-    }),
+    // Cloud Realm: sky shrines — coral stone lanterns frame the net, cloud-rock
+    // cover splits each half into a centre and two mid lanes, two-step shrine
+    // terraces (1.1 m / 2.2 m) give the wings a height option, planters screen
+    // the back line. Shared stone styles are recoloured via `palette`.
+    cloud: () => {
+        const palette = CLOUD_SHRINE_PALETTE;
+        return {
+            idea: 'sky-shrines',
+            columns: [
+                ...mirrorXZ(14, 10, { radius: 1, height: 2.6, style: 'stone-lantern', lowCover: true, palette }),
+                ...mirrorXZ(50, 6, { radius: 1, height: 2.6, style: 'stone-lantern', lowCover: true, palette })
+            ],
+            blocks: [
+                ...mirrorXZ(19, 29, { halfWidth: 2.2, halfDepth: 1.6, height: 1.7, style: 'rockery', palette }),
+                ...mirrorXZ(40, 21, { halfWidth: 3.5, halfDepth: 3, height: 1.1, style: 'sky-dais', palette }),
+                ...mirrorXZ(47, 21, { halfWidth: 3.5, halfDepth: 3, height: 2.2, style: 'sky-dais', palette }),
+                ...mirrorXZ(49, 40, { halfWidth: 2.2, halfDepth: 1.6, height: 1.7, style: 'rockery', palette }),
+                ...mirrorXZ(9, 35, { halfWidth: 3, halfDepth: 0.8, height: 1.3, style: 'planter', palette })
+            ]
+        };
+    },
     // Dojo: a small garden court — lanterns by the net, censers on the
     // wings and hedge planters screening the back corners.
     dojo: () => ({
@@ -905,7 +927,7 @@ const LANDMARK_PROP_STYLES = new Set([
     'stall', 'crate-stack', 'cart', 'well',
     'container', 'container-stack', 'jersey', 'pallet',
     'bunker', 'field-crate', 'berm', 'mast',
-    'stone-lantern', 'rockery', 'planter', 'censer'
+    'stone-lantern', 'rockery', 'planter', 'censer', 'sky-dais'
 ]);
 
 // Ball radius the honest-top low-cover colliders are tuned for (js/ball.js).
@@ -1146,7 +1168,7 @@ export const PARKOUR_THEMES = Object.freeze({
     colosseum: { style: 'stone', body: 0xd8c7a0, cap: 0xf0e0c0 },
     volcano: { style: 'stone', body: 0x3a2a26, cap: 0xff6a1a, glow: true, anchor: { x: 20, z: 7 } },
     ice: { style: 'ice', body: 0x9fd4f0, cap: 0xe8f7ff },
-    cloud: { style: 'pad', body: 0xe8f0ff, cap: 0xffe38a, glow: true },
+    cloud: { style: 'pad', body: 0xc9776a, cap: 0xffd35a, glow: true },
     jungle: { style: 'wood', body: 0x5a4026, cap: 0x5fae4a },
     cyber: { style: 'pad', body: 0x14202e, cap: 0x22ddff, glow: true, anchor: { x: 17, z: 19 } },
     canyon: { style: 'stone', body: 0xa8703f, cap: 0xd0a070 },
@@ -1328,6 +1350,7 @@ registerMapPacks();
 // Sun intensity stays owned by ARENA_PRESENTATION_PROFILES.
 export const MAP_LIGHTING = Object.freeze({
     ...packTable('lighting'),
+    cloud: Object.freeze({ sun: [0.55, 0.5, -0.62], sunColor: 0xffd2a0, hemiSky: 0xb8c8ff, hemiGround: 0xd88a8a, hemiIntensity: 0.7, ambient: 0xb0a4cc, ambientIntensity: 0.56, fogNear: 95, fogFar: 330 }),
     beach_open: Object.freeze({ sun: [-0.55, 0.6, -0.58], sunColor: 0xffe2b8, hemiSky: 0x9fd8ff, hemiGround: 0xf2c78f, hemiIntensity: 0.5, ambient: 0x9fb4d8, ambientIntensity: 0.5, fogNear: 70, fogFar: 240 }),
     industrial: Object.freeze({ sun: [0.35, 0.85, 0.4], sunColor: 0xf2f6ff, hemiSky: 0xdfe8f5, hemiGround: 0x8a8f98, hemiIntensity: 0.55, ambient: 0x9aa8bc, ambientIntensity: 0.55, fogNear: 55, fogFar: 210 }),
     neon: Object.freeze({ sun: [-0.3, 0.7, 0.5], sunColor: 0xd2b4ff, hemiSky: 0x8a6ad8, hemiGround: 0x2a1840, hemiIntensity: 0.5, ambient: 0x6a5a9a, ambientIntensity: 0.55, fogNear: 45, fogFar: 180 }),
@@ -1364,7 +1387,7 @@ export const MAP_SKY_STYLE = Object.freeze({
     // Ember glow along the horizon so the basalt ranges silhouette against it.
     volcano: Object.freeze({ horizonColor: 0x8a2a0c, sun: true, sunColor: 0xff8a50, cloudAmount: 0.62 }),
     ice: Object.freeze({ sun: true, sunColor: 0xffffff, cloudAmount: 0.42 }),
-    cloud: Object.freeze({ sun: true, sunColor: 0xfff4e8, cloudAmount: 0.55 }),
+    cloud: Object.freeze({ horizonColor: 0xffc4a6, sun: true, sunColor: 0xffd9a8, cloudAmount: 0.38 }),
     jungle: Object.freeze({ sun: true, sunColor: 0xfff4c8, cloudAmount: 0.5 }),
     cyber: Object.freeze({ sun: true, sunColor: 0xe8ffff, cloudAmount: 0.22 }),
     canyon: Object.freeze({ sun: true, sunColor: 0xffe2a8, cloudAmount: 0.16 }),
@@ -1488,6 +1511,7 @@ export const MAP_BACKDROPS = Object.freeze({
 export const MAP_ART_IDENTITY = Object.freeze([
     'neon_rooftop', 'sunken_temple', 'orbital_station',
     'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
+    'cloud',
     ...Object.keys(packTable('art'))
 ]);
 export const MAP_ART_POLISH = Object.freeze([
@@ -1681,7 +1705,6 @@ export class Arena {
         this.buildCustomProps();
         this.buildLights();
         if (this.config.hasOcean) this.buildOcean();
-        if (this.config.isCloud) this.buildStars();
         if (this.config.isSpace) this.buildSpaceMap();
         if (this.config.isNeon) this.buildNeon();
         if (this.config.isDojo) this.buildDojoProps();
@@ -1690,7 +1713,6 @@ export class Arena {
         if (this.config.isIce) this.buildIceProps();
         if (this.config.isJungle) this.buildJungleProps();
         if (this.config.isCyber) this.buildCyberProps();
-        if (this.config.isCloud) this.buildCloudProps();
         if (this.config.isBeachOpen) {
             this.buildBeachOpenProps();
             this.buildBeachPresentationProps();
@@ -2462,86 +2484,6 @@ export class Arena {
             holo.position.set(side * (this.courtWidth/2 + 3), 4 + (i % 3) * 3, (i / 7 - 0.5) * this.courtLength);
             holo.rotation.y = Math.PI / 2;
             this.add(holo);
-        }
-    }
-
-    buildCloudProps() {
-        const halfW = this.courtWidth / 2;
-        const halfL = this.courtLength / 2;
-
-        // 1. Cloud floor — overlapping sphere clusters at y=0 for puffy cloud tops
-        const floorCloudMat = new THREE.MeshBasicMaterial({
-            color: 0xffffff, transparent: true, opacity: 0.85
-        });
-        const floorCloudMatLight = new THREE.MeshBasicMaterial({
-            color: 0xddeeff, transparent: true, opacity: 0.6
-        });
-        for (let i = 0; i < 70; i++) {
-            const r = 2 + Math.random() * 3;
-            const geo = new THREE.SphereGeometry(r, 7, 7);
-            const mat = i % 3 === 0 ? floorCloudMatLight : floorCloudMat;
-            const c = new THREE.Mesh(geo, mat);
-            c.position.set(
-                (Math.random() - 0.5) * (this.courtWidth + 10),
-                Math.random() * 0.4,
-                (Math.random() - 0.5) * (this.courtLength + 10)
-            );
-            c.scale.y = 0.35 + Math.random() * 0.25;  // flatten for cloud top look
-            this.add(this._passThrough(c)); // the cloud "floor": soft, walked through
-        }
-
-        // 2. Subtle white/blue glow underneath the floor
-        const glowMat = new THREE.MeshBasicMaterial({
-            color: 0xaaccff, transparent: true, opacity: 0.12,
-            side: THREE.DoubleSide
-        });
-        const glow = new THREE.Mesh(
-            new THREE.PlaneGeometry(this.courtWidth + 30, this.courtLength + 30),
-            glowMat
-        );
-        glow.rotation.x = -Math.PI / 2;
-        glow.position.y = -0.5;
-        this.add(glow);
-
-        // 3. Large cloud formations outside court bounds
-        const bigCloudMat = new THREE.MeshBasicMaterial({
-            color: 0xffffff, transparent: true, opacity: 0.45
-        });
-        const positions = [
-            [-halfW - 14, -halfL - 10], [halfW + 14, -halfL - 10],
-            [-halfW - 14, halfL + 10], [halfW + 14, halfL + 10]
-        ];
-        positions.forEach(([cx, cz]) => {
-            for (let j = 0; j < 6; j++) {
-                const r = 3 + Math.random() * 6;
-                const geo = new THREE.SphereGeometry(r, 7, 7);
-                const c = new THREE.Mesh(geo, bigCloudMat);
-                c.position.set(
-                    cx + (Math.random() - 0.5) * 14,
-                    6 + Math.random() * 12,
-                    cz + (Math.random() - 0.5) * 14
-                );
-                this.add(c);
-            }
-        });
-
-        // 4. Distant floating clouds at various heights
-        for (let i = 0; i < 24; i++) {
-            const r = 1.5 + Math.random() * 4;
-            const geo = new THREE.SphereGeometry(r, 6, 6);
-            const mat = new THREE.MeshBasicMaterial({
-                color: 0xffffff, transparent: true, opacity: 0.2 + Math.random() * 0.2
-            });
-            const c = new THREE.Mesh(geo, mat);
-            const angle = Math.random() * Math.PI * 2;
-            const dist = 25 + Math.random() * 70;
-            c.position.set(
-                Math.cos(angle) * dist,
-                10 + Math.random() * 40,
-                Math.sin(angle) * dist
-            );
-            c.scale.set(1, 0.6 + Math.random() * 0.3, 1);
-            this.add(c);
         }
     }
 
@@ -3620,6 +3562,7 @@ export class Arena {
         const S = isColumn ? entry.radius : Math.min(entry.halfWidth, entry.halfDepth);
         const face = z === 0 ? 1 : -Math.sign(z);
         const put = (key, u, y, v, su, sy, sv, color, rot = {}) => {
+            color = entry.palette?.[color] ?? color;
             let list = parts.get(key);
             if (!list) parts.set(key, list = []);
             const fv = v * (alongX ? face : Math.sign(x) === 0 ? 1 : -Math.sign(x));
@@ -3678,6 +3621,17 @@ export class Arena {
                 put('box', 0, 2.1, 0, 2 * L - 0.4, 0.14, 0.14, 0x6b4a2a);
                 put('box', 0, 1.85, 0, 0.03, 0.4, 0.03, 0xc8b48a);
                 put('cyl', 0, 1.5, 0, 0.45, 0.45, 0.45, 0x6b4a2a);
+                break;
+            }
+            case 'sky-dais': {
+                // Cloud Realm shrine terrace: stone block, cream slab top, gold
+                // band and two cloud-swirl medallions on the net face.
+                const h = entry.height;
+                put('box', 0, (h - 0.12) / 2, 0, 2 * L - 0.08, h - 0.12, 2 * S - 0.08, 0xe2927c);
+                put('box', 0, h - 0.06, 0, 2 * L, 0.12, 2 * S, 0xffe6c4);
+                put('box', 0, h - 0.24, 0, 2 * L - 0.02, 0.1, 2 * S - 0.02, 0xffc84a);
+                put('box', 0, 0.09, 0, 2 * L, 0.18, 2 * S, 0x6a58b0);
+                for (const u of [-L * 0.5, L * 0.5]) put('cyl', u, h * 0.48, S - 0.05, 0.7, 0.1, 0.7, 0xfff0dc, { axis: 'v' });
                 break;
             }
             case 'container':
@@ -6308,25 +6262,6 @@ varying float vNearFade;`)
                 );
                 m.rotation.x = Math.PI / 3;
                 this.add(m);
-            }
-        }
-        if (c.isCloud) {
-            // 8 fluffy sphere clusters above floor
-            const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 });
-            for (let i = 0; i < 8; i++) {
-                const cluster = new THREE.Group();
-                for (let j = 0; j < 3; j++) {
-                    const r = 0.4 + Math.random() * 0.4;
-                    const s = new THREE.Mesh(new THREE.SphereGeometry(r, 6, 6), mat);
-                    s.position.set((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.8);
-                    cluster.add(s);
-                }
-                cluster.position.set(
-                    (Math.random() - 0.5) * this.courtWidth * 0.6,
-                    0.3 + Math.random() * 0.5,
-                    (Math.random() - 0.5) * this.courtLength * 0.6
-                );
-                this.add(this._passThrough(cluster)); // cloud puffs
             }
         }
         if (c.isNeon) {

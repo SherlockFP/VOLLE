@@ -47,7 +47,7 @@ marked "improve next".
 | colosseum | Arena-ruins layout (new): columns, stumps, fallen drums | Warm stone, readable | 125 -> 43 | 271 -> 237 | keep (improved) |
 | volcano | Flagship: net vents + lava hazard zones | Best mood: red sky, volcano landmark | 157 -> 70 | 246 -> 187 | keep |
 | ice | Open box, few props | Fog very white, far court washes out | 133 -> 41 | 222 -> 250 | improve next: layout + fog |
-| cloud | Sky-shrines layout (new) | White-on-white, low contrast for a white/pale ball | 227 -> 95 | 281 -> 215 | keep (improved); tune palette |
+| cloud | Sky-shrines v2: net lanterns, cloud-rock mid-lane cover, two-step shrine terraces (1.1/2.2 m) on the wings, back planters | Reworked: warm dusk sky, coral/violet shrine stone, darker team court, Sky Gates + floating shrine islands + halo (js/map-art/rework-cloud.js); in-court cloud puffs removed | 95 -> 51 (scene graph) | phone in-match 438 -> 356 (medium), 412 -> 336 (low) | keep (reworked) |
 | jungle | Open box, random props | Hazy green, little landmark | 106 -> 43 | 304 -> 220 | improve next |
 | cyber | Data-pylons layout (new) | Teal skyline, clean | 125 -> 54 | 300 -> 201 | keep (improved) |
 | canyon | Wide (163 m) court, boulders | Desert mesas, warm | 91 -> 40 | 261 -> 168 | keep; widest map |
