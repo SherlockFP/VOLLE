@@ -909,6 +909,7 @@ const GAMEPLAY_LAYOUTS = {
             ...mirrorXZ(18, 9, { halfWidth: 1.1, halfDepth: 1.1, height: 5, style: 'root-pillar' }),
             ...mirrorXZ(14, 9, { halfWidth: 5.1, halfDepth: 0.9, bottom: 3.6, height: 5, style: 'root-lintel' }),
             ...mirrorXZ(30, 12, { halfWidth: 4.5, halfDepth: 0.8, height: 1.4, style: 'jungle-log' }),
+            ...mirrorXZ(22, 47, { halfWidth: 4.5, halfDepth: 0.8, height: 1.4, style: 'jungle-log' }),
             ...mirrorXZ(7, 27, { halfWidth: 2.6, halfDepth: 0.7, height: 2.2, style: 'ruin-wall' }),
             ...mirrorXZ(44, 30, { halfWidth: 3.2, halfDepth: 3.2, height: 2.6, style: 'ruin-plinth' }),
             ...mirrorXZ(39.8, 30, { halfWidth: 1, halfDepth: 1.6, height: 1.3, style: 'ruin-step' })
@@ -3673,7 +3674,7 @@ export class Arena {
             case 'jungle-log': {
                 const d = 2 * S - 0.24;
                 put('cyl', 0, d / 2, 0, d, 2 * L - 0.2, d, 0x6b4a2e, { axis: 'u' });
-                for (const su of [-1, 1]) put('cyl', su * (L - 0.12), d / 2, 0, d - 0.2, 0.06, d - 0.2, 0xc9a26a, { axis: 'u' });
+                for (const su of [-1, 1]) put('cyl', su * (L - 0.08), d / 2, 0, d - 0.2, 0.06, d - 0.2, 0xc9a26a, { axis: 'u' });
                 put('box', -1.4, d - 0.06, 0, 2.6, 0.12, d * 0.5, 0x6fae45);
                 put('box', 2.3, d - 0.07, 0, 1.4, 0.1, d * 0.4, 0x6fae45);
                 for (const u of [-0.6, 0.8, 1.6]) put('cyl', u, d * 0.55, S - 0.2, 0.42, 0.07, 0.42, 0xe39a3a);
@@ -3685,8 +3686,8 @@ export class Arena {
                 put('box', -(L - 0.85), 1.7, 0, 1.7, 1.0, 2 * S - 0.1, 0xc4b998);
                 put('box', 0.05, 1.55, 0, 1.6, 0.7, 2 * S - 0.1, 0xdcd2b0);
                 put('box', L - 0.85, 1.62, 0, 1.6, 0.85, 2 * S - 0.1, 0xc4b998);
-                put('box', 0.05, 0.7, S - 0.01, 0.9, 0.42, 0.04, 0x5ff2d0);
-                [-2.0, -0.4, 1.3].forEach((u, k) => put('box', u, 1.2 - k * 0.1, S - 0.03, 0.1, 1.5 - k * 0.2, 0.05, 0x3f7a2c));
+                put('box', 0.05, 0.7, S - 0.01, 0.9, 0.42, 0.08, 0x5ff2d0);
+                [-2.0, -0.4, 1.3].forEach((u, k) => put('box', u, 1.2 - k * 0.1, S - 0.005, 0.1, 1.5 - k * 0.2, 0.05, 0x3f7a2c));
                 break;
             }
             // Stepped shrine platform: the height option on each back wing.
@@ -3694,14 +3695,14 @@ export class Arena {
                 put('box', 0, 1.1, 0, 2 * L, 2.2, 2 * S, 0xa39a7c);
                 put('box', 0, 2.4, 0, 2 * L - 0.3, 0.4, 2 * S - 0.3, 0xdcd2b0);
                 put('box', 0, 1.6, 0, 2 * L + 0.04, 0.24, 2 * S + 0.04, 0x8a8166);
-                for (const u of [-1.6, 0, 1.6]) for (const sv of [-1, 1]) put('box', u, 0.9, sv * (S - 0.005), 0.55, 0.55, 0.04, 0x5ff2d0);
+                for (const u of [-1.6, 0, 1.6]) for (const sv of [-1, 1]) put('box', u, 0.9, sv * (S - 0.01), 0.55, 0.55, 0.08, 0x5ff2d0);
                 for (const su of [-1, 1]) for (const sv of [-1, 1]) put('cyl', su * (L - 0.2), 1.0, sv * (S - 0.2), 0.5, 2.0, 0.5, 0x6fae45);
                 break;
             }
             // Step block up to the plinth.
             case 'ruin-step': {
                 put('box', 0, 0.65, 0, 2 * L, 1.3, 2 * S, 0xc4b998);
-                put('box', 0, 1.27, 0, 2 * L - 0.2, 0.06, 2 * S - 0.2, 0xdcd2b0);
+                put('box', 0, 1.3, 0, 2 * L - 0.2, 0.06, 2 * S - 0.2, 0xdcd2b0);
                 break;
             }
             // Shrine idol (round collider): full cover on the back wings, its

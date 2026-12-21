@@ -48,7 +48,7 @@ marked "improve next".
 | volcano | Flagship: net vents + lava hazard zones | Best mood: red sky, volcano landmark | 157 -> 70 | 246 -> 187 | keep |
 | ice | Open box, few props | Fog very white, far court washes out | 133 -> 41 | 222 -> 250 | improve next: layout + fog |
 | cloud | Sky-shrines layout (new) | White-on-white, low contrast for a white/pale ball | 227 -> 95 | 281 -> 215 | keep (improved); tune palette |
-| jungle | River-shrine layout (reworked 2026-12-20): root arches over the net wings, fallen logs by the ford, shrine walls, stepped plinths (1.3 / 2.6 m), idols; court shrunk to 104x118 | Falls cliff + Great Tree with rope platforms (js/map-art/rework-jungle.js), sandstone ruins on red/blue floors, river + slow pools painted on the court, less haze, rain only (no storm) | 106 -> 43 | 304 -> 220 | keep (reworked) |
+| jungle | River-shrine layout (reworked 2026-12-20): root arches over the net wings, fallen logs by the ford and behind the spawns, shrine walls, stepped plinths (1.3 / 2.6 m), idols; court shrunk to 104x118 | Falls cliff + Great Tree with rope platforms (js/map-art/rework-jungle.js), sandstone ruins on red/blue floors, river + slow pools painted on the court, less haze, rain only (no storm) | 106 -> 43 | 304 -> 220 | keep (reworked) |
 | cyber | Data-pylons layout (new) | Teal skyline, clean | 125 -> 54 | 300 -> 201 | keep (improved) |
 | canyon | Wide (163 m) court, boulders | Desert mesas, warm | 91 -> 40 | 261 -> 168 | keep; widest map |
 | pillar | Flagship: bank pillars | Neutral stone | 101 -> 39 | 299 -> 260 | keep |
