@@ -271,6 +271,7 @@ export const MAPS = {
         skyTop: 0x6fa4d8, skyBottom: 0xf0e4cc, fogColor: 0xe4d8c2,
         floorMaterial: { roughness: 0.8, metalness: 0.02, emissiveIntensity: 0.05 },
         hasOcean: false, hasGlass: false, isQuarry: true, openAir: true, size: 'medium', weather: 'clear',
+        wallDecor: false, // walls are invisible: no perimeter banners or light strips floating in the air
         ambientParticles: 'dust',
         callouts: Object.freeze(['Derrick', 'Terrace', 'Cribs', 'Carts', 'Ashlar', 'Bench', 'Saw', 'Scree']),
         spectator: {
@@ -4426,6 +4427,7 @@ export class Arena {
         const banMatBlue = new THREE.MeshBasicMaterial({ color: blue, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
         const banY = this.wallHeight - banH / 2 - 1;
         // Back walls: red back at -halfL, blue back at +halfL
+        if (c.wallDecor !== false) { // body not re-indented to keep the diff small
         [[0, -halfL, banMatRed, 0], [0, halfL, banMatBlue, Math.PI]].forEach(([x, z, mat, rot]) => {
             const b = new THREE.Mesh(banGeo, mat);
             b.position.set(x, banY, z);
@@ -4441,6 +4443,7 @@ export class Arena {
                 this.add(f);
             });
         });
+        }
 
         // --- 2. Floor markings: team zone rings + subtle center accent ---
         const zoneMatRed = new THREE.MeshBasicMaterial({ color: red, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
@@ -4552,6 +4555,7 @@ export class Arena {
 
         // --- 4. Wall light strips (glowing, team-colored) ---
         // Warm on red side, cool on blue side. 2-3 strips per wall.
+        if (c.wallDecor !== false) { // body not re-indented to keep the diff small
         const stripMatWarm = new THREE.MeshBasicMaterial({ color: 0xff7744 });
         const stripMatCool = new THREE.MeshBasicMaterial({ color: 0x44aaff });
         const stripTopY = this.wallHeight - 0.5;
@@ -4572,6 +4576,7 @@ export class Arena {
                 this.add(s);
             });
         });
+        }
 
         // --- 5. Floating ambient particles (theme-colored, gentle bobbing) ---
         // Placed around court edges, never center. Updated in update().

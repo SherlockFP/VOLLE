@@ -14,3 +14,15 @@
 - Not done: desktop 1280x720 browser shots (headless renderer OOM-killed under the
   shared memory limit while 7 agents ran browsers).
 - Stored `mapMastery.minecraft` folds into `stonecut_quarry` (js/map-mastery.js).
+
+## Playtest pass (same day)
+- Fixed: the generic wall banners and light strips floated at 10-17 m (walls are
+  invisible); `wallDecor: false` on the map skips them in `buildProps` (test in
+  tests/map-art.test.mjs). Other maps still have them: same floating look on
+  every open-air map, worth a shared fix later.
+- Fixed: z-fighting on crib tops, cart rims and the yellow step/terrace noses.
+- Backdrop `quarry` slabs are jittered, turned and resized so the hills stop
+  reading as a voxel grid.
+- Desktop 1280x720 now measured: ~83 calls/frame (arena ~77). Phone arena ~69.
+- Legacy `minecraft` id checked in the browser: selectMap('minecraft') opens
+  stonecut_quarry.

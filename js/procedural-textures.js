@@ -11,7 +11,7 @@
 // determinism is assertable under `node --test` where there is no canvas and no WebGL.
 import * as THREE from 'three';
 
-// 8 blocks per tile keeps the Minecraft-adjacent read: with the repeat values arena.js
+// 8 blocks per tile keeps a chunky tiled read: with the repeat values arena.js
 // derives from court size, one block lands on roughly one world unit.
 export const BLOCKS_PER_TILE = 8;
 

@@ -243,7 +243,7 @@ function skinBlock(b, block, rng) {
     const alongX = hw >= hd;
     if (skin === 'crib') {
         // Timber crib: a gravel core behind interlocking log courses.
-        b.add(box(w - 0.04, h, d - 0.04), x, h / 2, z, { color: 0x8c8474, ...tile(w, h) });
+        b.add(box(w - 0.04, h - 0.08, d - 0.04), x, (h - 0.08) / 2, z, { color: 0x8c8474, ...tile(w, h) }); // under the cap: no coplanar top
         const course = h / 10;
         for (let i = 0; i < 10; i++) {
             const y = course * (i + 0.5);
@@ -261,7 +261,7 @@ function skinBlock(b, block, rng) {
             b.add(box(alongX ? len + 2 : 0.1, 0.1, alongX ? 0.1 : len + 2), x + (alongX ? 0 : off * hw * 2), 0.05, z + (alongX ? off * hd * 2 : 0), { color: STEEL });
         }
         b.add(box(w, h - 0.3, d), x, (h - 0.3) / 2, z, { color: 0x8a5a3a });
-        b.add(box(w + 0.04, 0.16, d + 0.04), x, h - 0.38, z, { color: STEEL });
+        b.add(box(w + 0.04, 0.16, d + 0.04), x, h - 0.39, z, { color: STEEL }); // rim top 1 cm under the tub top
         b.add(box(w + 0.04, 0.16, d + 0.04), x, 0.3, z, { color: STEEL });
         for (let k = 0; k < 6; k++) {
             const u = (rng() - 0.5) * (alongX ? w : d) * 0.6;
@@ -286,6 +286,6 @@ function skinBlock(b, block, rng) {
     }
     // Safety-yellow nose on the net-facing edge of every walkable top.
     if (skin === 'terrace' || skin === 'step') {
-        b.add(box(w + 0.04, 0.08, 0.3), x, h - 0.04, z - Math.sign(z) * (d / 2 - 0.13), { color: YELLOW });
+        b.add(box(w + 0.04, 0.08, 0.3), x, h - 0.03, z - Math.sign(z) * (d / 2 - 0.13), { color: YELLOW }); // 1 cm proud of the top
     }
 }

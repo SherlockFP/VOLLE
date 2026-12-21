@@ -1099,13 +1099,18 @@ const THEMES = {
         for (let x = -extent; x <= extent; x += cell) {
             for (let z = -extent; z <= extent; z += cell) {
                 const r = Math.hypot(x, z);
-                if (r > extent || !ctx.clear(x, z, cell * 0.8 + 10)) continue;
+                if (r > extent || !ctx.clear(x, z, cell * 1.2 + 10)) continue;
                 const rise = smoothstep(ctx.reach + 20, ctx.reach + 260, r);
                 const n = ctx.noise(x * 0.012, z * 0.012) * 0.75 + ctx.noise(x * 0.04, z * 0.04) * 0.25;
                 const h = Math.floor((n * n * 90 * rise + rise * 8) / 4) * 4;
                 if (h < 4) continue;
                 const color = benches[(h / 4) % benches.length];
-                cols.push({ x, y: h / 2 - 0.06, z, sx: cell, sy: h, sz: cell, color });
+                // Jittered, turned and resized slabs: worked rock benches, not a block grid.
+                const sx = cell * (0.9 + ctx.rng() * 0.6);
+                const sz = cell * (0.9 + ctx.rng() * 0.6);
+                const jx = (ctx.rng() - 0.5) * cell * 0.7;
+                const jz = (ctx.rng() - 0.5) * cell * 0.7;
+                cols.push({ x: x + jx, y: h / 2 - 0.06, z: z + jz, sx, sy: h, sz, ry: ctx.rng() * Math.PI, color });
             }
         }
         instancedProps(ctx, templateGeometry(b => b.add(new THREE.BoxGeometry(1, 1, 1), 0, 0, 0, { color: 0xffffff })), cols, 'benches');
