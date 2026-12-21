@@ -38,7 +38,7 @@ const { SPORTS } = await import('../js/sports.js');
 
 const DODGEBALL_MAPS = SPORTS.dodgeball.mapIds;
 // Biomes where snow is believable; everything else may only rain.
-const SNOW_MAPS = new Set(['ice', 'alpine_research', 'dojo', 'crystal', 'minecraft', 'glacier_dam']);
+const SNOW_MAPS = new Set(['ice', 'alpine_research', 'dojo', 'crystal', 'minecraft', 'glacier_dam', 'aurora_observatory']);
 // Enclosed rooms, space and underwater never get weather.
 const DRY_MAPS = new Set(['space', 'circuit_dome', 'esport_arena', 'aquarium', 'museum', 'casino', 'subway',
     'orbital_station', 'atlantis', 'cloud', 'mega_pinball', 'lava', 'sunbaked_bazaar']);

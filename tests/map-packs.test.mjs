@@ -36,7 +36,8 @@ const { SPORTS } = await import('../js/sports.js');
 const { setLanguage } = await import('../js/i18n.js');
 
 const STUB_IDS = ['rail_yard', 'sandstone_citadel', 'ember_foundry', 'skyline_atrium', 'steelframe_site',
-    'lantern_old_town', 'cargo_freighter', 'glacier_dam', 'mesa_speedway', 'hydro_plant'];
+    'lantern_old_town', 'cargo_freighter', 'glacier_dam', 'mesa_speedway', 'hydro_plant',
+    'aurora_observatory'];
 const BUILT_IN = Object.keys(MAPS).filter(id => !MAP_PACK_IDS.includes(id));
 
 function makeRenderer(quality = 'low') {
