@@ -207,13 +207,22 @@ export const MAPS = {
         hasOcean: false, hasGlass: true, isCloud: true, size: 'large',
         lowGravity: true, weather: 'clear', openSides: true,
     },
+    // River shrine: the river crosses the midline (shallow ford, deep slow
+    // pools on the wings) from the Falls (west) to the Great Tree (east).
+    // Cover: GAMEPLAY_LAYOUTS.jungle; scenery: js/map-art/rework-jungle.js.
     jungle: {
         name: '🌴 Jungle',
-        courtWidth: 115, courtLength: 125, wallHeight: 24, ceilingHeight: 33,
-        floorRed: 0x6a8a3a, floorBlue: 0x3a6a5a, wallColor: 0x8a7a5a,
-        skyTop: 0x88cc66, skyBottom: 0xeef8c8, fogColor: 0xddeec0,
+        courtWidth: 104, courtLength: 118, wallHeight: 24, ceilingHeight: 33,
+        floorRed: 0xb5563f, floorBlue: 0x2f6f9a, wallColor: 0xc4b998,
+        skyTop: 0x4f97d0, skyBottom: 0xd8ead2, fogColor: 0xb8d0b4,
+        floorMaterial: { roughness: 0.9, metalness: 0, emissiveIntensity: 0.05 },
         hasOcean: false, hasGlass: false, isJungle: true, size: 'medium', weather: 'rain',
         waterZones: true,
+        gameplay: {
+            mechanics: ['root-arches', 'river-ford', 'shrine-plinths', 'symmetric-spawns'],
+            fallDeathY: -12, symmetric: true
+        },
+        sky: { horizonColor: 0xcfe2c4, sun: true, sunColor: 0xfff2c8, cloudAmount: 0.45 }
     },
     cyber: {
         name: '🤖 Cyber Grid',
@@ -936,6 +945,24 @@ const GAMEPLAY_LAYOUTS = {
         ],
         blocks: mirrorXZ(34, 20, { halfWidth: 4, halfDepth: 1.1, height: 2.2, style: 'fallen' })
     }),
+    // Jungle: a root arch over each net wing (walk under, throw through),
+    // fallen logs flank the ford, a broken shrine wall guards the inner
+    // mid lane, a stepped plinth (step 1.3 m -> deck 2.6 m) is the height
+    // option on each back wing and a shrine idol is full cover behind it.
+    jungle: () => ({
+        idea: 'river-shrine',
+        blocks: [
+            ...mirrorXZ(10, 9, { halfWidth: 1.1, halfDepth: 1.1, height: 5, style: 'root-pillar' }),
+            ...mirrorXZ(18, 9, { halfWidth: 1.1, halfDepth: 1.1, height: 5, style: 'root-pillar' }),
+            ...mirrorXZ(14, 9, { halfWidth: 5.1, halfDepth: 0.9, bottom: 3.6, height: 5, style: 'root-lintel' }),
+            ...mirrorXZ(30, 12, { halfWidth: 4.5, halfDepth: 0.8, height: 1.4, style: 'jungle-log' }),
+            ...mirrorXZ(22, 47, { halfWidth: 4.5, halfDepth: 0.8, height: 1.4, style: 'jungle-log' }),
+            ...mirrorXZ(7, 27, { halfWidth: 2.6, halfDepth: 0.7, height: 2.2, style: 'ruin-wall' }),
+            ...mirrorXZ(44, 30, { halfWidth: 3.2, halfDepth: 3.2, height: 2.6, style: 'ruin-plinth' }),
+            ...mirrorXZ(39.8, 30, { halfWidth: 1, halfDepth: 1.6, height: 1.3, style: 'ruin-step' })
+        ],
+        columns: mirrorXZ(42, 48, { radius: 2, height: 6.4, style: 'idol' })
+    }),
     // Esport Arena: a compact stage — waist barriers either side of the net
     // and cargo cases on the wings; the centre lane stays a clean duel line.
     esport_arena: () => ({
@@ -955,6 +982,8 @@ const LANDMARK_PROP_STYLES = new Set([
     'bunker', 'field-crate', 'berm', 'mast',
     'stone-lantern', 'rockery', 'planter', 'censer'
 ]);
+// Jungle river-shrine cover (js/arena.js _buildLandmarkProp, 'jungle' cases).
+['root-pillar', 'root-lintel', 'jungle-log', 'ruin-wall', 'ruin-plinth', 'ruin-step', 'idol'].forEach(style => LANDMARK_PROP_STYLES.add(style));
 
 // Ice Palace cover dressing (see GAMEPLAY_LAYOUTS.ice). `put` is the
 // _buildLandmarkProp placer (u = long axis, v = short axis, +v faces the
@@ -1243,7 +1272,7 @@ export const PARKOUR_THEMES = Object.freeze({
     volcano: { style: 'stone', body: 0x3a2a26, cap: 0xff6a1a, glow: true, anchor: { x: 20, z: 7 } },
     ice: { style: 'ice', body: 0x9fd4f0, cap: 0xe8f7ff },
     cloud: { style: 'pad', body: 0xe8f0ff, cap: 0xffe38a, glow: true },
-    jungle: { style: 'wood', body: 0x5a4026, cap: 0x5fae4a },
+    jungle: { style: 'stone', body: 0xc4b998, cap: 0x7fb04f },
     cyber: { style: 'pad', body: 0x14202e, cap: 0x22ddff, glow: true, anchor: { x: 17, z: 19 } },
     canyon: { style: 'stone', body: 0xa8703f, cap: 0xd0a070 },
     pillar: { style: 'stone', body: 0x9a8a7a, cap: 0xbaa88a },
@@ -1439,6 +1468,8 @@ export const MAP_LIGHTING = Object.freeze({
     volcano: Object.freeze({ sun: [0.6, 0.45, -0.4], sunColor: 0xff9a60, hemiSky: 0xff6a3a, hemiGround: 0x2a0800, hemiIntensity: 0.55, ambient: 0x803020, ambientIntensity: 0.5, fogNear: 32, fogFar: 150 }),
     mecha: Object.freeze({ sun: [0.3, 0.8, -0.5], sunColor: 0xe8f0ff, hemiSky: 0xb8c8dc, hemiGround: 0x404a58, hemiIntensity: 0.5, ambient: 0x7a8aa0, ambientIntensity: 0.6, fogNear: 70, fogFar: 270 }),
     neon_rooftop: Object.freeze({ sun: [-0.42, 0.52, -0.74], sunColor: 0xb8c4ff, hemiSky: 0x7a5ad0, hemiGround: 0x1a0f2a, hemiIntensity: 0.6, ambient: 0x5a4a8a, ambientIntensity: 0.62, fogNear: 80, fogFar: 360 }),
+    // Sun high and from the side so both teams see lit stone, never backlit.
+    jungle: Object.freeze({ sun: [0.62, 0.78, 0.12], sunColor: 0xfff2d0, hemiSky: 0xd4ecff, hemiGround: 0x8f8a68, hemiIntensity: 0.62, ambient: 0xb8c0a8, ambientIntensity: 0.6, fogNear: 110, fogFar: 380 }),
     sunken_temple: Object.freeze({ sun: [0.45, 0.72, -0.52], sunColor: 0xfff0c0, hemiSky: 0xcfe8ff, hemiGround: 0x5a7a40, hemiIntensity: 0.55, ambient: 0x9ab090, ambientIntensity: 0.5, fogNear: 90, fogFar: 330 }),
     orbital_station: Object.freeze({ sun: [-0.62, 0.58, -0.52], sunColor: 0xfff8ec, hemiSky: 0x6f9ad8, hemiGround: 0x10182a, hemiIntensity: 0.4, ambient: 0x4a5a80, ambientIntensity: 0.55, fogNear: 140, fogFar: 460 }),
     sunbaked_bazaar: Object.freeze({ sun: [0.62, 0.3, -0.72], sunColor: 0xffc27a, hemiSky: 0xffdcb0, hemiGround: 0xa0643a, hemiIntensity: 0.55, ambient: 0xc89a70, ambientIntensity: 0.42, fogNear: 110, fogFar: 420 }),
@@ -1467,7 +1498,7 @@ export const MAP_SKY_STYLE = Object.freeze({
     volcano: Object.freeze({ horizonColor: 0x8a2a0c, sun: true, sunColor: 0xff8a50, cloudAmount: 0.62 }),
     ice: Object.freeze({ sun: true, sunColor: 0xffffff, cloudAmount: 0.42 }),
     cloud: Object.freeze({ sun: true, sunColor: 0xfff4e8, cloudAmount: 0.55 }),
-    jungle: Object.freeze({ sun: true, sunColor: 0xfff4c8, cloudAmount: 0.5 }),
+    jungle: Object.freeze({ horizonColor: 0xcfe2c4, sun: true, sunColor: 0xfff2c8, cloudAmount: 0.45 }),
     cyber: Object.freeze({ sun: true, sunColor: 0xe8ffff, cloudAmount: 0.22 }),
     canyon: Object.freeze({ sun: true, sunColor: 0xffe2a8, cloudAmount: 0.16 }),
     pillar: Object.freeze({ sun: true, sunColor: 0xffe8c4, cloudAmount: 0.32 }),
@@ -1509,7 +1540,7 @@ export const MAP_WEATHER_POOLS = Object.freeze({
     volcano: Object.freeze({ storm: 0.3 }),
     ice: Object.freeze({ snow: 0.4 }),
     cloud: Object.freeze({}),
-    jungle: Object.freeze({ rain: 0.3, storm: 0.05 }),
+    jungle: Object.freeze({ rain: 0.3 }),
     cyber: Object.freeze({ rain: 0.1, storm: 0.2 }),
     canyon: Object.freeze({ rain: 0.12 }),
     pillar: Object.freeze({ rain: 0.25 }),
@@ -1588,7 +1619,7 @@ export const MAP_BACKDROPS = Object.freeze({
 // new maps on every tier; polish for the rest on medium/high only). Mirrors
 // IDENTITY_BUILDERS / POLISH_BUILDERS in js/map-art/index.js.
 export const MAP_ART_IDENTITY = Object.freeze([
-    'neon_rooftop', 'sunken_temple', 'orbital_station',
+    'neon_rooftop', 'sunken_temple', 'orbital_station', 'jungle',
     'space',
     'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
     'ice',
@@ -1800,7 +1831,6 @@ export class Arena {
         if (this.config.isColosseum) this.buildColosseumProps();
         if (this.config.isVolcano) this.buildVolcanoProps();
         if (this.config.isIce) this.buildIceProps();
-        if (this.config.isJungle) this.buildJungleProps();
         if (this.config.isCyber) this.buildCyberProps();
         if (this.config.isCloud) this.buildCloudProps();
         if (this.config.isBeachOpen) {
@@ -2511,27 +2541,6 @@ export class Arena {
             crystal.rotation.z = (Math.random() - 0.5) * 0.15;
             crystal.rotation.x = (Math.random() - 0.5) * 0.15;
             this.add(crystal);
-        }
-    }
-
-    buildJungleProps() {
-        // Ağaçlar etrafta + collision
-        const trunkGeo = new THREE.CylinderGeometry(0.5, 0.7, 12, 8);
-        const trunkMat = this.renderer.createToonMaterial(0x6a4a2a);
-        const leafGeo = new THREE.SphereGeometry(3, 8, 8);
-        const leafMat = this.renderer.createToonMaterial(0x3a8a3a);
-        for (let i = 0; i < 8; i++) {
-            const angle = (i / 8) * Math.PI * 2;
-            // Outside the rectangular court on every side (a circle cut its corners).
-            const { x, z } = outsideCourtPoint(this.courtWidth, this.courtLength, angle, 4);
-            const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-            trunk.position.set(x, 6, z);
-            trunk.castShadow = true;
-            this.add(trunk);
-            this._addSolidColumn(trunk, x, z, 0.7, 12, false);
-            const leaves = new THREE.Mesh(leafGeo, leafMat);
-            leaves.position.set(x, 12, z);
-            this.add(leaves);
         }
     }
 
@@ -3637,7 +3646,8 @@ export class Arena {
             if (!list) parts.set(key, list = []);
             const fv = v * (alongX ? face : Math.sign(x) === 0 ? 1 : -Math.sign(x));
             // Cylinders lying along the short axis (wheels) rotate onto it.
-            const lying = rot.axis === 'v' ? (alongX ? { rx: Math.PI / 2 } : { rz: Math.PI / 2 }) : {};
+            const lying = rot.axis === 'v' ? (alongX ? { rx: Math.PI / 2 } : { rz: Math.PI / 2 })
+                : rot.axis === 'u' ? (alongX ? { rz: Math.PI / 2 } : { rx: Math.PI / 2 }) : {};
             list.push(alongX
                 ? { x: x + u, y, z: z + fv, sx: su, sy, sz: sv, color, ry: rot.ry || 0, ...lying }
                 : { x: x + fv, y, z: z + u * face, sx: sv, sy, sz: su, color, ry: rot.ry || 0, ...lying });
@@ -3652,6 +3662,78 @@ export class Arena {
             this._addSolidBox(null, x, z, entry.halfWidth, entry.halfDepth, entry.height, true, entry.bottom || 0);
         }
         switch (style) {
+            // Root arch leg: stacked shrine stone wrapped in roots.
+            case 'root-pillar': {
+                put('box', 0, 0.3, 0, 2 * L, 0.6, 2 * S, 0xa39a7c);
+                put('box', 0, 2.4, 0, 2 * L - 0.3, 3.6, 2 * S - 0.3, 0xc4b998);
+                put('box', 0, 4.525, 0, 2 * L, 0.65, 2 * S, 0xdcd2b0);
+                for (const su of [-1, 1]) put('cyl', su * (L - 0.25), 2.4, S - 0.25, 0.34, 4.6, 0.34, 0x5a4026);
+                put('cyl', -(L - 0.3), 2.0, -(S - 0.3), 0.3, 3.8, 0.3, 0x5a4026);
+                put('box', 0, 1.6, S - 0.13, 0.7, 0.5, 0.05, 0x5ff2d0);
+                break;
+            }
+            // Root arch lintel (a raised slab: walk under it, the ball bounces off).
+            case 'root-lintel': {
+                put('box', 0, 4.2, 0, 2 * L - 0.2, 1.0, 2 * S - 0.2, 0xc4b998);
+                put('box', 0, 4.76, 0, 2 * L - 4.6, 0.12, 2 * S - 0.3, 0x6fae45);
+                for (const sv of [-1, 1]) put('box', 0, 4.2, sv * (S - 0.08), 1.4, 0.45, 0.04, 0x5ff2d0);
+                // Roots draped over the beam and hanging vines (above head height).
+                put('cyl', -1.2, 4.2, 0, 0.36, 2 * S - 0.1, 0.36, 0x5a4026, { axis: 'v' });
+                put('cyl', 1.6, 4.2, 0, 0.3, 2 * S - 0.1, 0.3, 0x5a4026, { axis: 'v' });
+                [-3.2, -2.1, 0.6, 2.7, 3.4].forEach((u, k) => put('box', u, 3.3, (k % 2 ? 1 : -1) * 0.45, 0.08, 0.8 - (k % 3) * 0.15, 0.08, 0x3f7a2c));
+                break;
+            }
+            // Fallen giant log: waist cover you can hop onto.
+            case 'jungle-log': {
+                const d = 2 * S - 0.24;
+                put('cyl', 0, d / 2, 0, d, 2 * L - 0.2, d, 0x6b4a2e, { axis: 'u' });
+                for (const su of [-1, 1]) put('cyl', su * (L - 0.08), d / 2, 0, d - 0.2, 0.06, d - 0.2, 0xc9a26a, { axis: 'u' });
+                put('box', -1.4, d - 0.06, 0, 2.6, 0.12, d * 0.5, 0x6fae45);
+                put('box', 2.3, d - 0.07, 0, 1.4, 0.1, d * 0.4, 0x6fae45);
+                for (const u of [-0.6, 0.8, 1.6]) put('cyl', u, d * 0.55, S - 0.2, 0.42, 0.07, 0.42, 0xe39a3a);
+                break;
+            }
+            // Broken shrine wall: head-high cover with a jagged top.
+            case 'ruin-wall': {
+                put('box', 0, 0.6, 0, 2 * L, 1.2, 2 * S, 0xa39a7c);
+                put('box', -(L - 0.85), 1.7, 0, 1.7, 1.0, 2 * S - 0.1, 0xc4b998);
+                put('box', 0.05, 1.55, 0, 1.6, 0.7, 2 * S - 0.1, 0xdcd2b0);
+                put('box', L - 0.85, 1.62, 0, 1.6, 0.85, 2 * S - 0.1, 0xc4b998);
+                put('box', 0.05, 0.7, S - 0.01, 0.9, 0.42, 0.08, 0x5ff2d0);
+                [-2.0, -0.4, 1.3].forEach((u, k) => put('box', u, 1.2 - k * 0.1, S - 0.005, 0.1, 1.5 - k * 0.2, 0.05, 0x3f7a2c));
+                break;
+            }
+            // Stepped shrine platform: the height option on each back wing.
+            case 'ruin-plinth': {
+                put('box', 0, 1.1, 0, 2 * L, 2.2, 2 * S, 0xa39a7c);
+                put('box', 0, 2.4, 0, 2 * L - 0.3, 0.4, 2 * S - 0.3, 0xdcd2b0);
+                put('box', 0, 1.6, 0, 2 * L + 0.04, 0.24, 2 * S + 0.04, 0x8a8166);
+                for (const u of [-1.6, 0, 1.6]) for (const sv of [-1, 1]) put('box', u, 0.9, sv * (S - 0.01), 0.55, 0.55, 0.08, 0x5ff2d0);
+                for (const su of [-1, 1]) for (const sv of [-1, 1]) put('cyl', su * (L - 0.2), 1.0, sv * (S - 0.2), 0.5, 2.0, 0.5, 0x6fae45);
+                break;
+            }
+            // Step block up to the plinth.
+            case 'ruin-step': {
+                put('box', 0, 0.65, 0, 2 * L, 1.3, 2 * S, 0xc4b998);
+                put('box', 0, 1.3, 0, 2 * L - 0.2, 0.06, 2 * S - 0.2, 0xdcd2b0);
+                break;
+            }
+            // Shrine idol (round collider): full cover on the back wings, its
+            // glowing eyes face the net.
+            case 'idol': {
+                put('box', 0, 0.4, 0, 2.7, 0.8, 2.7, 0xa39a7c);
+                put('box', 0, 2.8, 0, 2.3, 4.0, 2.3, 0xc4b998);
+                put('box', 0, 3.95, 1.1, 2.4, 0.35, 0.3, 0xdcd2b0);
+                for (const su of [-0.5, 0.5]) put('box', su, 3.5, 1.16, 0.46, 0.3, 0.06, 0x5ff2d0);
+                put('box', 0, 3.0, 1.2, 0.4, 0.8, 0.3, 0xdcd2b0);
+                put('box', 0, 2.3, 1.16, 1.2, 0.25, 0.1, 0x3a372e);
+                put('box', 0, 5.1, 0, 2.7, 0.6, 2.7, 0xdcd2b0);
+                put('box', 0, 5.44, 0, 2.5, 0.08, 2.5, 0x6fae45);
+                put('box', 0, 5.75, 0, 2.2, 0.5, 2.2, 0xc4b998);
+                put('box', 0, 6.2, 0, 1.4, 0.4, 1.4, 0xdcd2b0);
+                for (const su of [-1, 1]) for (const sv of [-1, 1]) put('cyl', su * 1.2, 2.5, sv * 1.2, 0.24, 5.0, 0.24, 0x5a4026);
+                break;
+            }
             case 'stall': {
                 put('box', 0, 0.55, 0, 2 * L - 0.1, 1.1, 2 * S - 0.3, 0x8a5a34);
                 put('box', 0, 1.14, 0, 2 * L, 0.08, 2 * S, 0x6e4426);
@@ -6254,18 +6336,7 @@ varying float vNearFade;`)
             }
         }
         // Ice: no random wall spikes (unmirrored colliders); see GAMEPLAY_LAYOUTS.ice.
-        if (c.isJungle) {
-
-            // 6 leafy sphere bushes at floor level
-            const mat = this._createTexturedLambertMaterial('speck', 0x2d8a2d);
-            for (let i = 0; i < 6; i++) {
-                const r = 0.5 + Math.random() * 0.5;
-                const geo = new THREE.SphereGeometry(r, 7, 7);
-                const m = new THREE.Mesh(geo, mat);
-                m.position.set((Math.random() - 0.5) * this.courtWidth * 0.6, r * 0.5, (Math.random() - 0.5) * this.courtLength * 0.6);
-                this.add(this._passThrough(m)); // soft foliage
-            }
-        }
+        // Jungle: no random bushes; see GAMEPLAY_LAYOUTS.jungle.
         if (c.isColosseum) {
             // 4 arch-shaped torus segments at cardinal directions
             const mat = new THREE.MeshLambertMaterial({ color: 0xc9a878 });

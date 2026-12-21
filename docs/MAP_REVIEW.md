@@ -48,7 +48,7 @@ marked "improve next".
 | volcano | Flagship: net vents + lava hazard zones | Best mood: red sky, volcano landmark | 157 -> 70 | 246 -> 187 | keep |
 | ice | Frozen-arches layout (rework): ice pillars by the net, arches over the wing lanes (walk/throw under the lintel), back-corner terraces with a step, waist ice blocks; slippery only on 6 marked ice patches (was the whole court) | Blue-grey haze pushed out (fog 120-460), east sun on z = 0 (same light for both teams); Palace spires (west), Glacier Seat (east), team-lit gates; js/map-art/rework-ice.js | 41 -> 41 (+2 art: landmark batch, patch decal) | ~330 -> ~330 (phone low, frozen court) | keep (reworked) |
 | cloud | Sky-shrines layout (new) | White-on-white, low contrast for a white/pale ball | 227 -> 95 | 281 -> 215 | keep (improved); tune palette |
-| jungle | Open box, random props | Hazy green, little landmark | 106 -> 43 | 304 -> 220 | improve next |
+| jungle | River-shrine layout (reworked 2026-12-20): root arches over the net wings, fallen logs by the ford and behind the spawns, shrine walls, stepped plinths (1.3 / 2.6 m), idols; court shrunk to 104x118 | Falls cliff + Great Tree with rope platforms (js/map-art/rework-jungle.js), sandstone ruins on red/blue floors, river + slow pools painted on the court, less haze, rain only (no storm) | 106 -> 43 | 304 -> 220 | keep (reworked) |
 | cyber | Data-pylons layout (new) | Teal skyline, clean | 125 -> 54 | 300 -> 201 | keep (improved) |
 | canyon | Wide (163 m) court, boulders | Desert mesas, warm | 91 -> 40 | 261 -> 168 | keep; widest map |
 | pillar | Flagship: bank pillars | Neutral stone | 101 -> 39 | 299 -> 260 | keep |
