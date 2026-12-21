@@ -105,7 +105,9 @@ export function buildAtlantisArt(ctx) {
     // --- Fish: a far school circling the whole arena outside the court and a
     // small one drifting high above play (y >= 16: under the ceiling, far over
     // every throw line a player contests).
-    const fishColors = [0xffcc55, 0xff9a3c, 0x8cf5ff, 0xd9ff7a, 0xb88cff];
+    // Cool hues only: orange/yellow fish read as the classic ball (0xff8844)
+    // when they cross behind or above the play.
+    const fishColors = [0xd8f4ff, 0x8cf5ff, 0x6fe0c0, 0xb88cff, 0x9ab8ff];
     const far = new GeoBatch({ colors: true });
     for (let i = 0; i < (low ? 30 : 70); i++) addFish(far, rng, 92 + rng() * 40, 3 + rng() * 18, fishColors[i % fishColors.length]);
     ctx.add(far.build(animate(new THREE.MeshLambertMaterial({ color: 0xffffff }), ctx, { mode: 'orbit', amp: 0.8, speed: 0.06, freq: 0.7 })));

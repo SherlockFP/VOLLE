@@ -89,3 +89,17 @@ test('atlantis builds cheap: merged art on every tier, no colliders from art, de
         arena.clearMap();
     }
 });
+
+test('atlantis fish never share the classic ball hue', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const src = await readFile(new URL('../js/map-art/rework-atlantis.js', import.meta.url), 'utf8');
+    const list = src.match(/const fishColors = \[([^\]]+)\]/);
+    assert.ok(list, 'fish palette found');
+    const color = new THREE.Color();
+    const hsl = {};
+    for (const hex of list[1].split(',').map(v => Number(v.trim()))) {
+        color.setHex(hex).getHSL(hsl);
+        const warm = hsl.h < 0.17 || hsl.h > 0.95;
+        assert.ok(!(warm && hsl.s > 0.4), `fish 0x${hex.toString(16)} is warm like the ball`);
+    }
+});

@@ -13,3 +13,8 @@
 
 ## Kalan
 - Masaüstü 1280x720 ekran görüntüsü paylaşılan bellek sınırı (diğer ajanların tarayıcıları) yüzünden alınamadıysa tekrar dene.
+
+## Playtest turu
+- Telefon Low, 1v1 ve 3v2 bot maçları (90 sn): top takılmadı, kimse saha dışına çıkmadı, botlar hareket ediyor, konsol hatası yok. Her telefon koşusunda arena + art 55 draw.
+- Düzeltildi: balıklar klasik topla aynı turuncu/sarı tondaydı (0xff8844); iki sürü de artık soğuk renklerde, bir test bunu koruyor.
+- Masaüstü 1280x720 headless sekmesi burada hâlâ çöküyor (jade_garden da aynı şekilde çöküyor), masaüstü ekran görüntüsü yok.
