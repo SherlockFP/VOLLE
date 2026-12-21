@@ -32,6 +32,9 @@ const PADS = [{ x: 20, z: 22 }, { x: -20, z: 22 }];
 // Masts standing on the keel line (the net), x = +-MAST_X.
 const MAST_X = 20;
 const MAST_H = 24;
+// Foremast stumps and sea stacks (layout columns, skinned in the art).
+const STUMP = { x: 44, z: 9 };
+const STACK = { x: 56, z: 42 };
 // Tide surge strips over the low flank shelves.
 const TIDE = { x: W / 2 - 7.5, halfWidth: 6, halfDepth: 48 };
 // Cargo bale swing line (one per half).
@@ -70,12 +73,13 @@ export default Object.freeze({
             // Masts on the keel line: tall landmark cover at the net.
             ...mirrorXZ(MAST_X, 0, { radius: 0.9, height: MAST_H, style: 'ruin-broken' }),
             // Broken foremast stumps on the mid flanks, sea stacks further back.
-            ...mirrorXZ(44, 9, { radius: 1.1, height: 5, style: 'ruin-broken' }),
-            ...mirrorXZ(56, 42, { radius: 2.2, height: 7, style: 'stone' })
+            ...mirrorXZ(STUMP.x, STUMP.z, { radius: 1.1, height: 5, style: 'ruin-broken' }),
+            ...mirrorXZ(STACK.x, STACK.z, { radius: 2.2, height: 7, style: 'stone' })
         ]
     }),
     parkour: Object.freeze({ style: 'wood', body: WOOD, cap: 0x2f9a86 }),
-    weather: Object.freeze({ rain: 0.15 }),
+    // Under the cave roof: no rain (it would also streak across the ball's path).
+    weather: Object.freeze({}),
     backdrop: 'far_jungle',
     theme: Object.freeze({ '--ui-primary': '#e07040', '--ui-secondary': '#2f9ab8', '--ui-bg': '#0b1a20', '--ui-accent': '#5dffd2' }),
     lighting: Object.freeze({ sun: [0.3, 0.95, 0], sunColor: 0xffe6b8, hemiSky: 0x9fd6de, hemiGround: 0x34484a,
@@ -347,10 +351,16 @@ function buildCove(ctx, kit) {
         }
         skin.add(box(hw * 2, 0.18, 0.2), cx, h.height + 0.09, cz - sz * (hd - 0.1), { color: WOOD_DK });
         // Glowing algae line along the waterline of each section.
-        for (const f of [-1, 1]) skin.add(new THREE.PlaneGeometry(hw * 2 - 0.6, 0.12), cx, 0.35, cz + f * (hd + 0.01), { ry: f > 0 ? 0 : Math.PI, color: ALGAE });
+        for (const f of [-1, 1]) skin.add(new THREE.PlaneGeometry(hw * 2 - 0.6, 0.12), cx, 0.35, cz + f * (hd + 0.03), { ry: f > 0 ? 0 : Math.PI, color: ALGAE });
     }
     // Dark-wood skins and iron bands on the in-court masts (the column is the collider).
-    for (const sx of [-1, 1]) skin.add(cyl(0.93, 0.95, MAST_H - 0.6, 12, true), sx * MAST_X, (MAST_H - 0.6) / 2, 0, { color: 0x6a4a2e });
+    for (const sx of [-1, 1]) skin.add(cyl(0.93, 0.95, MAST_H, 12, true), sx * MAST_X, MAST_H / 2, 0, { color: 0x6a4a2e });
+    // The engine draws the stump and sea-stack columns as pale sandstone; dress
+    // them as a broken wooden foremast and dark sea-cave rock (colliders unchanged).
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        skin.add(cyl(1.02, 1.16, 5.05, 10), sx * STUMP.x, 2.52, sz * STUMP.z, { color: 0x5a3e26 });
+        skin.add(cyl(2.9, 2.3, 7.52, 8), sx * STACK.x, 3.76, sz * STACK.z, { color: 0x2c3436 });
+    }
     for (const sx of [-1, 1]) for (const y of [4, 9, 14, 19]) skin.add(new THREE.TorusGeometry(0.95, 0.09, 4, 16), sx * MAST_X, y, 0, { rx: Math.PI / 2, color: 0x2a2a2a });
     for (const p of PADS) for (const sz of [-1, 1]) {
         skin.add(cyl(3.05, 3.1, 0.34, 24, true), p.x, 0.17, sz * p.z, { color: 0x7a5432 });
