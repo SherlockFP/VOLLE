@@ -122,6 +122,83 @@ export function insideRect(el, x, z, pad = 0) {
     return Math.abs(x - el.x) <= num(el.halfWidth, 1) + pad && Math.abs(z - el.z) <= num(el.halfDepth, 1) + pad;
 }
 
+// --- Bot pad planning + hazard audio cues (pure, host/client agnostic) -----------
+
+// Where a bot launched straight up off a jump pad at (px, pz) with `impulse`
+// m/s (gravity 20) can land: the nearest top whose height it clears with
+// 0.4 m to spare and whose edge sits within `reach` of the pad centre.
+// tops: [{x, z, y, halfWidth, halfDepth}]. Returns {top, x, z} (landing point
+// inset `inset` from the edge nearest the pad) or null.
+export function jumpPadLanding(px, pz, impulse, tops, { reach = 7, inset = 0.7, minRise = 1 } = {}) {
+    const peak = (num(impulse, 14) ** 2) / 40;
+    let best = null;
+    let bestEdge = reach;
+    for (const top of tops || []) {
+        if (!(top.y >= minRise && top.y <= peak - 0.4)) continue;
+        const ix = Math.min(inset, top.halfWidth);
+        const iz = Math.min(inset, top.halfDepth);
+        const x = Math.max(top.x - top.halfWidth + ix, Math.min(top.x + top.halfWidth - ix, px));
+        const z = Math.max(top.z - top.halfDepth + iz, Math.min(top.z + top.halfDepth - iz, pz));
+        const edge = Math.hypot(x - px, z - pz);
+        if (edge > bestEdge) continue;
+        bestEdge = edge;
+        best = { top, x, z };
+    }
+    return best;
+}
+
+// Where to step on a speed pad on the way from (fx, fz) to (tx, tz), or null
+// when the pad does not pay: the goal must be far (> 10 m), lie ahead of the
+// pad along its push (cos > 0.7), and the entry may cost at most 4 m extra.
+export function speedPadEntry(el, fx, fz, tx, tz) {
+    const gx = tx - fx;
+    const gz = tz - fz;
+    const goal = Math.hypot(gx, gz);
+    if (goal < 10) return null;
+    const v = speedPadVelocity(el);
+    const len = Math.hypot(v.vx, v.vz) || 1;
+    const dx = v.vx / len;
+    const dz = v.vz / len;
+    if ((dx * gx + dz * gz) / goal < 0.7) return null;
+    if ((tx - el.x) * dx + (tz - el.z) * dz < 0) return null;
+    // Nearest point of the pad, 0.4 m inside its edge.
+    const hw = Math.max(0, num(el.halfWidth, 1) - 0.4);
+    const hd = Math.max(0, num(el.halfDepth, 1) - 0.4);
+    const x = Math.max(el.x - hw, Math.min(el.x + hw, fx));
+    const z = Math.max(el.z - hd, Math.min(el.z + hd, fz));
+    const toEntry = Math.hypot(x - fx, z - fz);
+    if (toEntry > 10 || toEntry + Math.hypot(tx - x, tz - z) > goal + 4) return null;
+    return { x, z };
+}
+
+// True when the straight line a -> b passes within `pad` of the element's rect.
+export function segmentTouchesRect(el, ax, az, bx, bz, pad = 0) {
+    const steps = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+    for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        if (insideRect(el, ax + (bx - ax) * k, az + (bz - az) * k, pad)) return true;
+    }
+    return false;
+}
+
+// The `max` cues nearest (x, z) within `range` m (computeStereoPan fades to
+// silence at 60), nearest first, each placed at the point of its hazard
+// closest to (x, z), so long strips sound beside you, not from their centre.
+// Cues are the hazard phase changes MapDynamics.update collected ({kind, el}).
+export function nearestCues(cues, x, z, max = 2, range = 60) {
+    const out = [];
+    for (const { kind, el } of cues || []) {
+        const hw = num(el.halfWidth, 1);
+        const hd = num(el.halfDepth, 1);
+        const px = Math.max(el.x - hw, Math.min(el.x + hw, x));
+        const pz = Math.max(el.z - hd, Math.min(el.z + hd, z));
+        const d = Math.hypot(px - x, pz - z);
+        if (d <= range) out.push({ kind, x: px, z: pz, d });
+    }
+    out.sort((a, b) => a.d - b.d);
+    return out.slice(0, max).map(({ kind, x: cx, z: cz }) => ({ kind, x: cx, z: cz }));
+}
+
 // Planar footprints of an element at time t: {x, z, hw, hd, solid}. Used by
 // the validator (bounds, symmetry, spawn clearance) and by bot avoidance.
 export function elementFootprints(el, t = 0) {
@@ -216,6 +293,7 @@ export class MapDynamics {
         this.time = 0;
         this._bodyPush = new WeakMap();
         this._hazardHits = new WeakMap();
+        this.cues = [];
         for (const el of elements || []) {
             if (DYNAMIC_TYPES.includes(el?.type)) this.items.push(this._build(el));
         }
@@ -336,6 +414,7 @@ export class MapDynamics {
     _apply(t, dt, ctx) {
         const bodies = ctx?.bodies || [];
         const ball = ctx?.ball || null;
+        this.cues.length = 0;
         for (const item of this.items) {
             const el = item.el;
             switch (el.type) {
@@ -442,6 +521,9 @@ export class MapDynamics {
                 }
                 case 'periodicHazard': {
                     const phase = hazardPhase(el, t);
+                    // Audio cue on entering warn / active (phase = f(host clock), no packet).
+                    if (item.phase && item.phase !== phase && phase !== 'idle') this.cues.push({ kind: phase, el });
+                    item.phase = phase;
                     const m = item.mesh;
                     if (phase === 'active') {
                         m.scale.y = 1;
@@ -573,6 +655,23 @@ export class MapDynamics {
             damage += Math.min(HAZARD_MAX_DAMAGE, num(el.damage, 20));
         }
         return damage;
+    }
+
+    // Host bot planning data, built once per map: jump pads with their landing
+    // (any standable top the player could land on, moving platforms excluded),
+    // speed pads, hazards.
+    botPadPlan() {
+        if (this._botPlan) return this._botPlan;
+        const moving = new Set(this.items.map(item => item.platform));
+        const tops = (this.arena.platforms || []).filter(p => !moving.has(p) && Number.isFinite(p.halfWidth));
+        const jumps = [];
+        for (const item of this.items) {
+            if (item.el.type !== 'jumpPad') continue;
+            const landing = jumpPadLanding(item.el.x, item.el.z, item.pad.impulse, tops);
+            if (landing) jumps.push({ x: item.el.x, z: item.el.z, landing });
+        }
+        const of = type => this.items.filter(item => item.el.type === type).map(item => item.el);
+        return (this._botPlan = { jumps, speeds: of('speedPad'), hazards: of('periodicHazard') });
     }
 
     dispose() {

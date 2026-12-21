@@ -1492,6 +1492,48 @@ export class Audio {
         osc.stop(t + 0.13);
     }
 
+    // Map-pack hazard (js/map-dynamics.js periodicHazard), positional: 'warn' =
+    // a two-note alarm chirp as the telegraph starts, 'active' = a low thump +
+    // hiss burst as it fires. Max one per kind per 0.3 s so dense hazard
+    // strips (trains, lanes) never stack; game.js only sends the nearest few.
+    playHazardCue(kind, pos = null) {
+        if (!this._live()) return;
+        const t = this.ctx.currentTime;
+        const last = (this._hazardCueAt ||= {});
+        if (t - (last[kind] ?? -1) < 0.3) return;
+        last[kind] = t;
+        const out = this._spatialOutput(pos);
+        this._traceEvent({ kind: 'layer', name: `hazard-${kind}`, bus: 'sfx' });
+        if (kind === 'warn') {
+            [[0, 880], [0.13, 660]].forEach(([at, hz]) => {
+                const osc = this.ctx.createOscillator();
+                const g = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.value = hz;
+                g.gain.setValueAtTime(0.0001, t + at);
+                g.gain.exponentialRampToValueAtTime(0.09, t + at + 0.01);
+                g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.11);
+                osc.connect(g);
+                g.connect(out);
+                osc.start(t + at);
+                osc.stop(t + at + 0.12);
+            });
+            return;
+        }
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(130, t);
+        osc.frequency.exponentialRampToValueAtTime(48, t + 0.3);
+        g.gain.setValueAtTime(0.22, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.33);
+        this._knifeWhoosh(t, 0.45, 0.1, 1400, 400, out);
+    }
+
     // Jump sound
     playJump() {
         if (!this._live()) return;

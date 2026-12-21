@@ -137,21 +137,22 @@ bounds over the whole cycle, and spawn clearance.
 
 | type | fields (defaults) | behaviour |
 |---|---|---|
-| `jumpPad` | `x, z, impulse (14), color` | radius 2.83 (player.js pad reach). Sets vertical velocity on a grounded player. |
-| `speedPad` | `x, z, halfWidth, halfDepth, dir {x,z}, boost (14), duration (0.8), color` | Grounded bodies on it get a planar shove along `dir` that lasts `duration` after leaving. Scrolling chevrons. |
+| `jumpPad` | `x, z, impulse (14), color` | radius 2.83 (player.js pad reach). Sets vertical velocity on a grounded player. Host bots walk to a pad whose launch clears a standable top within 7 m (2.6-4.2 m ramparts, catwalks) and hop up onto it (`botPadPlan`). |
+| `speedPad` | `x, z, halfWidth, halfDepth, dir {x,z}, boost (14), duration (0.8), color` | Grounded bodies on it get a planar shove along `dir` that lasts `duration` after leaving. Scrolling chevrons. Host bots step on one when it pushes toward their goal (power-up, safe zone, ball) at <= 4 m detour. |
 | `movingCover` | `path [{x,z},...], period, offset (0), halfWidth, halfDepth, height (2.6), bottom (0), color` | Solid box that ping-pongs along `path` (eased ends). Collides with players, bots and ball; pushes walkers and the ball out; carries riders. Top standable if <= 4.5 m. |
 | `movingPlatform` | same, `height (1.2)` | Same, top always standable (ride it). |
 | `rotatingBarrier` | `x, z, length (half-length, 6), radius (0.6), height (1.6), period, offset, spin (1 or -1), color` | Bar through its pivot, one turn per `period`. Collider = touching solid circles. Pushes bodies, reflects the ball with the arm's sweep speed. Keep `height <= 1.5` to be jumpable. |
-| `periodicHazard` | `x, z, halfWidth, halfDepth, period, start, duration, warn (>= 1.5), damage (<= 40), knockback (14), knockDir?, height (2.5), look, color` | Telegraph: blinking amber floor plate for `warn` s, then the volume rises (red) for `duration`. Knockback + damage once per activation (host). Hazards never eliminate: damage is capped at `hp - 1`, so in one-hit modes (Classic) they only knock back. Bots step out during warn/active. |
+| `periodicHazard` | `x, z, halfWidth, halfDepth, period, start, duration, warn (>= 1.5), damage (<= 40), knockback (14), knockDir?, height (2.5), look, color` | Telegraph: blinking amber floor plate for `warn` s, then the volume rises (red) for `duration`. Knockback + damage once per activation (host). Hazards never eliminate: damage is capped at `hp - 1`, so in one-hit modes (Classic) they only knock back. Bots step out during warn/active and never pick a pad in or pushing through one. Sound: a positional two-note alarm when the telegraph starts and a thump + hiss when it fires, derived from the same clock on every peer (no packet); only the 2 nearest within 60 m play (`nearestCues`, `audio.playHazardCue`). |
 | `windZone` | `x, z, halfWidth, halfDepth, push {x,z} (m/s), ball (true)` | Constant drift for bodies inside; accelerates the ball. |
 | `ballBumper` | `x, z, radius (1.2), height (2.4), boost (1.3, max 1.6), color` | Solid column; a ball leaving it after a bounce is sped up (cooldown 0.3 s), with a flash. |
 
 Pure helpers for tests and tools: `cycleTime`, `pathPosition`, `barrierAngle`,
 `barrierPoints`, `hazardPhase`, `hazardCycle`, `padLaunch`,
-`speedPadVelocity`, `elementFootprints`, `sampleTimes`.
+`speedPadVelocity`, `elementFootprints`, `sampleTimes`, `jumpPadLanding`,
+`speedPadEntry`, `segmentTouchesRect`, `nearestCues`.
 
-Known limits: paths are planar (no vertical lifts); sounds are not yet
-attached to hazard telegraphs (light + floor decal only); knockback on remote
+Known limits: paths are planar (no vertical lifts); bots do not ride
+moving platforms or use legacy (non-pack) jump pads; knockback on remote
 human players is applied by their own client (same rule, same clock).
 
 ## Validation
