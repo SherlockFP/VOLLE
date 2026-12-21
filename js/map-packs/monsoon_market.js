@@ -79,7 +79,8 @@ export default Object.freeze({
     // Ground ring starts 310 m out below the water: only green hills in the haze.
     backdrop: 'far_jungle',
     theme: Object.freeze({ '--ui-primary': '#e0603a', '--ui-secondary': '#2f8fae', '--ui-bg': '#10141e', '--ui-accent': '#ffb45a' }),
-    lighting: Object.freeze({ sun: [-0.7, 0.32, 0.35], sunColor: 0xffa070, hemiSky: 0x7a8ab0, hemiGround: 0x4a3428,
+    // Sun due west, behind the Rain Bell Tower: side-on for both teams (no team squints into it).
+    lighting: Object.freeze({ sun: [-0.78, 0.32, 0], sunColor: 0xffa070, hemiSky: 0x7a8ab0, hemiGround: 0x4a3428,
         hemiIntensity: 0.8, ambient: 0x8a849a, ambientIntensity: 0.7, fogNear: 100, fogFar: 360 }),
     sky: Object.freeze({ horizonColor: 0x6a3a48, sun: true, sunColor: 0xff7a3a, cloudAmount: 0.4, stars: 0 }),
     presentation: Object.freeze({ exposure: 1.0, sun: 1.5, bloomRadius: 0.3, bloomThreshold: 0.75 }),

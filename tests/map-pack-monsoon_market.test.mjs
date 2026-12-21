@@ -103,3 +103,14 @@ test('each wing has a speed pad run into a telegraphed gutter spill, mirrored fo
         }
     }
 });
+
+test('every dynamic element stays live in the scene (never frozen into a static batch)', () => {
+    // Regression: the four spills and two bollards share geometry + material, so
+    // static batching merged them into one frozen copy: the spill telegraph never
+    // showed and the bollards were invisible colliders.
+    const arena = build('medium');
+    const live = item => { let o = item.mesh; while (o.parent) o = o.parent; return o === arena.scene; };
+    const lost = arena.dynamics.items.filter(item => !live(item)).map(item => `${item.el.type}@${item.el.x},${item.el.z}`);
+    assert.deepEqual(lost, []);
+    arena.clearMap();
+});
