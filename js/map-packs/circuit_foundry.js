@@ -72,7 +72,8 @@ export default Object.freeze({
         courtWidth: W, courtLength: L, wallHeight: 6, ceilingHeight: 0,
         floorRed: 0x9a3440, floorBlue: 0x24609a, wallColor: MASK,
         skyTop: 0x061424, skyBottom: 0x1f5450, fogColor: 0x14363a,
-        floorMaterial: Object.freeze({ roughness: 0.5, metalness: 0.15, emissiveIntensity: 0.1 }),
+        // Matte: a glossier floor threw a white sun glare across the near court.
+        floorMaterial: Object.freeze({ roughness: 0.8, metalness: 0.05, emissiveIntensity: 0.1 }),
         openAir: true, size: 'xxl', weather: 'clear',
         gameplay: Object.freeze({
             mechanics: Object.freeze(['data-pulse-traces', 'capacitor-bumpers', 'chip-carriers', 'via-pads', 'solder-bridges']),
@@ -462,5 +463,5 @@ function buildCircuitFoundry(ctx, kit) {
                 path(g, px, pts);
             }
         }
-    }, { opacity: 0.9, blending: THREE.AdditiveBlending, anim: { mode: 'pulse', amp: 0.15, speed: 3, freq: 0.07 } });
+    }, { opacity: 0.55, blending: THREE.AdditiveBlending, anim: { mode: 'pulse', amp: 0.15, speed: 3, freq: 0.07 } });
 }
