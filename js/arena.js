@@ -101,9 +101,13 @@ export const MAPS = {
         floorRed: 0xd04080, floorBlue: 0x4080d0, wallColor: 0x8090b0,
         // Violet sky light + high exposure washed the red half to salmon.
         teamCourt: { lightness: 0.3, albedo: 0.3 },
-        skyTop: 0x1a2050, skyBottom: 0x3a4080, fogColor: 0x2a3060,
+        // Deep-space black-blue: the team halves, the white hull cover and the
+        // lit landmarks (gas giant behind blue, docking arm behind red) pop.
+        skyTop: 0x04060e, skyBottom: 0x141b38, fogColor: 0x0e1326,
         hasOcean: false, hasGlass: true, isSpace: true, size: 'large',
         lowGravity: true, hasPortals: true, weather: 'clear', openSides: true,
+        // Low gravity + lift pads under the back-wing mezzanines (y 5).
+        gameplay: { mechanics: ['low-gravity', 'jump-pads', 'mezzanine-decks'], fallDeathY: -12, symmetric: true, jumpPadImpulse: 12.5 },
     },
     neon: {
         name: '🌆 Neon City',
@@ -736,6 +740,23 @@ const GAMEPLAY_LAYOUTS = {
         idea: 'gantry-decks',
         decks: mirrorXZ(30, 60, { halfWidth: 8, halfDepth: 5, y: 2.6, legRadius: 0.45 })
     }),
+    // Space station deck: waist-high consoles flank the net, hull pylons give
+    // full cover at the inner wings, white hab modules and a cargo container
+    // hold the outer wings, cargo pods dot the centre and back lanes. Lift pads
+    // (buildSpaceMap) throw players onto a mezzanine in each back wing; low
+    // gravity turns it into a high throwing line. Centre lane stays open.
+    space: () => ({
+        idea: 'orbital-mezzanine',
+        columns: mirrorXZ(15, 15, { radius: 1.3, height: 9, style: 'pylon' }),
+        blocks: [
+            ...mirrorXZ(9, 7, { halfWidth: 3.2, halfDepth: 0.8, height: 1.5, style: 'barrier' }),
+            ...mirrorXZ(40, 10, { halfWidth: 2.2, halfDepth: 3.2, height: 2.7, style: 'bunker' }),
+            ...mirrorXZ(50, 24, { halfWidth: 1.3, halfDepth: 3.1, height: 2.6, style: 'container' }),
+            ...mirrorXZ(6, 27, { halfWidth: 1.6, halfDepth: 1.1, height: 1.3, style: 'field-crate' }),
+            ...mirrorXZ(33, 31, { halfWidth: 1.4, halfDepth: 1.4, height: 1.3, style: 'field-crate' })
+        ],
+        decks: mirrorXZ(44, 44, { halfWidth: 6, halfDepth: 4.5, y: 5, legRadius: 0.45 })
+    }),
     // Rooftop: waist-high AC units flank the net and the back wings, exhaust
     // stacks give full cover mid-court; the centre lane stays a clean duel line.
     // `blocks` are floor-standing boxes with one solid box collider each
@@ -1139,7 +1160,7 @@ export const PARKOUR_THEMES = Object.freeze({
     beach: { style: 'wood', body: 0xb98652, cap: 0xf0d7a0 },
     beach_open: { style: 'wood', body: 0xc28e5c, cap: 0xf4c56f, anchor: { x: 11, z: 9 } },
     industrial: { style: 'container', body: 0x5c6b7a, cap: 0xf2b134 },
-    space: { style: 'pad', body: 0x3b4556, cap: 0x66aaff, glow: true, anchor: { x: 21, z: 21 } },
+    space: { style: 'pad', body: 0xc2ccdc, cap: 0x66e0ff, glow: true, anchor: { x: 21, z: 21 } },
     neon: { style: 'pad', body: 0x2a1f3d, cap: 0xff3d81, glow: true, anchor: { x: 19, z: 20 } },
     circuit_dome: { style: 'pad', body: 0x0e2a3f, cap: 0xb7ff43, glow: true },
     dojo: { style: 'wood', body: 0x7a4a24, cap: 0xd9b77a },
@@ -1333,6 +1354,9 @@ export const MAP_LIGHTING = Object.freeze({
     neon: Object.freeze({ sun: [-0.3, 0.7, 0.5], sunColor: 0xd2b4ff, hemiSky: 0x8a6ad8, hemiGround: 0x2a1840, hemiIntensity: 0.5, ambient: 0x6a5a9a, ambientIntensity: 0.55, fogNear: 45, fogFar: 180 }),
     grand_stadium: Object.freeze({ sun: [0.4, 0.82, -0.42], sunColor: 0xfff3dc, hemiSky: 0xbfe6ff, hemiGround: 0x88b070, hemiIntensity: 0.5, ambient: 0x9ab0cc, ambientIntensity: 0.55, fogNear: 90, fogFar: 300 }),
     pillar: Object.freeze({ sun: [-0.5, 0.7, 0.35], sunColor: 0xffe0b0, hemiSky: 0xf0dcc0, hemiGround: 0x806a50, hemiIntensity: 0.5, ambient: 0xb0a090, ambientIntensity: 0.5, fogNear: 60, fogFar: 230 }),
+    // Space: cool white starlight from the gas giant side, blue-grey fill,
+    // fog pushed far out so the landmarks behind each end stay crisp.
+    space: Object.freeze({ sun: [0.3, 0.8, 0.45], sunColor: 0xf4f6ff, hemiSky: 0xb8c6ff, hemiGround: 0x4a5270, hemiIntensity: 0.65, ambient: 0x9aa6d0, ambientIntensity: 0.65, fogNear: 110, fogFar: 420 }),
     circuit_dome: Object.freeze({ sun: [0.2, 0.9, 0.3], sunColor: 0xbff6ff, hemiSky: 0x35d9cc, hemiGround: 0x0c2c42, hemiIntensity: 0.55, ambient: 0x2a6a80, ambientIntensity: 0.6, fogNear: 45, fogFar: 170 }),
     volcano: Object.freeze({ sun: [0.6, 0.45, -0.4], sunColor: 0xff9a60, hemiSky: 0xff6a3a, hemiGround: 0x2a0800, hemiIntensity: 0.55, ambient: 0x803020, ambientIntensity: 0.5, fogNear: 32, fogFar: 150 }),
     mecha: Object.freeze({ sun: [0.3, 0.8, -0.5], sunColor: 0xe8f0ff, hemiSky: 0xb8c8dc, hemiGround: 0x404a58, hemiIntensity: 0.5, ambient: 0x7a8aa0, ambientIntensity: 0.6, fogNear: 70, fogFar: 270 }),
@@ -1487,6 +1511,7 @@ export const MAP_BACKDROPS = Object.freeze({
 // IDENTITY_BUILDERS / POLISH_BUILDERS in js/map-art/index.js.
 export const MAP_ART_IDENTITY = Object.freeze([
     'neon_rooftop', 'sunken_temple', 'orbital_station',
+    'space',
     'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
     ...Object.keys(packTable('art'))
 ]);
@@ -2546,120 +2571,39 @@ export class Arena {
     }
 
     buildSpaceMap() {
-        const halfW = this.courtWidth / 2;
-        const halfL = this.courtLength / 2;
-
-        // 1. Starfield — 2000 particles in a spherical shell (radius 80-150)
+        // Starfield: one Points draw in a shell beyond the station windows
+        // and behind the landmarks (fixed pixel size, no fog; sky dome is r 1000).
         const starPos = [];
-        for (let i = 0; i < 2000; i++) {
+        for (let i = 0; i < 1800; i++) {
             const theta = Math.random() * Math.PI * 2;
             const phi = Math.acos(2 * Math.random() - 1);
-            const r = 80 + Math.random() * 70;
-            starPos.push(
-                r * Math.sin(phi) * Math.cos(theta),
-                r * Math.cos(phi),
-                r * Math.sin(phi) * Math.sin(theta)
-            );
+            const r = 820 + Math.random() * 140;
+            starPos.push(r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
         }
         const starGeo = new THREE.BufferGeometry();
         starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
-        const starMat = new THREE.PointsMaterial({
-            color: 0xffffff, size: 0.35, transparent: true, opacity: 0.9,
-            sizeAttenuation: true
-        });
-        this._spaceStars = new THREE.Points(starGeo, starMat);
+        this._spaceStars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+            color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.85, fog: false
+        }));
         this.add(this._spaceStars);
 
-        // 2. Planets outside the court
-        // Mars-like (reddish/orange)
-        const mars = new THREE.Mesh(
-            new THREE.SphereGeometry(8, 16, 16),
-            new THREE.MeshBasicMaterial({ color: 0xcc6633 })
-        );
-        mars.position.set(halfW + 58, 8, halfL + 18);
-        this.add(mars);
+        // buildProps' edge orbs take the sky colour: on this black sky they
+        // read as stray dodgeballs (and cost 12 draws).
+        for (const orb of this._ambientParticles || []) orb.mesh.visible = false;
+        this._ambientParticles = [];
 
-        // Earth-like (blue/green)
-        const earth = new THREE.Mesh(
-            new THREE.SphereGeometry(10, 16, 16),
-            new THREE.MeshBasicMaterial({ color: 0x4488cc })
-        );
-        earth.position.set(-(halfW + 52), -4, -(halfL + 32));
-        this.add(earth);
+        // Landmarks, hull, windows and deck markings: js/map-art/rework-space.js.
 
-        // Saturn (yellow/tan with ring)
-        const saturn = new THREE.Mesh(
-            new THREE.SphereGeometry(7, 16, 16),
-            new THREE.MeshBasicMaterial({ color: 0xddcc88 })
-        );
-        saturn.position.set(halfW + 42, 16, -(halfL + 48));
-        this.add(saturn);
-
-        const ringGeo = new THREE.RingGeometry(10, 15, 32);
-        const ringMat = new THREE.MeshBasicMaterial({
-            color: 0xccbb88, side: THREE.DoubleSide, transparent: true, opacity: 0.6
-        });
-        const ring = new THREE.Mesh(ringGeo, ringMat);
-        ring.position.copy(saturn.position);
-        ring.rotation.x = Math.PI / 3;
-        ring.rotation.z = 0.15;
-        this.add(ring);
-
-        // 3. Sci-fi grid overlay on the floor
-        const gridMat = new THREE.MeshBasicMaterial({
-            color: 0x66aaff, transparent: true, opacity: 0.12, wireframe: true
-        });
-        const grid = new THREE.Mesh(
-            new THREE.PlaneGeometry(this.courtWidth - 2, this.courtLength - 2, 14, 12),
-            gridMat
-        );
-        grid.rotation.x = -Math.PI / 2;
-        grid.position.y = 0.02;
-        this.add(grid);
-
-        // Additional panel subdivision lines (thinner grid inside)
-        const panelMat = new THREE.MeshBasicMaterial({
-            color: 0x88ccff, transparent: true, opacity: 0.06, wireframe: true
-        });
-        const panel = new THREE.Mesh(
-            new THREE.PlaneGeometry(this.courtWidth - 4, this.courtLength - 4, 4, 3),
-            panelMat
-        );
-        panel.rotation.x = -Math.PI / 2;
-        panel.position.y = 0.025;
-        this.add(panel);
-
-        // 4. Nebula effect — large transparent colored spheres
-        const nebulaColors = [0x8844aa, 0x4488cc, 0xaa4488];
-        for (let i = 0; i < 3; i++) {
-            const geo = new THREE.SphereGeometry(18 + Math.random() * 12, 10, 10);
-            const mat = new THREE.MeshBasicMaterial({
-                color: nebulaColors[i], transparent: true, opacity: 0.05, side: THREE.DoubleSide
-            });
-            const neb = new THREE.Mesh(geo, mat);
-            const angle = (i / 3) * Math.PI * 2 + Math.random() * 0.4;
-            neb.position.set(
-                Math.cos(angle) * 75,
-                (Math.random() - 0.5) * 35,
-                Math.sin(angle) * 75
-            );
-            neb.scale.set(1, 0.5 + Math.random() * 0.3, 1);
-            this.add(neb);
-        }
-
-        // 5. Asteroids — dodecahedrons with random scale
-        for (let i = 0; i < 8; i++) {
-            const s = 0.8 + Math.random() * 2.5;
-            const geo = new THREE.DodecahedronGeometry(s, 0);
-            const mat = new THREE.MeshBasicMaterial({
-                color: 0x887766, transparent: true, opacity: 0.7
-            });
-            const ast = new THREE.Mesh(geo, mat);
-            // Drifting background rocks stay outside the play space.
-            const out = outsideCourtPoint(this.courtWidth, this.courtLength, Math.random() * Math.PI * 2, 6 + s + Math.random() * 20);
-            ast.position.set(out.x, (Math.random() - 0.5) * 45, out.z);
-            ast.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-            this.add(ast);
+        // Lift pads in front of each back-wing mezzanine (layout decks at |x|
+        // 44, |z| 39.5-48.5): a vertical launch, steer forward onto the deck.
+        // Never under the slab: pads trigger on x/z only (player.js), so a
+        // pad under the deck would relaunch anyone standing on it.
+        if (!this.propsEnabled) return;
+        const padMat = new THREE.MeshBasicMaterial({ color: 0x3ff2c8 });
+        this.jumpPads = [];
+        for (const [x, z] of [[-44, -36], [44, -36], [-44, 36], [44, 36]]) {
+            this._placeMesh(new THREE.CylinderGeometry(2.6, 2.83, 0.16, 24), padMat, x, 0.08, z);
+            this.jumpPads.push({ position: new THREE.Vector3(x, 0, z), impulse: this.config.gameplay.jumpPadImpulse });
         }
     }
 
@@ -3396,7 +3340,9 @@ export class Arena {
                         const x = deck.x + lx * (deck.halfWidth - 0.6);
                         const z = deck.z + lz * (deck.halfDepth - 0.6);
                         const leg = this._placeMesh(legGeo, legMat, x, legHeight / 2, z);
-                        this._addColumnColliders(leg, x, z, deck.legRadius, legHeight);
+                        // Exact extents: tall legs (space mezzanine) stack bands.
+                        const first = this.collidables.length;
+                        this._addColumnColliders(leg, x, z, deck.legRadius, legHeight);                        this._markSolidColumn(first, x, z, deck.legRadius, legHeight, false);
                     }
                 }
             }
@@ -6405,23 +6351,6 @@ varying float vNearFade;`)
                 );
                 this.add(m);
             }
-        }
-        if (c.isSpace) {
-            // 4 satellite dish shapes at corners
-            const stemMat = new THREE.MeshLambertMaterial({ color: 0x888888 });
-            const dishMat = new THREE.MeshLambertMaterial({ color: 0xcccccc });
-            const stemGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.2, 6);
-            const dishGeo = new THREE.ConeGeometry(0.8, 0.5, 8);
-            [[-halfW, -halfL], [halfW, -halfL], [-halfW, halfL], [halfW, halfL]].forEach(([x, z]) => {
-                const stem = new THREE.Mesh(stemGeo, stemMat);
-                stem.position.set(x, 1.6, z);
-                this.add(stem);
-                const dish = new THREE.Mesh(dishGeo, dishMat);
-                dish.position.set(x, 2.2, z);
-                dish.rotation.x = Math.PI;
-                this.add(dish);
-                this._addSolidColumn(dish, x, z, 0.8, 2.45, false);
-            });
         }
         // Pillar Hall: no decorative in-court columns — its real cover comes from
         // the gameplay layout, and look-alike props without colliders misread.

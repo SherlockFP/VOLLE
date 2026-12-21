@@ -12,6 +12,7 @@ import { buildSunbakedBazaarArt } from './landmark-bazaar.js';
 import { buildHarborNightworksArt } from './landmark-harbor.js';
 import { buildAlpineResearchArt } from './landmark-alpine.js';
 import { buildJadeGardenArt } from './landmark-jade.js';
+import { buildSpaceArt } from './rework-space.js';
 import * as kit from './kit.js';
 import { MAP_PACKS } from '../map-packs/index.js';
 
@@ -25,6 +26,7 @@ export const IDENTITY_BUILDERS = Object.freeze({
     harbor_nightworks: buildHarborNightworksArt,
     alpine_research: buildAlpineResearchArt,
     jade_garden: buildJadeGardenArt,
+    space: buildSpaceArt,
     // Map packs: art(ctx, kit) gets the kit module (THREE, instanced, GeoBatch...).
     ...Object.fromEntries(MAP_PACKS.filter(pack => pack.art).map(pack => [pack.id, ctx => pack.art(ctx, kit)]))
 });

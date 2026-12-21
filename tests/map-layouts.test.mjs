@@ -80,7 +80,7 @@ const ART_PASS_MAPS = ['neon_rooftop', 'sunken_temple', 'orbital_station', ...LA
 // Map packs (js/map-packs/) each ship a layout too and are held to the same rules.
 const { MAP_PACK_IDS } = await import('../js/map-packs/index.js');
 // 2026-12 pass: classic maps that got real cover (docs/MAP_REVIEW.md).
-const CLASSIC_LAYOUT_MAPS = ['industrial', 'beach', 'neon', 'cyber', 'cloud', 'dojo', 'colosseum', 'esport_arena'];
+const CLASSIC_LAYOUT_MAPS = ['industrial', 'beach', 'space', 'neon', 'cyber', 'cloud', 'dojo', 'colosseum', 'esport_arena'];
 const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS, ...CLASSIC_LAYOUT_MAPS, ...MAP_PACK_IDS];
 
 function build(id) {

@@ -40,7 +40,7 @@ marked "improve next".
 | beach | Open box + boardwalk-carts layout (new); crates, palms | Bright resort skyline, strong identity; orange ball reads on red/blue court | 112 -> 47 | 303 -> 272 | keep (improved) |
 | beach_open | Volleyball court (separate sport) | Good beach dressing | 184 -> 67 | 340 -> 273 | keep (volleyball) |
 | industrial | Container-yard layout (new): head-high boxes, 2-high stacks, barriers | Grey factory, haze washes the far end | 101 -> 61 | 287 -> 214 | keep (improved) |
-| space | Open box, parkour only | Purple space, low contrast floor lines | 111 -> 58 | 164 -> 191 | improve next: needs layout |
+| space | Orbital-mezzanine layout (2026-12-21 rework): net consoles, hull pylons, hab modules, cargo pods; lift pads to y 5 mezzanines in the back wings (low gravity) | Observation deck: window frames, gas giant + ring behind blue, docking pier + freighter + moon behind red; deck decal with lane lines, team end bands/chevrons, hazard edges (js/map-art/rework-space.js) | 111 -> 58 -> 47 (+5 art, +1 backdrop) | arena+art per frame, phone Low: red spawn 79 -> 83, net 72 -> 77, wing 66 -> 75 | keep (reworked) |
 | neon | Neon-alleys layout (new): AC units + stacks | Strong purple skyline + signage | 162 -> 65 | 232 -> 269 | keep (improved) |
 | circuit_dome | Flagship: lane rails split the front court | Strong neon dome | 154 -> 58 | 252 -> 207 | keep |
 | dojo | Dojo-garden layout (new): lanterns, censers, planters | Calm mountain/pines, pink trees | 99 -> 47 | 257 -> 201 | keep (improved) |
