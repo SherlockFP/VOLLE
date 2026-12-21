@@ -16,13 +16,14 @@ import mesaSpeedway from './mesa_speedway.js';
 import hydroPlant from './hydro_plant.js';
 import auroraObservatory from './aurora_observatory.js';
 import monsoonMarket from './monsoon_market.js';
+import circuitFoundry from './circuit_foundry.js';
 import { getLanguage } from '../i18n.js';
 // Re-exported so js/arena.js needs a single import line for the whole pack layer.
 export { createMapDynamics } from '../map-dynamics.js';
 
 export const MAP_PACKS = Object.freeze([
     railYard, sandstoneCitadel, emberFoundry, skylineAtrium, steelframeSite,
-    lanternOldTown, cargoFreighter, glacierDam, mesaSpeedway, hydroPlant, auroraObservatory, monsoonMarket
+    lanternOldTown, cargoFreighter, glacierDam, mesaSpeedway, hydroPlant, auroraObservatory, monsoonMarket, circuitFoundry
 ]);
 
 export const MAP_PACK_IDS = Object.freeze(MAP_PACKS.map(pack => pack.id));
