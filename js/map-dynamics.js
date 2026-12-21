@@ -226,6 +226,7 @@ export class MapDynamics {
         const mesh = new this.THREE.Mesh(geometry, material);
         mesh.position.set(x, y, z);
         mesh.userData.mapDynamic = true;
+        mesh.userData.noBatch = true; // animated every frame: static batching would freeze a copy and orphan this one
         this.arena.add(mesh);
         return mesh;
     }

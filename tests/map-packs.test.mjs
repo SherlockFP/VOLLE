@@ -37,7 +37,7 @@ const { setLanguage } = await import('../js/i18n.js');
 
 const STUB_IDS = ['rail_yard', 'sandstone_citadel', 'ember_foundry', 'skyline_atrium', 'steelframe_site',
     'lantern_old_town', 'cargo_freighter', 'glacier_dam', 'mesa_speedway', 'hydro_plant',
-    'aurora_observatory'];
+    'aurora_observatory', 'monsoon_market'];
 const BUILT_IN = Object.keys(MAPS).filter(id => !MAP_PACK_IDS.includes(id));
 
 function makeRenderer(quality = 'low') {
@@ -64,7 +64,7 @@ function drawCalls(objects) {
     return calls;
 }
 
-test('the ten stub packs exist and every pack passes the validator', () => {
+test('the eleven stub packs exist and every pack passes the validator', () => {
     assert.deepEqual([...MAP_PACK_IDS].sort(), [...STUB_IDS].sort());
     assert.equal(new Set(MAP_PACK_IDS).size, MAP_PACK_IDS.length, 'unique ids');
     for (const pack of MAP_PACKS) {
