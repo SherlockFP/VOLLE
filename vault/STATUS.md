@@ -5,7 +5,8 @@
 ## En yeni — Mobil/şehir/performans/market/harita geçişi
 - Telefon düzeni + dokunmatik, VOLLE City şehri, adaptif kalite, yeni market, Level Road + haftalık görevler, harita broadphase + layout'lar, map-pack altyapısı, sunucu sağlamlaştırma. `main` = `11cd765`, 2622/2622 test.
 - Eklendi (main): 10 yeni harita paketi (rail_yard, sandstone_citadel, ember_foundry, skyline_atrium, steelframe_site, lantern_old_town, cargo_freighter, glacier_dam, mesa_speedway, hydro_plant; her biri playtest+fix), round pressure/daralan bölge + underdog kalkanı + bot power-up oyunu, 4 koleksiyon 48 yeni skin, menü/market tasarım geçişi 2. 2701/2701 test.
-- Açık: telefonda draw call (bot + partikül, map'ler 250-630), "Minecraft" haritasının adı/görünümü değişmeli, kullanılmayan asset'ler (city glb 7.7 MB), Space/Ice/Jungle/Crystal/Atlantis haritaları zayıf, hazard uyarı sesi yok, botlar jump/speed pad kullanmıyor.
+- 2026-12-21 (main): 7 zayıf harita yeniden yapıldı (space, ice, jungle, crystal, atlantis, cloud; minecraft -> stonecut_quarry, eski id alias), 4 yeni paket (aurora_observatory, monsoon_market, circuit_foundry, sunken_galleon), tehlike uyarı sesleri, botlar jump/speed pad kullanıyor, touch INCOMING etiketi düzeltildi. 2731/2731 test.
+- Açık: telefonda draw call (bot + partikül, map'ler 250-630), kullanılmayan asset'ler (city glb 7.7 MB), open-air haritalarda görünmez duvarlara asılı banner/çizgiler havada duruyor; masaüstü tarayıcı testleri sandbox belleği yüzünden eksik.
 
 ## Önceki — 2026-09-23
 
