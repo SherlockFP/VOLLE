@@ -1338,6 +1338,8 @@ export class Player {
             });
             if (pad) {
                 this.verticalVel = pad.impulse;
+                // Lift pads aim the launch: fixed horizontal push, entry speed dropped.
+                if (pad.push) { this.velocity.x = pad.push.x; this.velocity.z = pad.push.z; }
                 this.onGround = false;
                 this._jumpPadCooldown = 0.45;
                 this.audio?.playJump();

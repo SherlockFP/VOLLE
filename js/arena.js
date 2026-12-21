@@ -2595,15 +2595,17 @@ export class Arena {
         // Landmarks, hull, windows and deck markings: js/map-art/rework-space.js.
 
         // Lift pads in front of each back-wing mezzanine (layout decks at |x|
-        // 44, |z| 39.5-48.5): a vertical launch, steer forward onto the deck.
-        // Never under the slab: pads trigger on x/z only (player.js), so a
-        // pad under the deck would relaunch anyone standing on it.
+        // 44, |z| 39.5-48.5). A pure vertical launch stranded walkers short of
+        // the deck and threw runners past it (air control caps near 1 m/s), so
+        // each pad sets a fixed push: 4.5 m/s over the ~1.75 s flight lands
+        // on the deck from anywhere on the pad. Never under the slab: pads
+        // trigger on x/z only (player.js), so they would relaunch deck users.
         if (!this.propsEnabled) return;
         const padMat = new THREE.MeshBasicMaterial({ color: 0x3ff2c8 });
         this.jumpPads = [];
         for (const [x, z] of [[-44, -36], [44, -36], [-44, 36], [44, 36]]) {
             this._placeMesh(new THREE.CylinderGeometry(2.6, 2.83, 0.16, 24), padMat, x, 0.08, z);
-            this.jumpPads.push({ position: new THREE.Vector3(x, 0, z), impulse: this.config.gameplay.jumpPadImpulse });
+            this.jumpPads.push({ position: new THREE.Vector3(x, 0, z), impulse: this.config.gameplay.jumpPadImpulse, push: { x: 0, z: Math.sign(z) * 4.5 } });
         }
     }
 
@@ -3342,7 +3344,8 @@ export class Arena {
                         const leg = this._placeMesh(legGeo, legMat, x, legHeight / 2, z);
                         // Exact extents: tall legs (space mezzanine) stack bands.
                         const first = this.collidables.length;
-                        this._addColumnColliders(leg, x, z, deck.legRadius, legHeight);                        this._markSolidColumn(first, x, z, deck.legRadius, legHeight, false);
+                        this._addColumnColliders(leg, x, z, deck.legRadius, legHeight);
+                        this._markSolidColumn(first, x, z, deck.legRadius, legHeight, false);
                     }
                 }
             }
