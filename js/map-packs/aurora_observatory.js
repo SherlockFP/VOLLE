@@ -6,8 +6,10 @@
 // round the brass orrery arms on the net, instrument plinths (standable) as
 // mid cover, open flanks along the cliff edge. Height: a stone terrace per
 // wing (jump pad in front), plinth tops and the auto parkour. Dynamics:
-//  - Orrery arms: two counter-rotating brass arms pivot on the centre spot
-//    (a scissor, so both halves see the same sweep at every instant).
+//  - Orrery arms: one brass arm per half on the astrolabe ring, pivots at
+//    z = +-ORRERY_Z, counter-rotating so both halves see the same sweep at
+//    every instant. Separate pivots: a shared one made a scissor that pinched
+//    and flung players and the ball.
 //  - Jump pads up onto each wing terrace.
 //  - Cold gusts: the open cliff flanks frost over (blinking warn plate) and a
 //    gust shoves you in from the edge; the east and west edges alternate.
@@ -30,12 +32,15 @@ const PLINTH = { x: 22, z: 18, halfWidth: 3.6, halfDepth: 2.4, height: 2.6 };
 const BACK = { x: 36, z: 60, halfWidth: 1.4, halfDepth: 3, height: 2.6 };
 // Gust strips on the open flanks (x = +-68), one per quarter.
 const GUST = { x: 68, z: 16, halfWidth: 5, halfDepth: 12 };
-// Orrery arms on the centre spot: one turn per ORRERY seconds.
+// Orrery arms: one turn per ORRERY seconds; the swept circle (ORRERY_LEN +
+// 0.6) stays clear of the centre spot, the net and the mid parapets.
 const ORRERY = 12;
+const ORRERY_Z = 12;
+const ORRERY_LEN = 6;
 
 const gust = (sx, start) => pairZ({
     type: 'periodicHazard', x: sx * GUST.x, z: -GUST.z, halfWidth: GUST.halfWidth, halfDepth: GUST.halfDepth,
-    height: 2.4, period: 13, start, duration: 1.6, warn: 2.4, damage: 5, knockback: 11,
+    height: 2.4, period: 13, start, duration: 1.6, warn: 2.4, damage: 5, knockback: 16,
     knockDir: { x: -sx, z: 0 }, color: 0xbfeaff
 });
 
@@ -85,8 +90,8 @@ export default Object.freeze({
     sky: Object.freeze({ horizonColor: 0x1f6a56, sun: true, sunColor: 0xe4ecff, cloudAmount: 0.08, stars: 1 }),
     presentation: Object.freeze({ exposure: 1.05, sun: 1.3, bloomRadius: 0.3, bloomThreshold: 0.8 }),
     dynamics: Object.freeze([
-        // Orrery arms: a counter-rotating pair on the centre spot.
-        ...pairZ({ type: 'rotatingBarrier', x: 0, z: 0, length: 9, radius: 0.6, height: 1.2, period: ORRERY, spin: 1, color: BRASS }),
+        // Orrery arms: a counter-rotating mirrored pair, one per half.
+        ...pairZ({ type: 'rotatingBarrier', x: 0, z: -ORRERY_Z, length: ORRERY_LEN, radius: 0.6, height: 1.2, period: ORRERY, spin: 1, color: BRASS }),
         ...[TERRACE.x, -TERRACE.x].flatMap(x => pairZ({ type: 'jumpPad', x, z: -PAD_Z, impulse: 14, color: AURORA })),
         // Cold gusts: east edge, then the west edge half a cycle later.
         ...gust(1, 4),
@@ -299,7 +304,7 @@ function buildObservatoryArt(ctx, kit) {
             g.font = `900 ${i === 2 ? 46 : 60}px Arial, sans-serif`;
             g.textAlign = 'center';
             g.textBaseline = 'middle';
-            g.fillText(LABELS[i - 2], x + w / 2, y + h / 2);
+            g.fillText(LABELS[i - 2], x + w / 2, y + h / 2, w - 48); // fit inside the cell
             return;
         }
         // Chart: graticule circles, ecliptic arc, random constellations.
@@ -342,7 +347,8 @@ function buildObservatoryArt(ctx, kit) {
             add(3, 0, 10, z, ry, 18);
             add(sz > 0 ? 1 : 0, -PX + 0.9, 6, sz * 60, Math.PI / 2, 12);
         }
-        add(2, OX - DR - 1.2, DH * 0.62, 0, -Math.PI / 2, 16);
+        // Name board proud of the buttresses (outer face DR + 1.6) and above the door portal.
+        add(2, OX - DR - 2.4, 15, 0, -Math.PI / 2, 16);
         const signMesh = signs.build(new THREE.MeshBasicMaterial({ map: atlas.texture, side: THREE.DoubleSide }));
         if (signMesh) { signMesh.name = 'aurora-star-charts'; ctx.add(signMesh); }
         // Board frames + posts behind the charts.
@@ -483,6 +489,10 @@ function buildObservatoryArt(ctx, kit) {
             g.lineTo(X(Math.cos(a) * 14), Z(Math.sin(a) * 14));
             g.stroke();
         }
+        // Sweep ring under each orrery arm (reads the reach from anywhere).
+        g.setLineDash([px * 1.2, px * 0.8]);
+        for (const sz of [-1, 1]) { g.beginPath(); g.arc(X(0), Z(sz * ORRERY_Z), (ORRERY_LEN + 0.6) * px, 0, Math.PI * 2); g.stroke(); }
+        g.setLineDash([]);
         const stars = [[8, 30], [16, 36], [26, 31], [34, 40], [40, 52], [24, 54], [12, 58]];
         for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
             g.strokeStyle = 'rgba(143,180,255,0.4)';

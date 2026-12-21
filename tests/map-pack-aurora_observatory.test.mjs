@@ -1,6 +1,6 @@
 // map-pack-aurora_observatory.test.mjs — Aurora Observatory: art inside the
-// play volume is pass-through decor, the orrery arms are a fair scissor on the
-// centre spot, the gusts alternate edges and shove inward, each terrace has a
+// play volume is pass-through decor, the orrery arms are a fair mirrored pair
+// that never pinch, the gusts alternate edges and shove inward, each terrace has a
 // pad in front of it, and the landmark dome sits off the midline and turns on
 // the match clock.
 import test from 'node:test';
@@ -63,15 +63,29 @@ test('aurora_observatory art inside the play volume is declared pass-through dec
     }
 });
 
-test('orrery arms: a counter-rotating pair on the centre spot, mirror-fair at every instant', () => {
+test('orrery arms: a counter-rotating mirrored pair, one per half, mirror-fair at every instant', () => {
     const arms = pack.dynamics.filter(el => el.type === 'rotatingBarrier');
     assert.equal(arms.length, 2);
-    assert.deepEqual(arms.map(a => [a.x, Math.abs(a.z), a.spin].join()).sort(), ['0,0,-1', '0,0,1']);
+    assert.deepEqual(arms.map(a => [a.x, a.z, a.spin].join()).sort(), ['0,-12,1', '0,12,-1']);
     for (const t of [0, 1.7, 3.3, 7.9]) {
         const [a, b] = arms.map(el => barrierPoints(el, t));
         a.forEach((p, i) => {
             assert.ok(Math.abs(p.x - b[i].x) < 1e-9 && Math.abs(p.z + b[i].z) < 1e-9, `t=${t} point ${i}`);
         });
+    }
+});
+
+test('orrery arms never pinch: their sweeps clear each other, the net and every block by a body width', () => {
+    const arms = pack.dynamics.filter(el => el.type === 'rotatingBarrier');
+    const { blocks } = pack.layout(pack.map);
+    for (const arm of arms) {
+        const reach = arm.length + arm.radius;
+        assert.ok(Math.abs(arm.z) - reach > 1.2, 'sweep stays off the net (no shared pivot scissor)');
+        for (const b of blocks) {
+            const dx = Math.max(0, Math.abs(b.x - arm.x) - b.halfWidth);
+            const dz = Math.max(0, Math.abs(b.z - arm.z) - b.halfDepth);
+            assert.ok(Math.hypot(dx, dz) - reach > 1.2, `arm at z=${arm.z} pinches against the block at ${b.x},${b.z}`);
+        }
     }
 });
 
