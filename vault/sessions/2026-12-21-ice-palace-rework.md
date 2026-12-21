@@ -31,3 +31,8 @@ Weak-map pass ("Zayıf haritaları düzelt"), one agent per map in parallel work
 - STATUS.md not edited here (parallel agents); merge this log into STATUS.
 - Bots are not slowed/slid by ice patches.
 - The 12 generic bobbing ambient spheres (every map) cost 12 draw calls; worth instancing.
+
+## Playtest pass (adversarial review)
+- Checked: 144 homing-ball shots around every ice prop (no stuck ball, no ball out of bounds), player drops on pillars/arches/lintel (slides off, no perch), walking and jumping under the lintel, ice patch slide (5.2 m vs 2.5 m on firm floor), 6-bot 100 s match (every bot moving, longest stop 2 s, no one out of bounds), phone + desktop + low-tier screenshots.
+- Fixed: removed the random frost smears on the side lines of the court decal. They were not mirrored and looked like extra ice patches. Now only the slippery patches are white.
+- Open: bots still ignore ice patches (same as the old whole-map slippery).

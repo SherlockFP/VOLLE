@@ -167,17 +167,8 @@ export function buildIcePalaceArt(ctx) {
     courtDecal(ctx, (g, w, h, ppm) => {
         const cx = x => (x + halfW) * ppm;
         const cy = z => (z + halfL) * ppm;
-        // Frost drifting in from the side lines.
-        for (let i = 0; i < 36; i++) {
-            const r = (2 + rng() * 5) * ppm;
-            const x = rng() < 0.5 ? rng() * 0.08 * w : w - rng() * 0.08 * w;
-            const y = rng() * h;
-            const frost = g.createRadialGradient(x, y, 0, x, y, r);
-            frost.addColorStop(0, 'rgba(245,250,255,0.5)');
-            frost.addColorStop(1, 'rgba(245,250,255,0)');
-            g.fillStyle = frost;
-            g.fillRect(x - r, y - r, r * 2, r * 2);
-        }
+        // Only the slippery patches are painted white: loose frost smears on
+        // the team floor read as false ice patches (and were not mirrored).
         for (const zone of patches) {
             const x = cx(zone.x);
             const y = cy(zone.z);
