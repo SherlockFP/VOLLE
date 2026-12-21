@@ -730,6 +730,24 @@ const GAMEPLAY_LAYOUTS = {
         idea: 'net-vents',
         columns: mirrorXZ(10, 0, { radius: 3, height: 5, style: 'vent' })
     }),
+    // Crystal Cave: the two halves of a split geode straddle the net either
+    // side of the drop zone (full cover), tall clusters frame the centre lane,
+    // waist-high shards dot the wings and a stepped crystal terrace (1.2 m
+    // step, 2.4 m ledge) rises in each back corner. `crystals` / `terraces`
+    // are built by buildCrystalProps (instanced, every tier), not the generic pass.
+    crystal: () => ({
+        idea: 'split-geode',
+        crystals: [
+            ...mirrorXZ(14, 0, { radius: 2.4, height: 7, style: 'geode' }),
+            ...mirrorXZ(8, 16, { radius: 1.4, height: 5.5, style: 'cluster' }),
+            ...mirrorXZ(26, 8, { radius: 1.3, height: 1.8, style: 'shard', lowCover: true }),
+            ...mirrorXZ(14, 32, { radius: 1.2, height: 2.6, style: 'shard', lowCover: true })
+        ],
+        terraces: [
+            ...mirrorXZ(31, 31, { halfWidth: 1.5, halfDepth: 1.5, height: 1.2, style: 'step' }),
+            ...mirrorXZ(37.5, 31, { halfWidth: 5, halfDepth: 2.5, height: 2.4, style: 'terrace' })
+        ]
+    }),
     // Tiers: a gantry deck in each back corner, reached with a double jump,
     // gives a high throwing line; the ball and bots pass underneath.
     mecha: () => ({
@@ -1152,7 +1170,7 @@ export const PARKOUR_THEMES = Object.freeze({
     canyon: { style: 'stone', body: 0xa8703f, cap: 0xd0a070 },
     pillar: { style: 'stone', body: 0x9a8a7a, cap: 0xbaa88a },
     lava: { style: 'stone', body: 0x4a3a36, cap: 0xff8833, glow: true },
-    crystal: { style: 'pad', body: 0x3a3f66, cap: 0x88ccff, glow: true, anchor: { x: 19, z: 20 } },
+    crystal: { style: 'pad', body: 0xbdb6ee, cap: 0xc9f2ff, glow: true, anchor: { x: 19, z: 20 } },
     mecha: { style: 'container', body: 0x556677, cap: 0x88aacc, anchor: { x: 28, z: 24 } },
     atlantis: { style: 'stone', body: 0x2f7f86, cap: 0x6ee0dc },
     minecraft: { style: 'block', body: 0x8a6a3a, cap: 0x7cb342 },
@@ -1335,6 +1353,7 @@ export const MAP_LIGHTING = Object.freeze({
     pillar: Object.freeze({ sun: [-0.5, 0.7, 0.35], sunColor: 0xffe0b0, hemiSky: 0xf0dcc0, hemiGround: 0x806a50, hemiIntensity: 0.5, ambient: 0xb0a090, ambientIntensity: 0.5, fogNear: 60, fogFar: 230 }),
     circuit_dome: Object.freeze({ sun: [0.2, 0.9, 0.3], sunColor: 0xbff6ff, hemiSky: 0x35d9cc, hemiGround: 0x0c2c42, hemiIntensity: 0.55, ambient: 0x2a6a80, ambientIntensity: 0.6, fogNear: 45, fogFar: 170 }),
     volcano: Object.freeze({ sun: [0.6, 0.45, -0.4], sunColor: 0xff9a60, hemiSky: 0xff6a3a, hemiGround: 0x2a0800, hemiIntensity: 0.55, ambient: 0x803020, ambientIntensity: 0.5, fogNear: 32, fogFar: 150 }),
+    crystal: Object.freeze({ sun: [-0.4, 0.78, 0.48], sunColor: 0xf4eeff, hemiSky: 0xd8ccff, hemiGround: 0x4a3f78, hemiIntensity: 0.55, ambient: 0xa89cd0, ambientIntensity: 0.55, fogNear: 75, fogFar: 280 }),
     mecha: Object.freeze({ sun: [0.3, 0.8, -0.5], sunColor: 0xe8f0ff, hemiSky: 0xb8c8dc, hemiGround: 0x404a58, hemiIntensity: 0.5, ambient: 0x7a8aa0, ambientIntensity: 0.6, fogNear: 70, fogFar: 270 }),
     neon_rooftop: Object.freeze({ sun: [-0.42, 0.52, -0.74], sunColor: 0xb8c4ff, hemiSky: 0x7a5ad0, hemiGround: 0x1a0f2a, hemiIntensity: 0.6, ambient: 0x5a4a8a, ambientIntensity: 0.62, fogNear: 80, fogFar: 360 }),
     sunken_temple: Object.freeze({ sun: [0.45, 0.72, -0.52], sunColor: 0xfff0c0, hemiSky: 0xcfe8ff, hemiGround: 0x5a7a40, hemiIntensity: 0.55, ambient: 0x9ab090, ambientIntensity: 0.5, fogNear: 90, fogFar: 330 }),
@@ -1488,6 +1507,7 @@ export const MAP_BACKDROPS = Object.freeze({
 export const MAP_ART_IDENTITY = Object.freeze([
     'neon_rooftop', 'sunken_temple', 'orbital_station',
     'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
+    'crystal',
     ...Object.keys(packTable('art'))
 ]);
 export const MAP_ART_POLISH = Object.freeze([
@@ -3849,48 +3869,100 @@ export class Arena {
         }
     }
 
+    // Crystal Cave cover (GAMEPLAY_LAYOUTS.crystal): crystal clusters and
+    // stepped terraces as a few instanced part families. Every part stays
+    // inside its collider footprint and at or under its top, so what you see
+    // is exactly what blocks players, bots and the ball.
     buildCrystalProps() {
-        // Glowing crystal formations
-        const colors = [0x88ccff, 0xcc88ff, 0x88ffcc, 0xffcc88];
-        const glowColors = [0x4488ff, 0x8844ff, 0x44ff88, 0xff8844];
-        // Seeded and mirrored through the centre so both halves get the same
-        // formations; spawn rows and the centre lane stay clear.
-        const spawnZ = playerSpawnDepth(this.config);
-        const parkour = getParkourLayout(this.mapId, this.config)?.pieces || [];
-        const spots = [];
-        for (let tries = 0; spots.length < 10 && tries < 200; tries++) {
-            const cx = (this._random() - 0.5) * (this.courtWidth - 10);
-            const cz = (this._random() - 0.5) * (this.courtLength - 10);
-            if (Math.abs(cx) < 8 || Math.abs(cz) < 4) continue;
-            if (Math.abs(Math.abs(cz) - spawnZ) < 5 && Math.abs(cx) < 28) continue;
-            if (parkour.some(p => Math.abs(Math.abs(cx) - Math.abs(p.x)) < p.halfWidth + 3
-                && Math.abs(Math.abs(cz) - Math.abs(p.z)) < p.halfDepth + 3)) continue;
-            spots.push([cx, cz]);
-        }
-        spots.forEach(([cx, cz], i) => {
-            const h = 1.5 + this._random() * 4;
-            const rad = 0.3 + this._random() * 0.4;
-            const geo = new THREE.ConeGeometry(rad, h, 5 + Math.floor(this._random() * 3));
-            for (const flip of [1, -1]) {
-                const ci = (i * 2 + (flip > 0 ? 0 : 1)) % 4;
-                const x = cx * flip;
-                const z = cz * flip;
-                const crystal = new THREE.Mesh(geo, this.renderer.createToonMaterial(colors[ci]));
-                crystal.position.set(x, h / 2, z);
-                this.add(crystal);
-                this._addSolidColumn(crystal, x, z, rad, h, false);
-                // Glow
-                const glow = new THREE.Mesh(
-                    new THREE.SphereGeometry(0.5 + this._random() * 0.3, 6, 6),
-                    new THREE.MeshBasicMaterial({
-                        color: glowColors[ci], transparent: true, opacity: 0.25
-                    })
-                );
-                glow.position.copy(crystal.position);
-                glow.position.y -= 0.3;
-                this.add(glow);
+        const layout = getGameplayLayout(this.mapId, this.config);
+        if (!layout) return;
+        const parts = new Map();
+        const put = (key, x, y, z, sx, sy, sz, color, rx = 0, ry = 0, rz = 0) => {
+            let list = parts.get(key);
+            if (!list) parts.set(key, list = []);
+            list.push({ x, y, z, sx, sy, sz, color, rx, ry, rz });
+        };
+        const lit = [0xc9b3ff, 0xa8f0d8, 0xa9dcff, 0xffc4dc];
+        const glow = [0xeadcff, 0xc8fff0, 0xd4f2ff, 0xffe2f0];
+        // Hex crystal: prism body + pointed tip along the same (tilted) axis.
+        const crystal = (x, y0, z, width, height, color, lightUp, rx = 0, rz = 0, ry = 0) => {
+            const body = height * 0.78;
+            const tip = height - body;
+            const axis = (d) => [-d * Math.sin(rz), d * Math.cos(rz) * Math.cos(rx), d * Math.cos(rz) * Math.sin(rx)];
+            const [bx, by, bz] = axis(body / 2);
+            const [tx, ty, tz] = axis(body + tip / 2);
+            put(lightUp ? 'glowPrism' : 'prism', x + bx, y0 + by, z + bz, width, body, width, color, rx, ry, rz);
+            put(lightUp ? 'glowTip' : 'tip', x + tx, y0 + ty, z + tz, width, tip, width, color, rx, ry, rz);
+        };
+        layout.crystals.forEach((c, index) => {
+            const { x, z, radius: r, height: h } = c;
+            const first = this.collidables.length;
+            if (c.lowCover) this._addLowCoverColliders(null, x, z, r, h);
+            else this._addColumnColliders(null, x, z, r, h);
+            this._markSolidColumn(first, x, z, r, h);
+            // Facing is mirrored with the layout so both teams see the same prop.
+            const spin = Math.atan2(z, x);
+            const geode = c.style === 'geode';
+            if (geode) {
+                // Geode half: lilac rock shell with a glowing crystal crown.
+                put('rock', x, 1.6, z, 1.9 * r, 3.2, 1.9 * r, 0x7a6cb4, 0, spin);
+                crystal(x, 0.4, z, 1.1 * r, h - 0.4, 0xb89cff, false, 0, 0, spin);
+            } else {
+                put('rock', x, 0.2 * r, z, 1.9 * r, 0.6 * r, 1.9 * r, 0x9488c8, 0, spin);
+                crystal(x, 0, z, 1.4 * r, h, lit[index % 4], false, 0, 0, spin);
+            }
+            const count = geode ? 6 : 3;
+            for (let k = 0; k < count; k++) {
+                const a = spin + (k / count) * Math.PI * 2 + 0.5;
+                const tilt = geode ? 0.14 : 0.1;
+                const sh = h * (geode ? 0.52 + 0.08 * (k % 3) : 0.5 + 0.08 * k);
+                const w = (geode ? 0.5 : 0.62) * r;
+                const d = (geode ? 0.5 : 0.48) * r;
+                crystal(x + Math.cos(a) * d, geode ? 1 : 0, z + Math.sin(a) * d, w, sh,
+                    k % 2 ? lit[(index + k) % 4] : glow[(index + k) % 4], k % 2 === 0,
+                    tilt * Math.sin(a), -tilt * Math.cos(a));
             }
         });
+        for (const t of layout.terraces) {
+            const { x, z, halfWidth: hw, halfDepth: hd, height: h } = t;
+            this._addSolidBox(null, x, z, hw, hd, h);
+            const face = -Math.sign(z);
+            put('box', x, (h - 0.12) / 2, z, 2 * hw - 0.08, h - 0.12, 2 * hd - 0.08, 0x9d93c8);
+            put('box', x, h - 0.06, z, 2 * hw, 0.12, 2 * hd, 0xe4ddff);
+            // Glowing crystal lip + veins on the net-facing side read from mid-court.
+            put('glowPrism', x, h - 0.2, z + face * (hd - 0.08), 0.16, 2 * hw - 0.1, 0.16, 0xc8fff0, 0, 0, Math.PI / 2);
+            for (let u = -hw + 0.8; u <= hw - 0.8; u += 1.6) {
+                put('glowPrism', x + u, h * 0.42, z + face * (hd - 0.1), 0.2, h * 0.7, 0.2, glow[Math.abs(Math.round(u)) % 4]);
+            }
+        }
+        const families = {
+            prism: () => [new THREE.CylinderGeometry(0.5, 0.5, 1, 6), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x2a2046, flatShading: true })],
+            tip: () => [new THREE.ConeGeometry(0.5, 1, 6), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x2a2046, flatShading: true })],
+            glowPrism: () => [new THREE.CylinderGeometry(0.5, 0.5, 1, 6), new THREE.MeshBasicMaterial({ color: 0xffffff })],
+            glowTip: () => [new THREE.ConeGeometry(0.5, 1, 6), new THREE.MeshBasicMaterial({ color: 0xffffff })],
+            rock: () => [new THREE.DodecahedronGeometry(0.5, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x1e1838, flatShading: true })],
+            box: () => [new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x2a2046 })]
+        };
+        const dummy = new THREE.Object3D();
+        const color = new THREE.Color();
+        for (const [key, list] of parts) {
+            const [geometry, material] = families[key]();
+            const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+            list.forEach((part, i) => {
+                dummy.position.set(part.x, part.y, part.z);
+                dummy.rotation.set(part.rx, part.ry, part.rz);
+                dummy.scale.set(part.sx, part.sy, part.sz);
+                dummy.updateMatrix();
+                mesh.setMatrixAt(i, dummy.matrix);
+                mesh.setColorAt(i, color.set(part.color));
+            });
+            mesh.instanceMatrix.needsUpdate = true;
+            if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+            mesh.castShadow = key === 'prism' || key === 'rock' || key === 'box';
+            mesh.receiveShadow = true;
+            mesh.name = `crystal-parts-${key}`;
+            this.add(mesh);
+        }
     }
 
     buildMechaProps() {
@@ -6279,21 +6351,6 @@ varying float vNearFade;`)
                 m.position.set(0, 3, z);
                 this.add(this._passThrough(m));
             });
-        }
-        if (c.isCrystal) {
-            // 10 crystal shards pointing up
-            const mat = new THREE.MeshLambertMaterial({ color: 0x88ccff });
-            for (let i = 0; i < 10; i++) {
-                const h = 0.8 + this._random() * 2.5;
-                const r = 0.1 + this._random() * 0.25;
-                const geo = new THREE.ConeGeometry(r, h, 4);
-                const m = new THREE.Mesh(geo, mat);
-                const x = (this._random() - 0.5) * this.courtWidth * 0.6;
-                const z = (this._random() - 0.5) * this.courtLength * 0.6;
-                m.position.set(x, h / 2, z);
-                this.add(m);
-                this._addSolidColumn(m, x, z, r, h, false);
-            }
         }
         if (c.isCyber) {
             // 4 floating hologram rings at mid-height

@@ -53,7 +53,7 @@ marked "improve next".
 | canyon | Wide (163 m) court, boulders | Desert mesas, warm | 91 -> 40 | 261 -> 168 | keep; widest map |
 | pillar | Flagship: bank pillars | Neutral stone | 101 -> 39 | 299 -> 260 | keep |
 | lava | Lava strip + hazards | Strong red mood | 89 -> 45 | 199 -> 254 | keep |
-| crystal | Random crystal props (asymmetric) | Pastel crystals, good | 135 -> 54 | 233 -> 255 | improve next: symmetric layout |
+| crystal | Reworked 2026-12-21: `split-geode` layout (GAMEPLAY_LAYOUTS.crystal, built by buildCrystalProps) — geode halves straddle the net, tall clusters frame a 12 m centre lane, waist-high shards on the wings, stepped terraces (1.2 / 2.4 m) in the back corners; all mirrored, exact colliders | Pastel hex crystals (instanced), centre geode decal, floating crystal heart over the drop zone, crystal spires behind each back line (js/map-art/rework-crystal.js); lilac lighting preset | 135 -> 54; rework: 54 -> 54 incl. art (51 sync) | 233 -> 255; rework ~235-320 (noise) | keep (reworked) |
 | mecha | Flagship: gantry decks (height) | Grey mech yard | 129 -> 52 | 259 -> 261 | keep |
 | atlantis | Open, animated sea life | Teal underwater look; 237 sync draws (per-mesh kelp/fish) | 295 -> 237 | 431 -> 190 | improve next: instance sea life |
 | minecraft | Voxel blocks | Green floor breaks red/blue team readability | 310 -> 143 | 363 -> 259 | keep; check team floor colours |

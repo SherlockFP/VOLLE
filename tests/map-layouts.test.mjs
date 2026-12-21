@@ -81,7 +81,9 @@ const ART_PASS_MAPS = ['neon_rooftop', 'sunken_temple', 'orbital_station', ...LA
 const { MAP_PACK_IDS } = await import('../js/map-packs/index.js');
 // 2026-12 pass: classic maps that got real cover (docs/MAP_REVIEW.md).
 const CLASSIC_LAYOUT_MAPS = ['industrial', 'beach', 'neon', 'cyber', 'cloud', 'dojo', 'colosseum', 'esport_arena'];
-const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS, ...CLASSIC_LAYOUT_MAPS, ...MAP_PACK_IDS];
+// Reworked maps whose own builder places their layout (Crystal Cave: buildCrystalProps).
+const REWORK_LAYOUT_MAPS = ['crystal'];
+const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS, ...CLASSIC_LAYOUT_MAPS, ...REWORK_LAYOUT_MAPS, ...MAP_PACK_IDS];
 
 function build(id) {
     const config = MAPS[id];
@@ -111,6 +113,7 @@ function build(id) {
         _layoutCanvasTexture: Arena.prototype._layoutCanvasTexture
     };
     Arena.prototype.buildGameplayLayout.call(arena);
+    if (config.isCrystal) Arena.prototype.buildCrystalProps.call(arena);
     return arena;
 }
 
@@ -325,11 +328,11 @@ test('gantry decks are a double-jump tier with walkable space beneath', () => {
 });
 
 test('map-art pass cover is solid to its exact visual top, standable when reachable, and stops walkers', () => {
-    for (const id of ART_PASS_MAPS) {
+    for (const id of [...ART_PASS_MAPS, ...REWORK_LAYOUT_MAPS]) {
         const layout = getGameplayLayout(id);
         const arena = build(id);
-        const blocks = layout.blocks || [];
-        const lowColumns = (layout.columns || []).filter(col => col.lowCover);
+        const blocks = layout.blocks || layout.terraces || [];
+        const lowColumns = (layout.columns || layout.crystals || []).filter(col => col.lowCover);
         assert.ok(blocks.length + lowColumns.length >= 4, `${id} has low cover`);
         for (const block of blocks) {
             const expected = blockCollider(block);
@@ -358,9 +361,10 @@ test('map-art pass cover is solid to its exact visual top, standable when reacha
 });
 
 test('map-art pass full-height columns block the ball from floor to their visual top', () => {
-    for (const id of ART_PASS_MAPS) {
+    for (const id of [...ART_PASS_MAPS, ...REWORK_LAYOUT_MAPS]) {
         const arena = build(id);
-        for (const col of (getGameplayLayout(id).columns || []).filter(entry => !entry.lowCover)) {
+        const layout = getGameplayLayout(id);
+        for (const col of (layout.columns || layout.crystals || []).filter(entry => !entry.lowCover)) {
             const stack = arena.collidables.filter(c => c.pos.x === col.x && c.pos.z === col.z);
             assert.ok(stack.every(c => c.radius === col.radius), `${id} collider radius matches the mesh`);
             for (let y = BALL_RADIUS; y <= col.height; y += 0.25) {
@@ -389,7 +393,7 @@ function partHalfExtents(r, s) {
 
 test('landmark cover is honest: every visual part sits inside its collider and at or under its top', () => {
     const bad = [];
-    for (const id of LANDMARK_MAPS) {
+    for (const id of [...LANDMARK_MAPS, ...REWORK_LAYOUT_MAPS]) {
         const arena = build(id);
         const solids = arena.collidables.filter(c => Number.isFinite(c.top));
         const parts = arena.objects.filter(o => o instanceof InstancedMesh)
