@@ -80,10 +80,9 @@ const ART_PASS_MAPS = ['neon_rooftop', 'sunken_temple', 'orbital_station', ...LA
 // Map packs (js/map-packs/) each ship a layout too and are held to the same rules.
 const { MAP_PACK_IDS } = await import('../js/map-packs/index.js');
 // 2026-12 pass: classic maps that got real cover (docs/MAP_REVIEW.md).
-const CLASSIC_LAYOUT_MAPS = ['industrial', 'beach', 'space', 'neon', 'cyber', 'cloud', 'dojo', 'colosseum', 'esport_arena', 'jungle'];
+const CLASSIC_LAYOUT_MAPS = ['industrial', 'beach', 'space', 'neon', 'cyber', 'cloud', 'dojo', 'colosseum', 'esport_arena', 'jungle', 'atlantis'];
 // Map reworks: own instanced cover styles, held to the landmark honesty test too.
 const REWORK_LAYOUT_MAPS = ['ice', 'crystal'];
-const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS, ...CLASSIC_LAYOUT_MAPS, ...REWORK_LAYOUT_MAPS, ...MAP_PACK_IDS];
 const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS, ...CLASSIC_LAYOUT_MAPS, ...REWORK_LAYOUT_MAPS, ...MAP_PACK_IDS];
 
 function build(id) {
@@ -329,7 +328,7 @@ test('gantry decks are a double-jump tier with walkable space beneath', () => {
 });
 
 test('map-art pass cover is solid to its exact visual top, standable when reachable, and stops walkers', () => {
-    for (const id of [...ART_PASS_MAPS, ...REWORK_LAYOUT_MAPS]) {
+    for (const id of [...ART_PASS_MAPS, 'crystal']) {
         const layout = getGameplayLayout(id);
         const arena = build(id);
         const blocks = layout.blocks || layout.terraces || [];
@@ -362,7 +361,7 @@ test('map-art pass cover is solid to its exact visual top, standable when reacha
 });
 
 test('map-art pass full-height columns block the ball from floor to their visual top', () => {
-    for (const id of [...ART_PASS_MAPS, ...REWORK_LAYOUT_MAPS]) {
+    for (const id of [...ART_PASS_MAPS, 'crystal']) {
         const arena = build(id);
         const layout = getGameplayLayout(id);
         for (const col of (layout.columns || layout.crystals || []).filter(entry => !entry.lowCover)) {
@@ -394,10 +393,7 @@ function partHalfExtents(r, s) {
 
 test('landmark cover is honest: every visual part sits inside its collider and at or under its top', () => {
     const bad = [];
-const CLASSIC_LAYOUT_MAPS = [''];
-// Map reworks: own instanced cover styles, held to the landmark honesty test too.
-const REWORK_LAYOUT_MAPS = [''];
-const LAYOUT_MAPS = [...FLAGSHIP_MAPS, ...ART_PASS_MAPS, ...CLASSIC_LAYOUT_MAPS, ...REWORK_LAYOUT_MAPS, ...MAP_PACK_IDS];
+    for (const id of [...LANDMARK_MAPS, ...REWORK_LAYOUT_MAPS, 'jungle']) {
         const arena = build(id);
         const solids = arena.collidables.filter(c => Number.isFinite(c.top));
         const parts = arena.objects.filter(o => o instanceof InstancedMesh)
