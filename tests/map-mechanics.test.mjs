@@ -63,8 +63,10 @@ test('ice/cloud/jungle maps exist with all required fields populated', () => {
     }
 });
 
-test('ice map opts into slippery, cloud into lowGravity, jungle into waterZones', () => {
-    assert.equal(MAPS.ice.slippery, true);
+test('ice map opts into ice patches, cloud into lowGravity, jungle into waterZones', () => {
+    // Ice Palace: slippery only on marked patches, not the whole court.
+    assert.equal(MAPS.ice.icePatches, true);
+    assert.ok(!MAPS.ice.slippery);
     assert.equal(MAPS.cloud.lowGravity, true);
     assert.equal(MAPS.jungle.waterZones, true);
 
@@ -111,6 +113,30 @@ test('jungle waterZones config drives Arena hazard-zone generation (kind: water,
     assert.equal(inside, zone);
     const outside = Arena.prototype.getHazardAt.call(fakeArena, { x: zone.x + 10000, z: zone.z + 10000 });
     assert.equal(outside, null);
+});
+
+test('ice patches: mirrored across the net, clear of spawns, and the only slippery ground', () => {
+    const config = MAPS.ice;
+    const fakeArena = { config, courtWidth: config.courtWidth, courtLength: config.courtLength, hazardZones: [] };
+    Arena.prototype._buildHazardZones.call(fakeArena);
+    const patches = fakeArena.hazardZones.filter(zone => zone.kind === 'ice');
+    assert.ok(patches.length >= 2, 'ice map marks patches');
+    assert.equal(patches.length, fakeArena.hazardZones.length, 'ice patches carry no damage/slow zones');
+    const spawnZ = config.courtLength / 3;
+    for (const zone of patches) {
+        assert.ok(patches.some(other => other.x === zone.x && other.z === -zone.z && other.radius === zone.radius), 'mirrored per team');
+        assert.ok(Math.abs(zone.z) + zone.radius < spawnZ - 3, 'patch stays clear of the spawn row');
+        assert.equal(zone.slow, undefined);
+        assert.equal(zone.damage, undefined);
+    }
+    for (const [id, other] of Object.entries(MAPS)) {
+        if (other.icePatches) continue;
+        const arena = { config: other, courtWidth: other.courtWidth, courtLength: other.courtLength, hazardZones: [] };
+        Arena.prototype._buildHazardZones.call(arena);
+        assert.ok(!arena.hazardZones.some(zone => zone.kind === 'ice'), `${id} has no ice patches`);
+    }
+    // player.js applies the slippery factor on whole-map slippery OR inside an ice patch.
+    assert.match(playerSource, /config\?\.slippery \|\| this\.arena\.getHazardAt\?\.\(this\.position\)\?\.kind === 'ice'/);
 });
 
 test('maps without waterZones never generate water hazard zones', () => {

@@ -16,6 +16,8 @@ export const ARENA_PRESENTATION_PROFILES = Object.freeze({
     // the bright horizon. Strength remains quality-owned (including low=off).
     beach_open: Object.freeze({ exposure: 0.98, sun: 1.70, bloomRadius: 0.16, bloomThreshold: 0.84 }),
     industrial: Object.freeze({ exposure: 1.16, sun: 2.10, bloomRadius: 0.18, bloomThreshold: 0.76 }),
+    // Ice Palace: snow and ice must not bloom into a white sheet over the ball.
+    ice: Object.freeze({ exposure: 0.94, sun: 1.6, bloomRadius: 0.12, bloomThreshold: 0.92 }),
     neon: Object.freeze({ exposure: 1.06, sun: 1.65, bloomRadius: 0.18, bloomThreshold: 0.72 }),
     grand_stadium: Object.freeze({ exposure: 1.12, sun: 1.90, bloomRadius: 0.18, bloomThreshold: 0.82 }),
     // Map-art pass: night rooftop keeps a dim moon key so neon carries the scene.
@@ -187,10 +189,15 @@ export const MAPS = {
     ice: {
         name: '❄️ Ice Palace',
         courtWidth: 108, courtLength: 120, wallHeight: 22, ceilingHeight: 31,
-        floorRed: 0xa8d8f0, floorBlue: 0xd8f0ff, wallColor: 0xc8e8ff,
-        skyTop: 0x88c8ff, skyBottom: 0xe0f4ff, fogColor: 0xe0f4ff,
+        floorRed: 0xa8d8f0, floorBlue: 0xd8f0ff, wallColor: 0x7fb8e0,
+        // Deeper blue-grey haze (was near-white): the far court, ball and
+        // players keep their contrast instead of washing out.
+        skyTop: 0x4f8fd8, skyBottom: 0xcfe2f2, fogColor: 0xb4cde2,
         hasOcean: false, hasGlass: true, isIce: true, size: 'medium',
-        slippery: true, weather: 'snow', openSides: true,
+        // Slippery only on the marked ice patches (_buildHazardZones), not the whole court.
+        icePatches: true, weather: 'snow', openSides: true,
+        gameplay: { mechanics: ['frozen-arches', 'ice-terraces', 'ice-patches', 'symmetric-spawns'], fallDeathY: -12, symmetric: true },
+        sky: { horizonColor: 0xcfe2f2, sun: true, sunColor: 0xfff6ea, cloudAmount: 0.3 }
     },
     cloud: {
         name: '☁️ Cloud Realm',
@@ -836,6 +843,25 @@ const GAMEPLAY_LAYOUTS = {
             ...mirrorXZ(38, 6, { halfWidth: 1.3, halfDepth: 1.3, height: 1.6, style: 'censer' })
         ]
     }),
+    // Ice Palace: tall ice pillars flank the centre lane, a frozen arch gates
+    // each wing lane (walk and throw beneath; the lintel is a real slab),
+    // raised ice terraces with a step hold the back corners and waist-high ice
+    // blocks sit by the net and in front of each spawn row.
+    ice: () => ({
+        idea: 'frozen-arches',
+        columns: [
+            ...mirrorXZ(11, 12, { radius: 1.5, height: 8, style: 'ice-pillar' }),
+            ...mirrorXZ(32.5, 27, { radius: 1, height: 7.4, style: 'ice-arch' }),
+            ...mirrorXZ(45.5, 27, { radius: 1, height: 7.4, style: 'ice-arch' })
+        ],
+        blocks: [
+            ...mirrorXZ(39, 27, { halfWidth: 7.5, halfDepth: 0.9, height: 7.4, bottom: 5.2, style: 'ice-lintel' }),
+            ...mirrorXZ(40, 50, { halfWidth: 6, halfDepth: 4, height: 2.4, style: 'ice-terrace' }),
+            ...mirrorXZ(40, 44.5, { halfWidth: 3.5, halfDepth: 1.5, height: 1.2, style: 'ice-step' }),
+            ...mirrorXZ(20, 8, { halfWidth: 3, halfDepth: 1, height: 1.4, style: 'ice-block' }),
+            ...mirrorXZ(10, 31, { halfWidth: 2.6, halfDepth: 1, height: 1.4, style: 'ice-block' })
+        ]
+    }),
     // --- 2026-12 pass: the classic "box" maps get real cover, reusing the
     // part families above (no new art, instanced/batched draw calls).
     // Factory: a container yard — head-high single boxes near the net, a
@@ -923,11 +949,60 @@ const GAMEPLAY_LAYOUTS = {
 
 // Layout styles rendered as instanced part families (see _buildLandmarkProp).
 const LANDMARK_PROP_STYLES = new Set([
+    'ice-pillar', 'ice-arch', 'ice-lintel', 'ice-terrace', 'ice-step', 'ice-block',
     'stall', 'crate-stack', 'cart', 'well',
     'container', 'container-stack', 'jersey', 'pallet',
     'bunker', 'field-crate', 'berm', 'mast',
     'stone-lantern', 'rockery', 'planter', 'censer'
 ]);
+
+// Ice Palace cover dressing (see GAMEPLAY_LAYOUTS.ice). `put` is the
+// _buildLandmarkProp placer (u = long axis, v = short axis, +v faces the
+// net); every part stays inside its collider and at or under its top.
+// Deep glacier blue bodies with frost-white caps and cyan seams: they read
+// against the pale snow and never match a team colour.
+const ICE_DEEP = 0x4f98c8;
+const ICE_MID = 0x78bce4;
+const ICE_FROST = 0xeaf6ff;
+const ICE_CRYSTAL = 0xbfeeff;
+const ICE_SEAM = 0x9fd2ee;
+const ICE_GLOW = 0x7ff6ff;
+function putIcePropParts(style, put, L, S, entry) {
+    const h = entry.height;
+    if (style === 'ice-pillar') {
+        put('hex', 0, 0.3, 0, 2 * L, 0.6, 2 * L, ICE_FROST);
+        put('hex', 0, 3.55, 0, 1.56 * L, 5.9, 1.56 * L, ICE_DEEP);
+        put('glow', 0, 3.55, 0, 0.14, 5.4, 1.6 * L, ICE_GLOW);
+        put('glow', 0, 3.55, 0, 1.38 * L, 5.4, 0.14, ICE_GLOW);
+        put('hex', 0, h - 1.25, 0, 2 * L, 0.5, 2 * L, ICE_FROST);
+        put('hexcone', 0, h - 0.5, 0, 1.4 * L, 1, 1.4 * L, ICE_CRYSTAL);
+    } else if (style === 'ice-arch') {
+        // Leg of a frozen arch; its top is hidden inside the lintel slab.
+        put('hex', 0, 0.25, 0, 2 * L, 0.5, 2 * L, ICE_FROST);
+        put('hex', 0, (0.5 + h) / 2, 0, 1.6 * L, h - 0.5, 1.6 * L, ICE_MID);
+        put('glow', 0, 2.6, 0, 0.12, 4, 1.64 * L, ICE_GLOW);
+    } else if (style === 'ice-lintel') {
+        const b = entry.bottom || 0;
+        put('box', 0, b + 0.6, 0, 2 * L, 1.2, 2 * S, ICE_DEEP);
+        put('glow', 0, b + 0.08, 0, 2 * L - 0.4, 0.1, 2 * S + 0.04, ICE_GLOW);
+        put('glow', 0, b + 0.6, 0, 0.9, 0.9, 2 * S + 0.04, ICE_GLOW);
+        put('box', 0, b + 1.27, 0, 2 * L, 0.14, 2 * S, ICE_FROST);
+        const spike = h - b - 1.34;
+        for (let k = -3; k <= 3; k++) {
+            const big = k === 0;
+            put('hexcone', k * 2, b + 1.34 + spike * (big ? 0.5 : 0.35), 0,
+                big ? 1.7 : 1, spike * (big ? 1 : 0.7), big ? 1.7 : 1, ICE_CRYSTAL);
+        }
+    } else {
+        // Terrace, step and waist block: glacier body, frost top, cyan lip
+        // on the net-facing edge, ice-brick seams on the faces.
+        put('box', 0, (h - 0.14) / 2, 0, 2 * L - 0.08, h - 0.14, 2 * S - 0.08, style === 'ice-block' ? ICE_MID : ICE_DEEP);
+        put('box', 0, h - 0.07, 0, 2 * L, 0.14, 2 * S, ICE_FROST);
+        put('glow', 0, h - 0.24, S - 0.05, 2 * L - 0.2, 0.1, 0.08, ICE_GLOW);
+        for (const u of [-L / 3, L / 3]) put('box', u, (h - 0.14) / 2, 0, 0.08, h - 0.2, 2 * S - 0.04, ICE_SEAM);
+        if (h > 2) put('box', 0, h / 2, 0, 2 * L - 0.04, 0.08, 2 * S - 0.04, ICE_SEAM);
+    }
+}
 
 // Ball radius the honest-top low-cover colliders are tuned for (js/ball.js).
 export const LOW_COVER_BALL_RADIUS = 0.47;
@@ -1350,6 +1425,9 @@ registerMapPacks();
 export const MAP_LIGHTING = Object.freeze({
     ...packTable('lighting'),
     beach_open: Object.freeze({ sun: [-0.55, 0.6, -0.58], sunColor: 0xffe2b8, hemiSky: 0x9fd8ff, hemiGround: 0xf2c78f, hemiIntensity: 0.5, ambient: 0x9fb4d8, ambientIntensity: 0.5, fogNear: 70, fogFar: 240 }),
+    // Ice Palace: cold sun straight from the east (z = 0) so both teams see the
+    // same light; bright sky fill keeps ice shadows readable; fog pushed far out.
+    ice: Object.freeze({ sun: [0.78, 0.62, 0], sunColor: 0xfff2e0, hemiSky: 0xdcecff, hemiGround: 0x9ab4cc, hemiIntensity: 0.72, ambient: 0xa8bed6, ambientIntensity: 0.55, fogNear: 120, fogFar: 460 }),
     industrial: Object.freeze({ sun: [0.35, 0.85, 0.4], sunColor: 0xf2f6ff, hemiSky: 0xdfe8f5, hemiGround: 0x8a8f98, hemiIntensity: 0.55, ambient: 0x9aa8bc, ambientIntensity: 0.55, fogNear: 55, fogFar: 210 }),
     neon: Object.freeze({ sun: [-0.3, 0.7, 0.5], sunColor: 0xd2b4ff, hemiSky: 0x8a6ad8, hemiGround: 0x2a1840, hemiIntensity: 0.5, ambient: 0x6a5a9a, ambientIntensity: 0.55, fogNear: 45, fogFar: 180 }),
     grand_stadium: Object.freeze({ sun: [0.4, 0.82, -0.42], sunColor: 0xfff3dc, hemiSky: 0xbfe6ff, hemiGround: 0x88b070, hemiIntensity: 0.5, ambient: 0x9ab0cc, ambientIntensity: 0.55, fogNear: 90, fogFar: 300 }),
@@ -1513,6 +1591,7 @@ export const MAP_ART_IDENTITY = Object.freeze([
     'neon_rooftop', 'sunken_temple', 'orbital_station',
     'space',
     'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
+    'ice',
     ...Object.keys(packTable('art'))
 ]);
 export const MAP_ART_POLISH = Object.freeze([
@@ -1655,6 +1734,14 @@ export class Arena {
             const radius = Math.min(6, width * 0.1);
             [[-0.32, 0], [0.32, 0]].forEach(([x, z]) => {
                 zones.push({ kind: 'water', x: width * x, z: length * z, radius, slow: 0.55 });
+            });
+        }
+        if (this.config.icePatches) {
+            // Marked ice patches (Ice Palace): low friction only inside them
+            // (player.js). Mirrored: one centre-lane patch and two wing
+            // patches per half; spawns, cover and parkour stay on firm ground.
+            [[0, 20, 4.5], [38, 10, 5], [-38, 10, 5]].forEach(([x, z, radius]) => {
+                for (const sz of [-1, 1]) zones.push({ kind: 'ice', x, z: sz * z, radius });
             });
         }
         if (this.config.isVerticalDrop) {
@@ -2102,6 +2189,7 @@ export class Arena {
     }
     buildHazardVisuals() {
         for (const zone of this.hazardZones) {
+            if (zone.kind === 'ice') continue; // painted by the map art (js/map-art/rework-ice.js)
             const color = zone.kind === 'lava' ? 0xff3b12 : zone.kind === 'void' ? 0x111827 : zone.kind === 'water' ? 0x1f7bb8 : 0x2e8b57;
             const geo = new THREE.CircleGeometry(zone.radius, 24);
             geo.rotateX(-Math.PI / 2);
@@ -2400,37 +2488,10 @@ export class Arena {
     }
 
     buildIceProps() {
-        const halfW = this.courtWidth / 2;
-        const halfL = this.courtLength / 2;
-        // Buz sarkıtları tavana (varsa)
-        if (this.ceilingHeight > 0) {
-            for (let i = 0; i < 12; i++) {
-                const h = 1 + Math.random() * 2;
-                const geo = new THREE.ConeGeometry(0.3, h, 6);
-                const mat = this.renderer.createToonMaterial(0xc8e8ff);
-                const icicle = new THREE.Mesh(geo, mat);
-                icicle.position.set(
-                    (Math.random() - 0.5) * this.courtWidth * 0.8,
-                    this.ceilingHeight - h/2,
-                    (Math.random() - 0.5) * this.courtLength * 0.8
-                );
-                this.add(icicle);
-            }
-        }
-        // Buz parçacıkları yerde
-        for (let i = 0; i < 20; i++) {
-            const geo = new THREE.OctahedronGeometry(0.3);
-            const mat = new THREE.MeshBasicMaterial({
-                color: 0xe0f4ff, transparent: true, opacity: 0.7
-            });
-            const p = new THREE.Mesh(geo, mat);
-            p.position.set(
-                (Math.random() - 0.5) * this.courtWidth,
-                0.2,
-                (Math.random() - 0.5) * this.courtLength
-            );
-            this.add(this._passThrough(p));
-        }
+        // Floating ceiling icicles (no ceiling is drawn) and random floor
+        // shards were removed: they cluttered the court and hid the ball.
+        // Ice Palace cover: GAMEPLAY_LAYOUTS.ice; scenery: js/map-art/rework-ice.js.
+        if (this.mapId === 'ice') return; // its crystal clusters are map art
         // Exterior ice crystal formations (pointed, transparent blue)
         const crystalMat = new THREE.MeshBasicMaterial({
             color: 0xaaddff, transparent: true, opacity: 0.35
@@ -3448,6 +3509,9 @@ export class Arena {
             case 'cyl': return { geometry: new THREE.CylinderGeometry(0.5, 0.5, 1, 16), material: lambert() };
             case 'cone': return { geometry: new THREE.ConeGeometry(0.5, 1, 12), material: lambert() };
             case 'cone4': return { geometry: new THREE.ConeGeometry(0.5, 1, 4), material: lambert() };
+            // Faceted ice (Ice Palace): hexagonal prisms and spikes.
+            case 'hex': return { geometry: new THREE.CylinderGeometry(0.5, 0.5, 1, 6), material: lambert({ flatShading: true }) };
+            case 'hexcone': return { geometry: new THREE.ConeGeometry(0.5, 1, 6), material: lambert({ flatShading: true }) };
             case 'sphere': return { geometry: new THREE.SphereGeometry(0.5, 14, 10), material: lambert() };
             case 'rock': return { geometry: new THREE.DodecahedronGeometry(0.5, 0), material: lambert({ flatShading: true }) };
             case 'glow': return { geometry: unitBox(), material: new THREE.MeshBasicMaterial({ color: 0xffffff }) };
@@ -3585,7 +3649,7 @@ export class Arena {
             else this._addColumnColliders(null, x, z, entry.radius, entry.height);
             this._markSolidColumn(first, x, z, entry.radius, entry.height);
         } else {
-            this._addSolidBox(null, x, z, entry.halfWidth, entry.halfDepth, entry.height);
+            this._addSolidBox(null, x, z, entry.halfWidth, entry.halfDepth, entry.height, true, entry.bottom || 0);
         }
         switch (style) {
             case 'stall': {
@@ -3723,6 +3787,14 @@ export class Arena {
                 put('glow', 0, 1.41, 0, 1.8, 0.02, 1.8, 0xff8a3a);
                 break;
             }
+            case 'ice-pillar':
+            case 'ice-arch':
+            case 'ice-lintel':
+            case 'ice-terrace':
+            case 'ice-step':
+            case 'ice-block':
+                putIcePropParts(style, put, L, S, entry);
+                break;
             default:
                 break;
         }
@@ -6181,25 +6253,7 @@ varying float vNearFade;`)
                 this.add(m);
             }
         }
-        if (c.isIce) {
-            // 8 ice crystal spikes near walls
-            const mat = new THREE.MeshLambertMaterial({ color: 0xaaddff });
-            for (let i = 0; i < 8; i++) {
-                const h = 1 + this._random() * 2;
-                const r = 0.2 + this._random() * 0.15;
-                const geo = new THREE.ConeGeometry(r, h, 5);
-                const m = new THREE.Mesh(geo, mat);
-                const edge = i % 4;
-                let x, z;
-                if (edge === 0) { x = -halfW + 1; z = (this._random() - 0.5) * halfL * 2; }
-                else if (edge === 1) { x = halfW - 1; z = (this._random() - 0.5) * halfL * 2; }
-                else if (edge === 2) { z = -halfL + 1; x = (this._random() - 0.5) * halfW * 2; }
-                else { z = halfL - 1; x = (this._random() - 0.5) * halfW * 2; }
-                m.position.set(x, h / 2, z);
-                this.add(m);
-                this._addSolidColumn(m, x, z, r, h, false);
-            }
-        }
+        // Ice: no random wall spikes (unmirrored colliders); see GAMEPLAY_LAYOUTS.ice.
         if (c.isJungle) {
 
             // 6 leafy sphere bushes at floor level

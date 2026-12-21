@@ -112,5 +112,5 @@ test('established map dimensions and flags remain available', () => {
     assert.equal(MAPS.beach.courtWidth, 106);
     assert.equal(MAPS.industrial.courtLength, 123);
     assert.equal(MAPS.space.lowGravity, true);
-    assert.equal(MAPS.ice.slippery, true);
+    assert.equal(MAPS.ice.icePatches, true);
 });
