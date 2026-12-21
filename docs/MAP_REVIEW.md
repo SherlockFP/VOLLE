@@ -46,7 +46,7 @@ marked "improve next".
 | dojo | Dojo-garden layout (new): lanterns, censers, planters | Calm mountain/pines, pink trees | 99 -> 47 | 257 -> 201 | keep (improved) |
 | colosseum | Arena-ruins layout (new): columns, stumps, fallen drums | Warm stone, readable | 125 -> 43 | 271 -> 237 | keep (improved) |
 | volcano | Flagship: net vents + lava hazard zones | Best mood: red sky, volcano landmark | 157 -> 70 | 246 -> 187 | keep |
-| ice | Open box, few props | Fog very white, far court washes out | 133 -> 41 | 222 -> 250 | improve next: layout + fog |
+| ice | Frozen-arches layout (rework): ice pillars by the net, arches over the wing lanes (walk/throw under the lintel), back-corner terraces with a step, waist ice blocks; slippery only on 6 marked ice patches (was the whole court) | Blue-grey haze pushed out (fog 120-460), east sun on z = 0 (same light for both teams); Palace spires (west), Glacier Seat (east), team-lit gates; js/map-art/rework-ice.js | 41 -> 41 (+2 art: landmark batch, patch decal) | ~330 -> ~330 (phone low, frozen court) | keep (reworked) |
 | cloud | Sky-shrines layout (new) | White-on-white, low contrast for a white/pale ball | 227 -> 95 | 281 -> 215 | keep (improved); tune palette |
 | jungle | Open box, random props | Hazy green, little landmark | 106 -> 43 | 304 -> 220 | improve next |
 | cyber | Data-pylons layout (new) | Teal skyline, clean | 125 -> 54 | 300 -> 201 | keep (improved) |

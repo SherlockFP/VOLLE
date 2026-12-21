@@ -1691,7 +1691,8 @@ export class Player {
     endSwingTail() { this.swingTail = false; }
 
     _moveHorizontal(wishDir, wishSpeed, dt) {
-        const surfaceFactor = this.arena.config?.slippery
+        // Whole-map `slippery` (custom maps) or a marked ice patch (Ice Palace).
+        const surfaceFactor = this.arena.config?.slippery || this.arena.getHazardAt?.(this.position)?.kind === 'ice'
             ? SLIPPERY_SURFACE_FACTOR
             : (this.arena.config?.gameplay?.sandTraction ?? 1);
         const moved = moveHorizontalState(
