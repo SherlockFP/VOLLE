@@ -55,7 +55,7 @@ marked "improve next".
 | lava | Lava strip + hazards | Strong red mood | 89 -> 45 | 199 -> 254 | keep |
 | crystal | Random crystal props (asymmetric) | Pastel crystals, good | 135 -> 54 | 233 -> 255 | improve next: symmetric layout |
 | mecha | Flagship: gantry decks (height) | Grey mech yard | 129 -> 52 | 259 -> 261 | keep |
-| atlantis | Open, animated sea life | Teal underwater look; 237 sync draws (per-mesh kelp/fish) | 295 -> 237 | 431 -> 190 | improve next: instance sea life |
+| atlantis | Drowned-colonnade layout (reworked 2026-12-20): 4 full-cover columns frame the open centre lane, tall wing columns, coral-reef waist cover (standable), broken stumps before each spawn; mirrored on both axes | Domed temple landmark behind each end line, kelp beds, GPU-orbiting fish schools, rising bubbles, mosaic floor (js/map-art/rework-atlantis.js, 5-7 merged draws) | 295 -> 237 -> 55 (incl. art + backdrop, browser) | 431 -> 190; rework, phone (Low art tier) spawn 345 -> 176, mid 235 -> 80 | keep (reworked) |
 | minecraft | Voxel blocks | Green floor breaks red/blue team readability | 310 -> 143 | 363 -> 259 | keep; check team floor colours |
 | esport_arena | Stage-barriers layout (new) | Scoreboard was a black slab (fixed: self-lit); parkour no longer black | 97 -> 42 | 192 -> 244 | keep (improved) |
 | dropworks | Vertical drop + void hazards | Industrial towers | 101 -> 44 | 214 -> 217 | keep (special mode) |

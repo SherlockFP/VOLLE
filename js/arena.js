@@ -259,7 +259,10 @@ export const MAPS = {
         floorRed: 0x14758f, floorBlue: 0x125f91, wallColor: 0x59c7d4,
         skyTop: 0x003c5a, skyBottom: 0x1490a8, fogColor: 0x0b6680,
         hasOcean: false, hasGlass: true, isAtlantis: true, size: 'large',
-        weather: 'clear', openSides: true,
+        weather: 'clear', openSides: true, ambientParticles: 'crystal',
+        // Cover + colliders: GAMEPLAY_LAYOUTS.atlantis; temple domes, kelp,
+        // fish and bubbles: js/map-art/rework-atlantis.js (merged/instanced).
+        gameplay: { mechanics: ['drowned-colonnade', 'coral-reef-cover', 'open-center-lane', 'symmetric-spawns'], fallDeathY: -12, symmetric: true }
     },
     minecraft: {
         name: '⛏️ Minecraft',
@@ -736,6 +739,22 @@ const GAMEPLAY_LAYOUTS = {
         idea: 'gantry-decks',
         decks: mirrorXZ(30, 60, { halfWidth: 8, halfDepth: 5, y: 2.6, legRadius: 0.45 })
     }),
+    // Atlantis: a drowned temple court. Four intact columns frame the open
+    // centre (full cover), coral reefs are waist cover on the net wings and
+    // back lanes, broken stumps screen each spawn and tall wing columns anchor
+    // the flanks; the centre lane (|x| < 6) stays a clean duel line.
+    atlantis: () => ({
+        idea: 'drowned-colonnade',
+        columns: [
+            ...mirrorXZ(12, 12, { radius: 1.5, height: 10, style: 'sea-column' }),
+            ...mirrorXZ(44, 30, { radius: 1.5, height: 10, style: 'sea-column' }),
+            ...mirrorXZ(12, 36, { radius: 1.4, height: 2.4, style: 'sea-column-broken', lowCover: true })
+        ],
+        blocks: [
+            ...mirrorXZ(30, 7, { halfWidth: 3, halfDepth: 1.6, height: 1.5, style: 'coral-reef' }),
+            ...mirrorXZ(38, 44, { halfWidth: 2.4, halfDepth: 2.4, height: 1.7, style: 'coral-reef' })
+        ]
+    }),
     // Rooftop: waist-high AC units flank the net and the back wings, exhaust
     // stacks give full cover mid-court; the centre lane stays a clean duel line.
     // `blocks` are floor-standing boxes with one solid box collider each
@@ -905,7 +924,8 @@ const LANDMARK_PROP_STYLES = new Set([
     'stall', 'crate-stack', 'cart', 'well',
     'container', 'container-stack', 'jersey', 'pallet',
     'bunker', 'field-crate', 'berm', 'mast',
-    'stone-lantern', 'rockery', 'planter', 'censer'
+    'stone-lantern', 'rockery', 'planter', 'censer',
+    'sea-column', 'sea-column-broken', 'coral-reef'
 ]);
 
 // Ball radius the honest-top low-cover colliders are tuned for (js/ball.js).
@@ -1342,6 +1362,7 @@ export const MAP_LIGHTING = Object.freeze({
     sunbaked_bazaar: Object.freeze({ sun: [0.62, 0.3, -0.72], sunColor: 0xffc27a, hemiSky: 0xffdcb0, hemiGround: 0xa0643a, hemiIntensity: 0.55, ambient: 0xc89a70, ambientIntensity: 0.42, fogNear: 110, fogFar: 420 }),
     harbor_nightworks: Object.freeze({ sun: [-0.35, 0.55, 0.76], sunColor: 0x9fb4d8, hemiSky: 0x4a5e7e, hemiGround: 0x3a2818, hemiIntensity: 0.8, ambient: 0x6c6a7a, ambientIntensity: 0.78, fogNear: 70, fogFar: 330 }),
     alpine_research: Object.freeze({ sun: [0.3, 0.62, 0.72], sunColor: 0xeaf2ff, hemiSky: 0xdfeaff, hemiGround: 0xa8b4c4, hemiIntensity: 0.62, ambient: 0xa8b8d0, ambientIntensity: 0.48, fogNear: 80, fogFar: 360 }),
+    atlantis: Object.freeze({ sun: [0.18, 0.92, 0.34], sunColor: 0xc8fbff, hemiSky: 0x7fe6ee, hemiGround: 0x0c3f52, hemiIntensity: 0.7, ambient: 0x4fa8b8, ambientIntensity: 0.62, fogNear: 55, fogFar: 230 }),
     jade_garden: Object.freeze({ sun: [-0.5, 0.58, 0.64], sunColor: 0xfff0dc, hemiSky: 0xd8e8f0, hemiGround: 0x6a8a58, hemiIntensity: 0.55, ambient: 0xb0b8b0, ambientIntensity: 0.5, fogNear: 90, fogFar: 340 })
 });
 
@@ -1486,7 +1507,7 @@ export const MAP_BACKDROPS = Object.freeze({
 // new maps on every tier; polish for the rest on medium/high only). Mirrors
 // IDENTITY_BUILDERS / POLISH_BUILDERS in js/map-art/index.js.
 export const MAP_ART_IDENTITY = Object.freeze([
-    'neon_rooftop', 'sunken_temple', 'orbital_station',
+    'neon_rooftop', 'sunken_temple', 'orbital_station', 'atlantis',
     'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
     ...Object.keys(packTable('art'))
 ]);
@@ -1700,7 +1721,6 @@ export class Arena {
         if (this.config.isLava) this.buildLavaProps();
         if (this.config.isCrystal) this.buildCrystalProps();
         if (this.config.isMecha) this.buildMechaProps();
-        if (this.config.isAtlantis) this.buildAtlantisProps();
         if (this.config.isTemple) this.buildTempleProps();
         if (this.config.isAquarium) this.buildAquariumProps();
         if (this.config.isMuseum) this.buildMuseumProps();
@@ -3737,6 +3757,47 @@ export class Arena {
                 put('glow', 0, 6.86, 0, 0.26, 0.26, 0.26, 0xff3020);
                 break;
             }
+            // Atlantis: drowned temple column (full cover) or its broken stump
+            // (waist cover) with glowing rune seams, and a coral reef mound.
+            case 'sea-column':
+            case 'sea-column-broken': {
+                const top = entry.height;
+                const shaftTop = style === 'sea-column' ? top - 0.7 : top - 0.5;
+                const shaftH = shaftTop - 0.5;
+                put('cyl', 0, 0.25, 0, 2 * L, 0.5, 2 * L, 0x2d6a72);
+                put('cyl', 0, 0.5 + shaftH / 2, 0, 1.64 * L, shaftH, 1.64 * L, 0x9ad8cf);
+                put('cyl', 0, 0.64, 0, 1.76 * L, 0.26, 1.76 * L, 0xd9b35a);
+                put('glow', 0, 0.8 + shaftH * 0.4, 0, 1.7 * L, shaftH * 0.5, 0.12, 0x5ff6ff);
+                put('glow', 0, 0.8 + shaftH * 0.4, 0, 0.12, shaftH * 0.5, 1.7 * L, 0x5ff6ff);
+                if (style === 'sea-column') {
+                    put('cyl', 0, top - 0.82, 0, 1.76 * L, 0.24, 1.76 * L, 0xd9b35a);
+                    put('cyl', 0, top - 0.35, 0, 2 * L, 0.7, 2 * L, 0x7cc4ba);
+                } else {
+                    put('rock', 0.1, top - 0.45, 0, 1.5 * L, 0.9, 1.4 * L, 0x7fbab2, { ry: index * 0.9 });
+                }
+                put('sphere', 0.55 * L, 0.6, 0.3 * L, 0.7, 0.5, 0.7, pick([0xff9a3c, 0xb07cff, 0x9cff6a]));
+                break;
+            }
+            case 'coral-reef': {
+                const h = entry.height;
+                const corals = [0xff9a3c, 0xb07cff, 0xffd84a, 0x9cff6a, 0xff6fb5];
+                put('box', 0, 0.15, 0, 2 * L, 0.3, 2 * S, 0x2a6a6a);
+                put('rock', 0, h * 0.4, 0, 2 * L - 0.2, h * 0.8, 2 * S - 0.2, 0x4f9a92);
+                put('rock', -L * 0.4, h * 0.55, 0, L * 0.9, h * 0.9, S * 1.2, 0x5aa89e);
+                [[-0.6, 0.3], [0.1, -0.35], [0.55, 0.25], [0.8, -0.3]].forEach(([fu, fv], k) => {
+                    const ch = 0.6 + ((index + k) % 3) * 0.2;
+                    put('cone', fu * L, h - ch / 2, fv * S, 0.5, ch, 0.5, pick(corals, k));
+                });
+                put('sphere', 0.3 * L, h - 0.35, 0, 0.9, 0.7, 0.9, pick(corals, 2));
+                // Sea fans and tube sponges, all within the footprint and below the top.
+                [[-0.2, 0.4, 0.5], [0.45, -0.45, -0.7], [-0.75, -0.35, 1.2]].forEach(([fu, fv, ry], k) => {
+                    put('box', fu * L, h - 0.5, fv * S, 1.0, 1.0, 0.07, pick(corals, k + 1), { ry });
+                });
+                for (const [fu, fv] of [[0.65, 0.5], [-0.35, -0.55]]) {
+                    put('cyl', fu * L, h - 0.45, fv * S, 0.34, 0.9, 0.34, 0xb07cff);
+                }
+                break;
+            }
             case 'stone-lantern': {
                 put('cyl', 0, 0.15, 0, 2 * L - 0.2, 0.3, 2 * L - 0.2, 0xa8a498);
                 put('cyl', 0, 0.425, 0, 1.3, 0.25, 1.3, 0x9c988c);
@@ -4755,100 +4816,6 @@ export class Arena {
         });
     }
 
-    buildAtlantisProps() {
-        const halfW = this.courtWidth / 2;
-        const halfL = this.courtLength / 2;
-        this._atlantisFish = [];
-        this._atlantisKelp = [];
-
-        const glowMat = new THREE.MeshBasicMaterial({ color: 0x7df5ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide });
-        for (let i = 0; i < 5; i++) {
-            const ring = new THREE.Mesh(new THREE.TorusGeometry(10 + i * 9, 0.08, 6, 96), glowMat.clone());
-            ring.rotation.x = -Math.PI / 2;
-            ring.position.set(0, 0.04 + i * 0.01, 0);
-            ring.scale.z = 0.55;
-            this.add(ring);
-        }
-
-        const colMat = this.renderer.createToonMaterial(0x6ee0dc);
-        [[-halfW + 8, -halfL + 8], [halfW - 8, -halfL + 8], [-halfW + 8, halfL - 8], [halfW - 8, halfL - 8]].forEach(([x, z]) => {
-            const col = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 9, 10), colMat);
-            col.position.set(x, 4.5, z);
-            this.add(col);
-            this._addSolidColumn(col, x, z, 1.4, 9.55, false);
-
-            const cap = new THREE.Mesh(new THREE.BoxGeometry(4, 0.7, 4), colMat);
-            cap.position.set(x, 9.2, z);
-            this.add(cap);
-        });
-
-        const coralColors = [0xff6f9f, 0xffc857, 0x8cffc1, 0xa887ff];
-        for (let i = 0; i < 22; i++) {
-            const edge = i % 4;
-            const x = edge < 2 ? -halfW + 5 + Math.random() * (halfW * 2 - 10) : (edge === 2 ? -halfW + 6 : halfW - 6);
-            const z = edge < 2 ? (edge === 0 ? -halfL + 6 : halfL - 6) : -halfL + 5 + Math.random() * (halfL * 2 - 10);
-            const group = new THREE.Group();
-            group.position.set(x, 0, z);
-            for (let j = 0; j < 4; j++) {
-                const stem = new THREE.Mesh(
-                    new THREE.ConeGeometry(0.25 + Math.random() * 0.2, 1.2 + Math.random() * 1.7, 6),
-                    this.renderer.createToonMaterial(coralColors[(i + j) % coralColors.length])
-                );
-                stem.position.set((Math.random() - 0.5) * 1.2, stem.geometry.parameters.height / 2, (Math.random() - 0.5) * 1.2);
-                stem.rotation.z = (Math.random() - 0.5) * 0.6;
-                group.add(stem);
-            }
-            this.add(this._passThrough(group)); // soft coral fans along the edge
-        }
-
-        const kelpMat = new THREE.MeshBasicMaterial({ color: 0x2bd68f, transparent: true, opacity: 0.75, side: THREE.DoubleSide });
-        for (let i = 0; i < 28; i++) {
-            const edge = i % 4;
-            const x = edge < 2 ? -halfW + 4 + Math.random() * (halfW * 2 - 8) : (edge === 2 ? -halfW + 4 : halfW - 4);
-            const z = edge < 2 ? (edge === 0 ? -halfL + 4 : halfL - 4) : -halfL + 4 + Math.random() * (halfL * 2 - 8);
-            const kelp = new THREE.Group();
-            kelp.position.set(x, 0, z);
-            for (let j = 0; j < 3; j++) {
-                const h = 3 + Math.random() * 4;
-                const blade = new THREE.Mesh(new THREE.PlaneGeometry(0.55, h), kelpMat);
-                blade.position.set((j - 1) * 0.22, h / 2, 0);
-                blade.rotation.y = j * 2.1;
-                kelp.add(blade);
-            }
-            kelp.userData.phase = Math.random() * Math.PI * 2;
-            this.add(this._passThrough(kelp));
-            this._atlantisKelp.push(kelp);
-        }
-
-        const fishColors = [0xffcc55, 0xff7aa2, 0x8cf5ff, 0xd9ff7a];
-        for (let i = 0; i < 12; i++) {
-            const fish = new THREE.Group();
-            const body = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), new THREE.MeshBasicMaterial({ color: fishColors[i % fishColors.length] }));
-            body.scale.set(1.7, 0.7, 0.8);
-            const tail = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.7, 3), new THREE.MeshBasicMaterial({ color: fishColors[i % fishColors.length] }));
-            tail.rotation.z = Math.PI / 2;
-            tail.position.x = -0.8;
-            fish.add(body, tail);
-            fish.userData = { phase: Math.random() * Math.PI * 2, radius: 28 + Math.random() * 18, speed: 0.18 + Math.random() * 0.12, y: 5 + Math.random() * 10, tail, passThrough: true };
-            this.add(fish);
-            this._atlantisFish.push(fish);
-        }
-
-        const bubbleCount = 160;
-        const pos = new Float32Array(bubbleCount * 3);
-        for (let i = 0; i < bubbleCount; i++) {
-            pos[i * 3] = (Math.random() - 0.5) * this.courtWidth;
-            pos[i * 3 + 1] = Math.random() * this.ceilingHeight;
-            pos[i * 3 + 2] = (Math.random() - 0.5) * this.courtLength;
-        }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-        const mat = new THREE.PointsMaterial({ color: 0xbffbff, size: 0.18, transparent: true, opacity: 0.55 });
-        this._atlantisBubbles = new THREE.Points(geo, mat);
-        this.add(this._atlantisBubbles);
-    }
-
-
     // -----------------------------------------------------------------------
     // Aquarium / Grand Museum / Neon Casino / Metro Interchange.
     // buildWalls() and buildCeiling() are no-ops in this file, so each builder
@@ -5753,30 +5720,6 @@ export class Arena {
             });
         }
 
-        if (this._atlantisKelp) {
-            this._atlantisKelp.forEach(kelp => {
-                const sway = Math.sin(time * 1.4 + kelp.userData.phase) * 0.18;
-                kelp.children.forEach((blade, i) => { blade.rotation.z = sway * (1 + i * 0.25); });
-            });
-        }
-        if (this._atlantisFish) {
-            this._atlantisFish.forEach((fish, i) => {
-                const d = fish.userData;
-                const a = time * d.speed + d.phase;
-                fish.position.set(Math.cos(a) * d.radius, d.y + Math.sin(time * 1.2 + i) * 0.7, Math.sin(a) * d.radius * 0.75);
-                fish.rotation.y = -a + Math.PI / 2;
-                if (d.tail) d.tail.rotation.y = Math.sin(time * 8 + i) * 0.45;
-            });
-        }
-        if (this._atlantisBubbles) {
-            const pos = this._atlantisBubbles.geometry.attributes.position.array;
-            for (let i = 1; i < pos.length; i += 3) {
-                pos[i] += 0.035 + Math.sin(time + i) * 0.004;
-                if (pos[i] > this.ceilingHeight) pos[i] = 0.2;
-            }
-            this._atlantisBubbles.geometry.attributes.position.needsUpdate = true;
-        }
-
         // V5 map props (aquarium/museum/casino/subway) — one flat list, mutated in
         // place, zero allocation per frame. Registered by _animateProp() at build time.
         if (this._mapAnimators) {
@@ -6388,21 +6331,6 @@ varying float vNearFade;`)
                 else if (edge === 2) { z = -wallL; x = (Math.random() - 0.5) * halfW * 2; }
                 else { z = wallL; x = (Math.random() - 0.5) * halfW * 2; }
                 m.position.set(x, 2 + Math.random() * 4, z);
-                this.add(m);
-            }
-        }
-        if (c.isAtlantis) {
-            // 8 bubble spheres scattered at mid-height
-            const mat = new THREE.MeshBasicMaterial({ color: 0xbffbff, transparent: true, opacity: 0.3 });
-            for (let i = 0; i < 8; i++) {
-                const r = 0.2 + Math.random() * 0.3;
-                const geo = new THREE.SphereGeometry(r, 8, 8);
-                const m = new THREE.Mesh(geo, mat);
-                m.position.set(
-                    (Math.random() - 0.5) * this.courtWidth * 0.6,
-                    3 + Math.random() * 5,
-                    (Math.random() - 0.5) * this.courtLength * 0.6
-                );
                 this.add(m);
             }
         }
