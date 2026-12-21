@@ -179,7 +179,7 @@ export function luminanceSpread(pixels) {
 // restricted to the calm archetypes (grid/speck/checker) for ball readability.
 export function resolveMapSurfaces(config = {}) {
     const c = config;
-    if (c.isMinecraft) return { floor: 'checker', wall: 'stone', ceiling: 'checker', prop: 'stone' };
+    if (c.isQuarry) return { floor: 'checker', wall: 'stone', ceiling: 'stone', prop: 'stone' };
     if (c.isDojo) return { floor: 'grid', wall: 'plank', ceiling: 'plank', prop: 'plank' };
     if (c.isColosseum || c.isTemple || c.isPillar) return { floor: 'checker', wall: 'stone', ceiling: 'stone', prop: 'stone' };
     if (c.isVolcano || c.isLava) return { floor: 'speck', wall: 'stone', ceiling: 'stone', prop: 'stone' };

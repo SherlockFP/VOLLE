@@ -26,6 +26,7 @@ export const ARENA_PRESENTATION_PROFILES = Object.freeze({
     sunbaked_bazaar: Object.freeze({ exposure: 1.0, sun: 2.3, bloomRadius: 0.18, bloomThreshold: 0.8 }),
     harbor_nightworks: Object.freeze({ exposure: 1.2, sun: 0.85, bloomRadius: 0.18, bloomThreshold: 0.86 }),
     alpine_research: Object.freeze({ exposure: 0.96, sun: 1.55, bloomRadius: 0.16, bloomThreshold: 0.88 }),
+    stonecut_quarry: Object.freeze({ exposure: 1.0, sun: 1.6, bloomRadius: 0.14, bloomThreshold: 0.9 }),
     jade_garden: Object.freeze({ exposure: 1.02, sun: 1.7, bloomRadius: 0.18, bloomThreshold: 0.82 })
 });
 
@@ -261,13 +262,28 @@ export const MAPS = {
         hasOcean: false, hasGlass: true, isAtlantis: true, size: 'large',
         weather: 'clear', openSides: true,
     },
-    minecraft: {
-        name: '⛏️ Minecraft',
-        courtWidth: 101, courtLength: 114, wallHeight: 17, ceilingHeight: 33,
-        floorRed: 0x7cb342, floorBlue: 0x5a8a2a, wallColor: 0x8a6a3a,
-        skyTop: 0x88ddff, skyBottom: 0xcceeff, fogColor: 0xcceeff,
-        hasOcean: false, hasGlass: false, size: 'medium', weather: 'clear',
-        isMinecraft: true, openSides: true
+    // Open-pit stone quarry (was the voxel 'minecraft' map; MAP_ID_ALIASES keeps
+    // that id working). Art: js/map-art/rework-stonecut_quarry.js.
+    stonecut_quarry: {
+        get name() { return packDisplayName({ name: { en: '🏗️ Stonecut Quarry', tr: '🏗️ Taşkesen Ocağı' } }); },
+        courtWidth: 101, courtLength: 114, wallHeight: 17, ceilingHeight: 0,
+        floorRed: 0xb4563c, floorBlue: 0x3c6e9c, wallColor: 0xcdb98e,
+        skyTop: 0x6fa4d8, skyBottom: 0xf0e4cc, fogColor: 0xe4d8c2,
+        floorMaterial: { roughness: 0.8, metalness: 0.02, emissiveIntensity: 0.05 },
+        hasOcean: false, hasGlass: false, isQuarry: true, openAir: true, size: 'medium', weather: 'clear',
+        ambientParticles: 'dust',
+        callouts: Object.freeze(['Derrick', 'Terrace', 'Cribs', 'Carts', 'Ashlar', 'Bench', 'Saw', 'Scree']),
+        spectator: {
+            bounds: { minX: -78, maxX: 78, minY: 0, maxY: 44, minZ: -82, maxZ: 82 },
+            stands: [
+                { side: 'west', tiers: 3, length: 44, depth: 2.2, rise: 0.8, setback: 7 },
+                { side: 'east', tiers: 3, length: 44, depth: 2.2, rise: 0.8, setback: 7 }
+            ]
+        },
+        gameplay: {
+            mechanics: ['carved-terraces', 'timber-cribs', 'ore-carts', 'open-center-lane', 'symmetric-spawns'],
+            fallDeathY: -12, playerSpawnZ: 44, symmetric: true
+        }
     },
     esport_arena: {
         name: '🏟️ Esport Arena',
@@ -667,6 +683,13 @@ function ensureMapMetadata(config) {
 
 Object.values(MAPS).forEach(ensureMapMetadata);
 
+// Renamed maps: an old id from saved prefs, lobbies, peers or the console
+// resolves to the map that replaced it.
+export const MAP_ID_ALIASES = Object.freeze({ minecraft: 'stonecut_quarry' });
+export function resolveMapId(id) {
+    return Object.hasOwn(MAP_ID_ALIASES, id) ? MAP_ID_ALIASES[id] : id;
+}
+
 const LOBBY_PREVIEW_KINDS = new Set([
     'shore', 'net', 'palm', 'service-rings',
     'truss', 'conveyor', 'crate', 'safety-lamps'
@@ -702,6 +725,17 @@ function mirrorXZ(x, z, entry) {
     }
     return out;
 }
+
+// Stonecut Quarry cover, exported for its art skins (one entry per quadrant, mirrored).
+export const QUARRY_BLOCKS = Object.freeze([
+    { skin: 'ashlar', x: 10, z: 9, halfWidth: 2.6, halfDepth: 1, height: 1.5 },
+    { skin: 'crib', x: 26, z: 13, halfWidth: 1.6, halfDepth: 2.8, height: 3.4 },
+    { skin: 'cart', x: 40, z: 5, halfWidth: 1.1, halfDepth: 2.2, height: 1.7 },
+    { skin: 'ashlar', x: 12, z: 31, halfWidth: 2.4, halfDepth: 0.8, height: 1.35 },
+    { skin: 'terrace', x: 41, z: 44, halfWidth: 6, halfDepth: 4.5, height: 3.5 },
+    { skin: 'step', x: 41, z: 38.25, halfWidth: 2.2, halfDepth: 1.25, height: 2.4 },
+    { skin: 'step', x: 41, z: 35.75, halfWidth: 2.2, halfDepth: 1.25, height: 1.35 }
+].flatMap(({ x, z, ...block }) => mirrorXZ(x, z, { ...block, style: 'field-crate' })));
 
 const GAMEPLAY_LAYOUTS = {
     // Pillars: the centre lane stays open; a net quartet, wing pair and back-flank
@@ -815,6 +849,13 @@ const GAMEPLAY_LAYOUTS = {
             ...mirrorXZ(38, 6, { halfWidth: 1.3, halfDepth: 1.3, height: 1.6, style: 'censer' })
         ]
     }),
+    // Quarry floor: cut ashlar blocks guard the net, timber cribs are full cover
+    // mid-court, ore carts screen the outer lanes, a low ashlar kerb sits ahead
+    // of each spawn and a carved terrace with two stone steps rises in every
+    // back corner (a 3.5 m throwing ledge). `skin` picks the art drawn over the
+    // collider (js/map-art/rework-stonecut_quarry.js); the arena draws a 1.3 m crate
+    // inside, so every block is taller than that (no coplanar tops).
+    stonecut_quarry: () => ({ idea: 'carved-terraces', blocks: QUARRY_BLOCKS }),
     // --- 2026-12 pass: the classic "box" maps get real cover, reusing the
     // part families above (no new art, instanced/batched draw calls).
     // Factory: a container yard — head-high single boxes near the net, a
@@ -1155,7 +1196,7 @@ export const PARKOUR_THEMES = Object.freeze({
     crystal: { style: 'pad', body: 0x3a3f66, cap: 0x88ccff, glow: true, anchor: { x: 19, z: 20 } },
     mecha: { style: 'container', body: 0x556677, cap: 0x88aacc, anchor: { x: 28, z: 24 } },
     atlantis: { style: 'stone', body: 0x2f7f86, cap: 0x6ee0dc },
-    minecraft: { style: 'block', body: 0x8a6a3a, cap: 0x7cb342 },
+    stonecut_quarry: { style: 'stone', body: 0x9c8f7c, cap: 0xdccba4 },
     esport_arena: { style: 'pad', body: 0x3d5274, cap: 0x4fc3ff, glow: true },
     dropworks: { style: 'container', body: 0x4f5961, cap: 0xffb347 },
     grand_stadium: { style: 'stone', body: 0xe6e9ee, cap: 0x2e7d32 },
@@ -1298,6 +1339,7 @@ export const MAP_THEMES = {
     harbor_nightworks: { '--ui-primary': '#ff9a2e', '--ui-secondary': '#3ab0d8', '--ui-bg': '#0a1018', '--ui-accent': '#ffcf6a' },
     alpine_research: { '--ui-primary': '#ff6a2a', '--ui-secondary': '#5ab4e0', '--ui-bg': '#0e1822', '--ui-accent': '#e8f4ff' },
     jade_garden: { '--ui-primary': '#d8443a', '--ui-secondary': '#3fa88a', '--ui-bg': '#10201a', '--ui-accent': '#f6c8d8' },
+    stonecut_quarry: { '--ui-primary': '#e0662e', '--ui-secondary': '#4a8cc4', '--ui-bg': '#1c1712', '--ui-accent': '#f2e2c0' },
     classic:      { '--ui-primary': '#457bca', '--ui-secondary': '#6fa8dc', '--ui-bg': '#0f0f23', '--ui-accent': '#ff8800' }
 };
 
@@ -1341,6 +1383,7 @@ export const MAP_LIGHTING = Object.freeze({
     orbital_station: Object.freeze({ sun: [-0.62, 0.58, -0.52], sunColor: 0xfff8ec, hemiSky: 0x6f9ad8, hemiGround: 0x10182a, hemiIntensity: 0.4, ambient: 0x4a5a80, ambientIntensity: 0.55, fogNear: 140, fogFar: 460 }),
     sunbaked_bazaar: Object.freeze({ sun: [0.62, 0.3, -0.72], sunColor: 0xffc27a, hemiSky: 0xffdcb0, hemiGround: 0xa0643a, hemiIntensity: 0.55, ambient: 0xc89a70, ambientIntensity: 0.42, fogNear: 110, fogFar: 420 }),
     harbor_nightworks: Object.freeze({ sun: [-0.35, 0.55, 0.76], sunColor: 0x9fb4d8, hemiSky: 0x4a5e7e, hemiGround: 0x3a2818, hemiIntensity: 0.8, ambient: 0x6c6a7a, ambientIntensity: 0.78, fogNear: 70, fogFar: 330 }),
+    stonecut_quarry: Object.freeze({ sun: [0.55, 0.62, 0.42], sunColor: 0xffefd6, hemiSky: 0xe2ebf4, hemiGround: 0xb8a284, hemiIntensity: 0.66, ambient: 0xc4b8a4, ambientIntensity: 0.5, fogNear: 90, fogFar: 380 }),
     alpine_research: Object.freeze({ sun: [0.3, 0.62, 0.72], sunColor: 0xeaf2ff, hemiSky: 0xdfeaff, hemiGround: 0xa8b4c4, hemiIntensity: 0.62, ambient: 0xa8b8d0, ambientIntensity: 0.48, fogNear: 80, fogFar: 360 }),
     jade_garden: Object.freeze({ sun: [-0.5, 0.58, 0.64], sunColor: 0xfff0dc, hemiSky: 0xd8e8f0, hemiGround: 0x6a8a58, hemiIntensity: 0.55, ambient: 0xb0b8b0, ambientIntensity: 0.5, fogNear: 90, fogFar: 340 })
 });
@@ -1373,7 +1416,7 @@ export const MAP_SKY_STYLE = Object.freeze({
     crystal: Object.freeze({ sun: true, sunColor: 0xe8f6ff, cloudAmount: 0.3 }),
     mecha: Object.freeze({ sun: true, sunColor: 0xf0f4ff, cloudAmount: 0.5 }),
     atlantis: Object.freeze({ sun: false, cloudAmount: 0 }),
-    minecraft: Object.freeze({ sun: true, sunColor: 0xfffbe0, cloudAmount: 0.45 }),
+    stonecut_quarry: Object.freeze({ horizonColor: 0xf2e2c4, sun: true, sunColor: 0xffe8c0, cloudAmount: 0.3 }),
     esport_arena: Object.freeze({ sun: true, sunColor: 0xfff4dc, cloudAmount: 0.3 }),
     temple_sym: Object.freeze({ sun: true, sunColor: 0xffe4b8, cloudAmount: 0.3 })
 });
@@ -1415,7 +1458,7 @@ export const MAP_WEATHER_POOLS = Object.freeze({
     crystal: Object.freeze({ snow: 0.25 }),
     mecha: Object.freeze({ rain: 0.25 }),
     atlantis: Object.freeze({}),
-    minecraft: Object.freeze({ rain: 0.2, snow: 0.1 }),
+    stonecut_quarry: Object.freeze({ rain: 0.2 }),
     esport_arena: Object.freeze({}),
     dropworks: Object.freeze({ rain: 0.3 }),
     grand_stadium: Object.freeze({ rain: 0.3 }),
@@ -1475,7 +1518,7 @@ export const MAP_BACKDROPS = Object.freeze({
     neon: 'city_night', circuit_dome: 'cyber_city', dojo: 'dojo', colosseum: 'roman',
     volcano: 'volcanic', ice: 'alpine', cloud: 'sky_islands', jungle: 'jungle',
     cyber: 'cyber_city', canyon: 'canyon', pillar: 'roman', lava: 'volcanic',
-    crystal: 'crystal', mecha: 'mech_base', atlantis: 'seabed', minecraft: 'voxel',
+    crystal: 'crystal', mecha: 'mech_base', atlantis: 'seabed', stonecut_quarry: 'quarry',
     esport_arena: 'city_day', dropworks: 'city_high', grand_stadium: 'city_day',
     mega_pinball: 'cyber_city', temple_sym: 'highlands',
     sunken_temple: 'far_jungle', sunbaked_bazaar: 'far_desert', harbor_nightworks: 'far_harbor',
@@ -1487,7 +1530,7 @@ export const MAP_BACKDROPS = Object.freeze({
 // IDENTITY_BUILDERS / POLISH_BUILDERS in js/map-art/index.js.
 export const MAP_ART_IDENTITY = Object.freeze([
     'neon_rooftop', 'sunken_temple', 'orbital_station',
-    'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
+    'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden', 'stonecut_quarry',
     ...Object.keys(packTable('art'))
 ]);
 export const MAP_ART_POLISH = Object.freeze([
@@ -1520,6 +1563,7 @@ export class Arena {
     constructor(renderer, mapId = 'beach', options = {}) {
         this.renderer = renderer;
         this.scene = renderer.scene;
+        mapId = resolveMapId(mapId);
         this.mapId = MAPS[mapId] ? mapId : 'beach';
         // Derived copy: team halves, banners, rings and lights use the shared
         // red/blue palette (js/team-colors.js); MAPS keeps the authored theme.
@@ -1654,23 +1698,6 @@ export class Arena {
         // every client (see mapRandom).
         this._rand = mapRandom(this.mapId);
         this._buildHazardZones();
-        if (this.config.isMinecraft) {
-            this.buildMinecraft();
-            if (this.propsEnabled) this.buildParkour();
-            this._registerDeckBallColliders();
-        this._batchStaticMeshes();
-            this.buildNet();
-            this.buildSkybox();
-            this.buildPortals();
-            this.buildSpectatorStands();
-            if (this.goalRushEnabled) this.buildGoalZones();
-            if (!this.bounds.maxY) this.bounds.maxY = this.ceilingHeight || 30;
-            this._applyWeather();
-            this.addAmbientParticles('dust');
-            this._loadArenaDecor();
-            this._loadMapArt(); // backdrop ring (voxel hills)
-            return;
-        }
         this.buildFloor();
         this.buildBoundaryGuides();
         this.buildWalls();
@@ -1722,7 +1749,7 @@ export class Arena {
         // Generic open-world env for open-sided maps without specific theming
         if (this.config.openSides && !this.config.isCloud && !this.config.isSpace &&
             !this.config.isNeon && !this.config.isVolcano && !this.config.isIce &&
-            !this.config.isBeachOpen && !this.config.isMinecraft && !this.config.isJungle &&
+            !this.config.isBeachOpen && !this.config.isJungle &&
             !this.config.isAtlantis && !this.config.isVerticalDrop && !this.config.isStadium) {
             this.buildOpenEnv();
         }
@@ -4145,7 +4172,7 @@ export class Arena {
         const halfL = this.courtLength / 2;
         const c = this.config;
 
-        // Open sides (beach_open, minecraft) — corner posts only, no full walls
+        // Open sides (beach_open) — corner posts only, no full walls
         if (c.openSides || c.noSides) {
             const postMat = this._createTexturedToonMaterial('plank', c.wallColor);
             const postGeo = new THREE.BoxGeometry(0.8, 1.5, 0.8);
@@ -5809,108 +5836,6 @@ export class Arena {
         this.updateAmbientParticles(0.016);
     }
 
-    buildMinecraft() {
-        // Minecraft-style terrain with BIG blocky look, optimized (no 20k individual meshes)
-        const S = 2.0; // block size — bigger = more Minecraft feel + fewer draw calls
-        const halfW = this.courtWidth / 2;
-        const halfL = this.courtLength / 2;
-        const grassMat = new THREE.MeshBasicMaterial({ color: 0x7cb342 });
-        const dirtMat = new THREE.MeshBasicMaterial({ color: 0x8a6a3a });
-        const stoneMat = new THREE.MeshBasicMaterial({ color: 0x888888 });
-        const woodMat = new THREE.MeshBasicMaterial({ color: 0x6a4a2a });
-        const leafMat = new THREE.MeshBasicMaterial({ color: 0x4a8a2a });
-        const plankMat = new THREE.MeshBasicMaterial({ color: 0xc8a86a });
-        const waterMat = new THREE.MeshBasicMaterial({ color: 0x3388cc, transparent: true, opacity: 0.6 });
-
-        // Helper: single block mesh
-        const block = (x, y, z, mat, sz = S) => {
-            const geo = new THREE.BoxGeometry(sz * 0.95, sz * 0.95, sz * 0.95);
-            const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(x, y, z);
-            this.add(mesh);
-            return mesh;
-        };
-
-        // Floor: 3 large flat boxes instead of thousands of tiny blocks
-        const layer = (y, mat) => {
-            const m = new THREE.Mesh(new THREE.BoxGeometry(this.courtWidth - 0.5, 1, this.courtLength - 0.5), mat);
-            m.position.set(0, y - 0.5, 0);
-            this.add(m);
-        };
-        layer(0, grassMat);
-        layer(-1, dirtMat);
-        layer(-2, stoneMat);
-
-        // Block grid lines on grass layer to make it look blocky
-        const gridMat = new THREE.LineBasicMaterial({ color: 0x5a8a2a, transparent: true, opacity: 0.3 });
-        for (let x = -halfW; x <= halfW; x += S) {
-            const pts = [new THREE.Vector3(x, 0.01, -halfL), new THREE.Vector3(x, 0.01, halfL)];
-            this.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), gridMat));
-        }
-        for (let z = -halfL; z <= halfL; z += S) {
-            const pts = [new THREE.Vector3(-halfW, 0.01, z), new THREE.Vector3(halfW, 0.01, z)];
-            this.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), gridMat));
-        }
-
-        // Block trees — bigger (4×4 blocks) with S=2
-        const trees = [
-            { x: -halfW + 6, z: -halfL + 6 },
-            { x: halfW - 6, z: -halfL + 6 },
-            { x: -halfW + 6, z: halfL - 6 },
-            { x: halfW - 6, z: halfL - 6 },
-            { x: -halfW + 4, z: 0 },
-            { x: halfW - 4, z: 0 },
-        ];
-        // Trunks stand on the grass (block centres at 1, 3, 5); the canopy is a
-        // solid floating box the ball bounces off. Seeded, so every client
-        // grows the same leaves.
-        const half = S * 0.475;
-        trees.forEach(t => {
-            let trunk = null;
-            for (let y = 1; y <= 5; y += S) trunk = block(t.x, y, t.z, woodMat, S);      // trunk
-            this._addSolidBox(trunk, t.x, t.z, half, half, 5 + half, false);
-            let crown = null;
-            for (let dx = -S; dx <= S; dx += S) {
-                for (let dz = -S; dz <= S; dz += S) {
-                    crown = block(t.x + dx, 7, t.z + dz, leafMat, S);
-                    if (this._random() < 0.7) block(t.x + dx, 9, t.z + dz, leafMat, S);
-                }
-            }
-            block(t.x, 11, t.z, leafMat, S);
-            this._addSolidBox(crown, t.x, t.z, S + half, S + half, 11 + half, false, 7 - half);
-        });
-
-        // Small houses: one per half, mirrored through the centre so neither
-        // team owns the only cover. Solid block from the grass to the roof.
-        const wall = (x, y, z) => block(x, y, z, plankMat, S);
-        for (const flip of [1, -1]) {
-            const hx = flip > 0 ? halfW - 16 : -(halfW - 16) - S * 3; // clear of the corner tree
-            const hz = flip > 0 ? halfL - 8 : -(halfL - 8) - S * 2;
-            // Floor
-            for (let x = hx; x < hx + S * 3; x += S) for (let z = hz; z < hz + S * 2; z += S) block(x, S / 2, z, woodMat, S);
-            // Walls
-            for (let x = hx; x <= hx + S * 3; x += S) { wall(x, S * 1.5, hz); wall(x, S * 1.5, hz + S * 2); }
-            for (let z = hz; z < hz + S * 2; z += S) { wall(hx, S * 1.5, z); wall(hx + S * 3, S * 1.5, z); }
-            // Roof
-            let roof = null;
-            for (let x = hx - S/2; x < hx + S * 3.5; x += S) {
-                for (let z = hz - S/2; z < hz + S * 2.5; z += S) {
-                    roof = new THREE.Mesh(new THREE.BoxGeometry(S * 0.9, 0.4, S * 0.9), stoneMat);
-                    roof.position.set(x + S/2, S * 2 + 0.2, z + S/2);
-                    this.add(roof);
-                }
-            }
-            this._addSolidBox(roof, hx + S * 1.5, hz + S, S * 1.5 + half + 0.05, S + half + 0.05, S * 2 + 0.4);
-        }
-
-        // Pond
-        const pondGeo = new THREE.CircleGeometry(3, 16);
-        const pond = new THREE.Mesh(pondGeo, waterMat);
-        pond.rotation.x = -Math.PI / 2;
-        pond.position.set(6, 0.05, -5);
-        this.add(pond);
-    }
-
     // Portal çarpışma kontrolü — top portala girince diğerine çıkar.
     // ball.js update()'inden çağrılır. Returns true if teleported + flash.
     checkPortalTeleport(ballPos, ballRadius) {
@@ -6094,6 +6019,7 @@ varying float vNearFade;`)
     // Tear down and rebuild as a different map.
     // `props` (optional boolean) sets propsEnabled for this build; omitted keeps it.
     rebuild(mapId, { props } = {}) {
+        mapId = resolveMapId(mapId);
         if (!MAPS[mapId]) return;
         if (typeof props === 'boolean') this.propsEnabled = props;
         this.clearMap();
@@ -6425,22 +6351,6 @@ varying float vNearFade;`)
         }
         // Pillar Hall: no decorative in-court columns — its real cover comes from
         // the gameplay layout, and look-alike props without colliders misread.
-        if (c.isMinecraft) {
-            // 4 blocky torch structures
-            const stoneMat = new THREE.MeshLambertMaterial({ color: 0x888888 });
-            const torchMat = new THREE.MeshBasicMaterial({ color: 0xffaa33 });
-            [[-halfW, -halfL], [halfW, -halfL], [-halfW, halfL], [halfW, halfL]].forEach(([x, z]) => {
-                const base = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), stoneMat);
-                base.position.set(x, 0.2, z);
-                this.add(base);
-                const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.6, 0.15), stoneMat);
-                post.position.set(x, 0.7, z);
-                this.add(post);
-                const top = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.3), torchMat);
-                top.position.set(x, 1.1, z);
-                this.add(top);
-            });
-        }
     }
 
     updatePortals(dt) {

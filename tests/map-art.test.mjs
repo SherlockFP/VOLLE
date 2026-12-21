@@ -36,7 +36,8 @@ const NEW_MAPS = Object.freeze({
     sunbaked_bazaar: 'isBazaar',
     harbor_nightworks: 'isHarbor',
     alpine_research: 'isAlpine',
-    jade_garden: 'isJadeGarden'
+    jade_garden: 'isJadeGarden',
+    stonecut_quarry: 'isQuarry'
 });
 const LANDMARK_IDS = ['sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden'];
 const NEW_IDS = Object.keys(NEW_MAPS);

@@ -22,7 +22,7 @@
 | lava | Lava Pit | medium | Lava, stone bridges, boulders |
 | crystal | Crystal Cave | medium | Glowing crystals |
 | mecha | Mecha Hangar | xxl | Giant mecha statues |
-| minecraft | Minecraft | large | Blocky terrain, block trees, block house, pond |
+| stonecut_quarry | Stonecut Quarry (old id `minecraft` still resolves) | medium | Open-pit quarry: carved benches, derricks, ashlar/crib/cart cover, corner terraces |
 
 ## Açık Harita Ortamları (openSides)
 - **Cloud Realm**: Puffy cloud floor (70 overlapping spheres), corner cloud pillars, distant floating clouds, under-glow
@@ -32,12 +32,11 @@
 - **Ice Palace**: Ice crystal formations (cone geometry, transparent blue)
 - **Generic** (beach/colosseum/lava): Tree silhouettes + low hills outside court
 
-## Minecraft (Yeni)
-- Single-mesh floor layers (grass/dirt/stone) + grid lines for blocky look
-- Big blocks (S=2.0) — chunkier feel, fewer draw calls
-- Block trees with trunk + leaf cross
-- Wooden house with plank walls + stone slab roof
-- Pond
+## Stonecut Quarry (2026-12-21, eski `minecraft`)
+- Standart build yolu: kırmızı/mavi takım zemini + `GAMEPLAY_LAYOUTS.stonecut_quarry` (QUARRY_BLOCKS, simetrik)
+- Sahne: `js/map-art/rework-stonecut_quarry.js` (kademeli ocak duvarları, iki vinç/derrick, blok yığınları, takım flamaları)
+- Uzak arka plan: `backdrop.js` `quarry` teması (4 m basamaklı tepeler)
+- Eski id: `MAP_ID_ALIASES` (`resolveMapId`) — kayıtlı/ağdan gelen `minecraft` yeni haritayı açar; server lobby de çevirir
 
 ## Collision Sistemi
 - Her haritanın collidable prop'ları `arena.collidables` dizisinde

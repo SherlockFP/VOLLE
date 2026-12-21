@@ -193,7 +193,7 @@ function mapPackIds() {
 const LOBBY_SPORTS = Object.freeze({
     dodgeball: Object.freeze({
         rulesets: new Set(['classic', 'speedball', 'lowgrav', 'instagib', 'tanky', 'multiball', 'tiny', 'giant', 'freeze', 'hotpotato', 'ffa', 'competitive', 'rally_duel', 'pinball', 'goal_rush']),
-        maps: new Set(['beach', 'beach_open', 'industrial', 'space', 'neon', 'circuit_dome', 'dojo', 'colosseum', 'volcano', 'ice', 'cloud', 'jungle', 'cyber', 'canyon', 'pillar', 'lava', 'crystal', 'mecha', 'atlantis', 'minecraft', 'esport_arena', 'dropworks', 'grand_stadium', 'mega_pinball', 'temple_sym', 'aquarium', 'museum', 'casino', 'subway',
+        maps: new Set(['beach', 'beach_open', 'industrial', 'space', 'neon', 'circuit_dome', 'dojo', 'colosseum', 'volcano', 'ice', 'cloud', 'jungle', 'cyber', 'canyon', 'pillar', 'lava', 'crystal', 'mecha', 'atlantis', 'stonecut_quarry', 'esport_arena', 'dropworks', 'grand_stadium', 'mega_pinball', 'temple_sym', 'aquarium', 'museum', 'casino', 'subway',
             'neon_rooftop', 'sunken_temple', 'orbital_station', 'sunbaked_bazaar', 'harbor_nightworks', 'alpine_research', 'jade_garden',
             ...mapPackIds()]),
         defaultRulesetId: 'classic', defaultMapId: 'beach_open', maxPlayers: 8
@@ -246,7 +246,8 @@ function normalizeLobbySportPayload(body = {}) {
     const sport = LOBBY_SPORTS[sportId];
     if (!sport) return null;
     const requestedRuleset = String(body.rulesetId || '').trim();
-    const requestedMap = String(body.mapId || '').trim();
+    const rawMap = String(body.mapId || '').trim();
+    const requestedMap = rawMap === 'minecraft' ? 'stonecut_quarry' : rawMap; // renamed map (js/arena.js MAP_ID_ALIASES)
     if (explicitSport && requestedRuleset && !sport.rulesets.has(requestedRuleset)) return null;
     if (explicitSport && requestedMap && !sport.maps.has(requestedMap)) return null;
     return {

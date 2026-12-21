@@ -19,7 +19,7 @@ const DODGEBALL_RULESETS = Object.freeze([
 const DODGEBALL_MAPS = Object.freeze([
     'beach', 'beach_open', 'industrial', 'space', 'neon', 'circuit_dome',
     'dojo', 'colosseum', 'volcano', 'ice', 'cloud', 'jungle', 'cyber',
-    'canyon', 'pillar', 'lava', 'crystal', 'mecha', 'atlantis', 'minecraft',
+    'canyon', 'pillar', 'lava', 'crystal', 'mecha', 'atlantis', 'stonecut_quarry',
     'esport_arena', 'dropworks', 'grand_stadium', 'mega_pinball', 'temple_sym',
     'aquarium', 'museum', 'casino', 'subway',
     'neon_rooftop', 'sunken_temple', 'orbital_station',

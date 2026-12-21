@@ -62,6 +62,8 @@ test('map mastery tiers and hostile saves', () => {
     assert.equal(status.next.id, 'gold');
     assert.equal(state.beach.wins, 5);
     assert.deepEqual(normalizeMapMastery({ '../x': { games: 3 }, ok: { games: 2, wins: 9 } }), { ok: { games: 2, wins: 2 } });
+    assert.deepEqual(normalizeMapMastery({ minecraft: { games: 3, wins: 1 }, stonecut_quarry: { games: 2, wins: 2 } }),
+        { stonecut_quarry: { games: 5, wins: 3 } }, 'renamed map keeps its old mastery');
     Store.reset();
     const result = Store.recordMapMastery('beach', true);
     assert.equal(result.before.games, 0);

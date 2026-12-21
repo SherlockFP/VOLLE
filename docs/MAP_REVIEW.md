@@ -56,7 +56,7 @@ marked "improve next".
 | crystal | Random crystal props (asymmetric) | Pastel crystals, good | 135 -> 54 | 233 -> 255 | improve next: symmetric layout |
 | mecha | Flagship: gantry decks (height) | Grey mech yard | 129 -> 52 | 259 -> 261 | keep |
 | atlantis | Open, animated sea life | Teal underwater look; 237 sync draws (per-mesh kelp/fish) | 295 -> 237 | 431 -> 190 | improve next: instance sea life |
-| minecraft | Voxel blocks | Green floor breaks red/blue team readability | 310 -> 143 | 363 -> 259 | keep; check team floor colours |
+| stonecut_quarry (was `minecraft`, id aliased) | Carved-terraces layout (2026-12-21 rework): ashlar blocks at the net, timber cribs (full cover), ore carts on the wings, a 3.5 m corner terrace with two steps per back corner | Original open-pit quarry: carved benches, twin guyed derricks (landmark), team bunting per end; standard red/blue court replaces the green grass floor | 310 -> 143 -> 38 (+7 art) | 363 -> 259 -> ~150 (arena-only ~167 -> ~76) | keep (reworked) |
 | esport_arena | Stage-barriers layout (new) | Scoreboard was a black slab (fixed: self-lit); parkour no longer black | 97 -> 42 | 192 -> 244 | keep (improved) |
 | dropworks | Vertical drop + void hazards | Industrial towers | 101 -> 44 | 214 -> 217 | keep (special mode) |
 | grand_stadium | Big open stadium, stands | Stadium dressing | 109 -> 40 | 364 -> 288 | keep |
