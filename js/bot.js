@@ -8,6 +8,7 @@ import { KNIVES } from './cosmetics.js';
 import { createCharacterRig } from './character-rig.js';
 import { createCharacterAnimator } from './character-anim.js';
 import { clampToCourtHalf } from './court-rules.js';
+import { insideRect, speedPadEntry, segmentTouchesRect, speedPadVelocity } from './map-dynamics.js';
 
 // Bot body radius used against the cross-court midline.
 export const BOT_MIDLINE_MARGIN = 0.6;
@@ -35,6 +36,13 @@ export const BOT_SEEK_RANGE = 12;             // u: an idle bot contests the hig
 export const BOT_STUCK_SECONDS = 1.0;
 export const BOT_STUCK_DISTANCE = 0.1;
 const BOT_DETOUR_SECONDS = 1.5;
+// Map-pack pads (js/map-dynamics.js botPadPlan): seconds between pad trips,
+// give-up time on the walk to one, jump-pad hop length and minimum stay up top.
+export const BOT_PAD_COOLDOWN = 9;
+export const BOT_PAD_SEEK_SECONDS = 6;
+export const BOT_PAD_ARC_SECONDS = 0.7;
+export const BOT_PAD_HOLD = 2.5;
+const BOT_PAD_RANGE = 24;
 const BOT_MOUNTABLE = Object.freeze({ step: true, ledge: true });
 const PK_NONE = 0;  // on the floor
 const PK_ARC = 1;   // scripted mount hop
@@ -633,6 +641,7 @@ export class Bot {
             // Feet height = what the bot stands on (floor, or a parkour top).
             this._resolveBotHeight(dt);
             this._updateParkour(dt, ball);
+            this._updatePads(dt, ball, moveSpeed);
             this._updateUnstick(dt, wanted, moveSpeed);
         }
         this.group.position.copy(this.position);
@@ -811,6 +820,7 @@ export class Bot {
         this._stuckTime = 0;
         this._stuckX = NaN;
         this._stuckZ = NaN;
+        this._padGoal = null;
     }
 
     // Why a bot goes (or stays) up: the ball's play is on this piece, or the
@@ -911,7 +921,7 @@ export class Bot {
 
     _stepMountArc(dt) {
         const piece = this._pkPiece;
-        this._pkT = Math.min(1, this._pkT + dt / BOT_MOUNT_ARC_SECONDS);
+        this._pkT = Math.min(1, this._pkT + dt / (this._pkArcSec || BOT_MOUNT_ARC_SECONDS));
         const s = this._pkT;
         const top = piece.y;
         const y0 = this._pkSY;
@@ -929,7 +939,7 @@ export class Bot {
         if (s >= 1) {
             this.position.y = top;
             this._pkMode = PK_ON;
-            this._pkFalseFor = 0;
+            this._pkFalseFor = Math.min(0, this._pkFalseFor || 0); // a pad hop holds the top BOT_PAD_HOLD s
             this._fallVy = 0;
         }
     }
@@ -1049,6 +1059,7 @@ export class Bot {
             this._pkSZ = position.z;
             this._pkEX = landX;
             this._pkEZ = landZ;
+            this._pkArcSec = 0;
             this._pkFalseFor = 0;
             this._detourTime = 0;
             this.mountCount = (this.mountCount || 0) + 1;
@@ -1127,6 +1138,91 @@ export class Bot {
         this._pkExitX = bestX;
         this._pkExitZ = bestZ;
         this._fallVy = 0;
+    }
+
+    // Map-pack pads, host only (bots only run there). Off the ball's target
+    // list and off cooldown, a floor bot may walk to a jump pad whose launch
+    // clears a nearby top (then hops up and holds it like a mounted piece) or
+    // to a speed pad pushing toward its goal (power-up / safe zone / where the
+    // ball will be). One trip per BOT_PAD_COOLDOWN, given up after
+    // BOT_PAD_SEEK_SECONDS, so a bot never loops on a pad; pads in or pushing
+    // through a hazard are skipped.
+    _updatePads(dt, ball, moveSpeed) {
+        const plan = this.arena.dynamics?.botPadPlan?.();
+        if (!plan || (!plan.jumps.length && !plan.speeds.length)) return;
+        this._padCooldown = Math.max(0, (this._padCooldown ?? 2 + Math.random() * 4) - dt);
+        const position = this.position;
+        const free = (this._pkMode || PK_NONE) === PK_NONE && this._defenseIntent === 'none'
+            && !(ball?.active && ball.targetPlayer === this);
+        const goal = this._padGoal;
+        if (goal) {
+            goal.time -= dt;
+            const arrived = goal.jump
+                ? Math.hypot(goal.x - position.x, goal.z - position.z) < 1.2
+                : insideRect(goal.pad, position.x, position.z);
+            if (!free || goal.time <= 0 || arrived) {
+                this._padGoal = null;
+                this._padCooldown = BOT_PAD_COOLDOWN * (0.8 + Math.random() * 0.4);
+                this._detourTime = 0;
+                // Speed pad: standing on it is the whole trick, map-dynamics pushes.
+                if (free && arrived && (!goal.jump || this._startPadHop(goal.landing))) this.padUses = (this.padUses || 0) + 1;
+                return;
+            }
+            this._detourX = goal.x;
+            this._detourZ = goal.z;
+            this._detourTime = Math.max(this._detourTime || 0, 0.2);
+            this._detourSpeed = moveSpeed * 0.85;
+            return;
+        }
+        if (!free || this._padCooldown > 0) return;
+        this._padCooldown = 2 + Math.random() * 2; // re-roll later when nothing fits now
+        const side = this.team === 'blue' ? 1 : this.team === 'red' ? -1 : 0;
+        const ownHalf = z => !side || z * side > 1;
+        const inLimits = z => z >= this._baseWalkMinZ && z <= this._baseWalkMaxZ;
+        const hazardAt = (ax, az, bx, bz) => plan.hazards.some(h => segmentTouchesRect(h, ax, az, bx, bz, 1.5));
+        const target = this.seekTarget || (this._interceptFresh ? this._interceptTarget : null);
+        if (target) {
+            for (const pad of plan.speeds) {
+                const entry = speedPadEntry(pad, position.x, position.z, target.x, target.z);
+                if (!entry || !inLimits(entry.z) || !ownHalf(entry.z)) continue;
+                const v = speedPadVelocity(pad);
+                const t = Number.isFinite(pad.duration) ? pad.duration : 0.8;
+                if (hazardAt(entry.x, entry.z, entry.x + v.vx * t, entry.z + v.vz * t)) continue;
+                this._padGoal = { jump: false, pad, x: entry.x, z: entry.z, time: BOT_PAD_SEEK_SECONDS };
+                return;
+            }
+        }
+        // Jump pads: when the ball will be high, or now and then to change angle.
+        if (!(this._interceptFresh && this._interceptTarget.y >= BOT_MOUNT_HIGH_BALL) && Math.random() > 0.35) return;
+        let best = null;
+        let bestDistance = BOT_PAD_RANGE;
+        for (const pad of plan.jumps) {
+            const distance = Math.hypot(pad.x - position.x, pad.z - position.z);
+            const l = pad.landing;
+            if (distance >= bestDistance || !ownHalf(pad.z) || !inLimits(pad.z) || !ownHalf(l.top.z)) continue;
+            if (hazardAt(pad.x, pad.z, pad.x, pad.z) || !this._canStandAt(l.x, l.z, l.top.y, null)) continue;
+            best = pad;
+            bestDistance = distance;
+        }
+        if (best) this._padGoal = { jump: true, x: best.x, z: best.z, landing: best.landing, time: BOT_PAD_SEEK_SECONDS };
+    }
+
+    // Launch off a jump pad onto its planned top (same scripted arc as a mount).
+    _startPadHop(landing) {
+        if (!this._mountPathClear(landing.x, landing.z, landing.top.y)) return false;
+        const position = this.position;
+        this._pkMode = PK_ARC;
+        this._pkPiece = landing.top;
+        this._pkT = 0;
+        this._pkArcSec = BOT_PAD_ARC_SECONDS;
+        this._pkSX = position.x;
+        this._pkSY = position.y;
+        this._pkSZ = position.z;
+        this._pkEX = landing.x;
+        this._pkEZ = landing.z;
+        this._pkFalseFor = -BOT_PAD_HOLD;
+        this._detourTime = 0;
+        return true;
     }
 
     // Wanting to move (no defense intent holding the bot) yet covering less

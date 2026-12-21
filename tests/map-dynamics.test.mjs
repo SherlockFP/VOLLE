@@ -23,7 +23,8 @@ globalThis.window ||= { innerWidth: 1280, innerHeight: 720 };
 const THREE = await import('three');
 const {
     cycleTime, pathPosition, barrierAngle, barrierPoints, hazardPhase, hazardCycle, padLaunch,
-    speedPadVelocity, elementFootprints, createMapDynamics, JUMP_PAD_RADIUS, DYNAMIC_TYPES
+    speedPadVelocity, elementFootprints, createMapDynamics, JUMP_PAD_RADIUS, DYNAMIC_TYPES,
+    jumpPadLanding, speedPadEntry, segmentTouchesRect, nearestCues
 } = await import('../js/map-dynamics.js');
 const { blockCollider } = await import('../js/arena.js');
 
@@ -179,4 +180,76 @@ test('runtime: jump pads register with the arena and leave on dispose; rotating 
     dyn.dispose();
     assert.equal(arena.jumpPads.length, 0);
     assert.equal(createMapDynamics(arena, [], THREE), null);
+});
+
+test('jumpPadLanding: nearest top the launch clears, within reach, inset from the near edge', () => {
+    const tops = [
+        { x: 66, z: 36, y: 4.2, halfWidth: 2, halfDepth: 18 },   // rampart 3 m from the pad
+        { x: 61, z: 36, y: 8, halfWidth: 2, halfDepth: 2 },      // too high for impulse 15 (peak 5.6)
+        { x: 61, z: 36, y: 0.5, halfWidth: 4, halfDepth: 4 },    // too low to be worth a hop
+        { x: 80, z: 36, y: 3, halfWidth: 2, halfDepth: 2 }       // out of reach
+    ];
+    const hit = jumpPadLanding(61, 36, 15, tops);
+    assert.equal(hit.top, tops[0]);
+    near(hit.x, 64.7, 1e-9);
+    near(hit.z, 36, 1e-9);
+    assert.equal(jumpPadLanding(61, 36, 9, tops), null, 'impulse 9 peaks at ~2 m');
+    assert.equal(jumpPadLanding(61, 36, 15, []), null);
+});
+
+test('speedPadEntry: only when the push heads toward a far goal and the detour is small', () => {
+    const pad = { type: 'speedPad', x: 0, z: -30, halfWidth: 2, halfDepth: 6, dir: { x: 0, z: 1 }, boost: 14 };
+    const entry = speedPadEntry(pad, 1, -38, 0, -2);
+    near(entry.x, 1, 1e-9);
+    near(entry.z, -35.6, 1e-9);
+    const side = speedPadEntry(pad, 6, -30, 0, -2);
+    near(side.x, 1.6, 1e-9, 'stepping on from the side is fine');
+    near(side.z, -30, 1e-9);
+    assert.equal(speedPadEntry(pad, 1, -38, 0, -32), null, 'goal too close');
+    assert.equal(speedPadEntry(pad, 1, -10, 0, -50), null, 'goal behind the push');
+    assert.equal(speedPadEntry(pad, 30, -38, 30, -2), null, 'detour too long');
+});
+
+test('segmentTouchesRect + nearestCues', () => {
+    const rect = { x: 0, z: 0, halfWidth: 2, halfDepth: 2 };
+    assert.equal(segmentTouchesRect(rect, -10, 0, 10, 0), true);
+    assert.equal(segmentTouchesRect(rect, -10, 5, 10, 5), false);
+    assert.equal(segmentTouchesRect(rect, -10, 3, 10, 3, 1.5), true);
+    const at = (kind, x, z, halfWidth = 1, halfDepth = 1) => ({ kind, el: { x, z, halfWidth, halfDepth } });
+    const cues = [at('warn', 30, 0), at('warn', 6, 0), at('active', 100, 0), at('warn', -11, 0)];
+    assert.deepEqual(nearestCues(cues, 0, 0).map(c => c.x), [5, -10]);
+    assert.deepEqual(nearestCues(cues, 0, 0, 5).map(c => c.x), [5, -10, 29], 'out-of-range cue dropped');
+    assert.deepEqual(nearestCues([], 0, 0), []);
+    // A long strip sounds from its point nearest the listener, not its far-off centre.
+    assert.deepEqual(nearestCues([at('active', 60, 0, 3, 50)], 20, 40), [{ kind: 'active', x: 57, z: 40 }]);
+});
+
+test('runtime: hazard phase changes emit one audio cue each (warn, then active), none on idle', () => {
+    const arena = stubArena();
+    const el = { type: 'periodicHazard', x: 3, z: 4, halfWidth: 2, halfDepth: 2, period: 10, start: 4, duration: 1.5, warn: 2 };
+    const dyn = createMapDynamics(arena, [el], THREE);
+    const seen = [];
+    for (let i = 0; i <= 1000; i++) {
+        dyn.update(i / 100, 0.01, {});
+        for (const cue of dyn.cues) seen.push([i / 100, cue.kind, cue.el.x, cue.el.z]);
+    }
+    assert.deepEqual(seen, [[2, 'warn', 3, 4], [4, 'active', 3, 4]]);
+});
+
+test('runtime: botPadPlan pairs each jump pad with a reachable static top and skips movers', () => {
+    const arena = stubArena();
+    arena.platforms.push({ x: 66, z: 36, y: 4.2, halfWidth: 2, halfDepth: 18, solid: true });
+    const dyn = createMapDynamics(arena, [
+        { type: 'jumpPad', x: 61, z: 36, impulse: 15 },
+        { type: 'jumpPad', x: -40, z: 0, impulse: 15 },
+        { type: 'movingPlatform', halfWidth: 2, halfDepth: 2, height: 2, period: 8, path: [{ x: -38, z: 0 }, { x: -30, z: 0 }] },
+        { type: 'speedPad', x: 0, z: -30, halfWidth: 2, halfDepth: 6, dir: { x: 0, z: 1 } },
+        { type: 'periodicHazard', x: 0, z: 0, halfWidth: 2, halfDepth: 2, period: 8 }
+    ], THREE);
+    const plan = dyn.botPadPlan();
+    assert.equal(plan.jumps.length, 1, 'the pad next to the moving platform has no landing');
+    assert.equal(plan.jumps[0].landing.top.y, 4.2);
+    assert.equal(plan.speeds.length, 1);
+    assert.equal(plan.hazards.length, 1);
+    assert.equal(dyn.botPadPlan(), plan, 'built once');
 });

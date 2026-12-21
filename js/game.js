@@ -7,6 +7,7 @@ import { Bot, BOT_FALL_GRAVITY } from './bot.js';
 import { Scoreboard } from './scoreboard.js';
 import { calcDamage, missRampDamage } from './characters.js';
 import { Arena, isFallDeathPosition, resolveMapId } from './arena.js';
+import { nearestCues } from './map-dynamics.js';
 import { Juice } from './juice.js';
 import { applyMode, GAME_MODES } from './gamemodes.js';
 import { ChaosManager, CHAOS_MODES } from './chaos.js';
@@ -2653,6 +2654,12 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 bodies: playing ? (authority ? [this.player, ...this.bots] : [this.player]).filter(p => p?.alive) : [],
                 ball: playing && authority && this.ball?.active ? this.ball : null
             });
+            // Hazard warn/fire sounds: every peer derives them from the same clock;
+            // only the two nearest the listener play.
+            if (playing || this.state === STATES.COUNTDOWN) {
+                const ear = this.player.getPosition();
+                for (const cue of nearestCues(this.arena.dynamics.cues, ear.x, ear.z)) this.audio?.playHazardCue?.(cue.kind, cue);
+            }
         }
 
         // ponytail: pending-lethal-hit grace window is timeout-based, handled
