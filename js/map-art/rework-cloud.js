@@ -5,7 +5,7 @@
 // floating shrine island off each sideline, a gold halo high over the net.
 // Everything sits outside the court footprint (or below the floor / above the
 // ball ceiling), so nothing here needs a collider. Built on every tier; Low
-// skips the animated sails and the outer cloud banks.
+// skips the outer cloud banks and gets static (unanimated) sails.
 import { THREE, GeoBatch, instanced, animate, courtDecal } from './kit.js';
 
 const STONE = 0xe2927c;
@@ -81,13 +81,16 @@ export function buildCloudRealmArt(ctx) {
     }
     // Floating shrine islands off each sideline: inverted rock cone, mossy
     // top, an open round pavilion with a violet dome and gold finial.
-    // Built in island-local units, scaled by k about its top centre.
+    // Built in island-local units, scaled by k about its top centre. Placed
+    // point-symmetric (x, z) -> (-x, -z) so both teams see the same sky, and
+    // off z = 0 where the seeded backdrop drops a sky island at (117, 35, -22).
     const islandX = halfW + 78;
     const k = 0.72;
     for (const sx of [-1, 1]) {
         const x = sx * islandX;
         const y = 40;
-        const isl = (geo, lx, ly, lz, opts) => s.add(geo, x + lx * k, y + ly * k, lz * k,
+        const z = sx * 34;
+        const isl = (geo, lx, ly, lz, opts) => s.add(geo, x + lx * k, y + ly * k, z + sx * lz * k,
             { ...opts, sx: (opts.sx ?? 1) * k, sy: (opts.sy ?? 1) * k, sz: (opts.sz ?? 1) * k });
         isl(new THREE.ConeGeometry(14, 22, 9), 0, -11.4, 0, { rx: Math.PI, color: 0xc4b0ee });
         isl(new THREE.ConeGeometry(8, 12, 7), sx * 5, -14, 6, { rx: Math.PI, color: 0xb49ee4 });
@@ -100,7 +103,7 @@ export function buildCloudRealmArt(ctx) {
         isl(new THREE.CylinderGeometry(7.6, 7.6, 0.8, 16), 0, 9.2, 0, { color: GOLD });
         isl(new THREE.SphereGeometry(7, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 9.6, 0, { sy: 0.7, color: ROOF });
         isl(new THREE.ConeGeometry(0.7, 4, 8), 0, 16.4, 0, { color: GOLD });
-        glows.push({ x, y: y + 5 * k, z: 0, s: 2.2 * k, color: 0xffe3a0 });
+        glows.push({ x, y: y + 5 * k, z, s: 2.2 * k, color: 0xffe3a0 });
         // Small satellite rocks.
         for (const [dx, dz, r] of [[-6, -22, 3.5], [8, 20, 2.8], [2, -34, 2.2]]) {
             isl(new THREE.ConeGeometry(r, r * 2, 7), sx * dx, -4 - r, dz, { rx: Math.PI, color: 0xb49ee4 });
@@ -118,19 +121,18 @@ export function buildCloudRealmArt(ctx) {
     const haloMesh = halo.build(animate(new THREE.MeshBasicMaterial({ color: 0xffffff }), ctx, { mode: 'bob', amp: 0.25, speed: 0.8 }));
     if (haloMesh) { haloMesh.name = 'cloud-halo-lanterns'; ctx.add(haloMesh); }
 
-    // Team sails hung inside each Sky Gate: red behind the red back line.
-    if (!low) {
-        const sails = new GeoBatch({ colors: true });
-        for (const sz of [-1, 1]) {
-            const color = sz < 0 ? red : blue;
-            const plane = new THREE.PlaneGeometry(9, 11, 6, 6);
-            sails.add(plane, 0, 9.6, sz * (gateZ + 0.2), { color });
-            for (const x of [-7.5, 7.5]) sails.add(new THREE.PlaneGeometry(3, 8, 2, 4), x, 10.4, sz * (gateZ + 0.2), { color: CREAM });
-        }
-        const sailMesh = sails.build(animate(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }), ctx,
-            { mode: 'wave', amp: 0.35, speed: 1.6, freq: 0.3, anchorTop: true }));
-        if (sailMesh) { sailMesh.name = 'cloud-team-sails'; ctx.add(sailMesh); }
+    // Team sails hung inside each Sky Gate: red behind the red back line. Every
+    // tier: they are the gates' team identity (animate() is static on Low).
+    const sails = new GeoBatch({ colors: true });
+    for (const sz of [-1, 1]) {
+        const color = sz < 0 ? red : blue;
+        const plane = new THREE.PlaneGeometry(9, 11, 6, 6);
+        sails.add(plane, 0, 9.6, sz * (gateZ + 0.2), { color });
+        for (const x of [-7.5, 7.5]) sails.add(new THREE.PlaneGeometry(3, 8, 2, 4), x, 10.4, sz * (gateZ + 0.2), { color: CREAM });
     }
+    const sailMesh = sails.build(animate(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }), ctx,
+        { mode: 'wave', amp: 0.35, speed: 1.6, freq: 0.3, anchorTop: true }));
+    if (sailMesh) { sailMesh.name = 'cloud-team-sails'; ctx.add(sailMesh); }
 
     // Court decal: pale-gold tile joints and a cloud-swirl seal per half so the
     // floor reads as shrine paving without lifting its darkness.
