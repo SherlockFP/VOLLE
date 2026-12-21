@@ -63,7 +63,9 @@ export function buildCrystalCaveArt(ctx) {
 
     // --- Floating crystal heart above the drop zone (the landmark).
     const heart = new GeoBatch({ colors: true });
-    const heartY = 14;
+    // The ball drops from (0, spawn y, 0): hang the heart's lowest point (bob
+    // included) clear above it so the opening drop is never hidden inside it.
+    const heartY = (ctx.arena?.spawnPoint?.y ?? 12) + 6;
     heart.add(new THREE.OctahedronGeometry(1, 0), 0, heartY, 0, { sx: 2.2, sy: 4.4, sz: 2.2, color: 0xf2eaff });
     heart.add(new THREE.OctahedronGeometry(1, 0), 0, heartY, 0, { sx: 1.4, sy: 3.2, sz: 1.4, ry: Math.PI / 4, color: LILAC });
     const satellites = [LILAC, MINT, SKY, ROSE, MINT, SKY];
@@ -75,7 +77,7 @@ export function buildCrystalCaveArt(ctx) {
     heart.add(new THREE.TorusGeometry(5.6, 0.12, 6, 48), 0, heartY, 0, { rx: Math.PI / 2, color: MINT });
     heart.add(new THREE.TorusGeometry(6.4, 0.08, 6, 48), 0, heartY - 0.6, 0, { rx: Math.PI / 2 - 0.12, color: LILAC });
     const heartMesh = heart.build(animate(new THREE.MeshBasicMaterial({ color: 0xffffff }), ctx, { mode: 'bob', amp: 0.45, speed: 0.9 }));
-    if (heartMesh) ctx.decor(heartMesh, 'floating crystal heart 9-19 m above the centre spot, above the throw arcs');
+    if (heartMesh) ctx.decor(heartMesh, 'floating crystal heart 13-23 m above the centre spot, above the ball drop');
 
     // --- A giant crystal spire behind each back line (red north, blue south).
     const spires = new GeoBatch({ colors: true });
@@ -88,6 +90,9 @@ export function buildCrystalCaveArt(ctx) {
         spires.add(new THREE.ConeGeometry(width * 0.5, height * 0.26, 6), tipX, height * 0.78 + height * 0.13 - 0.5, tipZ,
             { rx: tiltX, rz: tiltZ, color });
     };
+    // Rolled once and mirrored so both teams see the same skyline behind the enemy.
+    const scatter = Array.from({ length: 6 }, () => [(rng() - 0.5) * 30, 6 + rng() * 6, 4 + rng() * 6, 1.4 + rng(),
+        (rng() - 0.5) * 0.5, (rng() - 0.5) * 0.5]);
     for (const side of [-1, 1]) {
         const z = side * (halfL + 12);
         shard(0, z, 34, 5.2, side < 0 ? ROSE : SKY);
@@ -95,11 +100,9 @@ export function buildCrystalCaveArt(ctx) {
         shard(6, z + side * 2, 24, 3.8, MINT, side * 0.16, -0.24);
         shard(-11, z + side * 5, 14, 2.8, SKY, side * 0.2, 0.35);
         shard(11, z + side * 5, 15, 2.8, LILAC, side * 0.2, -0.35);
-        for (let k = 0; k < 6; k++) {
-            const x = (rng() - 0.5) * 30;
-            shard(x, z + side * (6 + rng() * 6), 4 + rng() * 6, 1.4 + rng(), [LILAC, MINT, SKY, AMETHYST][k % 4],
-                (rng() - 0.5) * 0.5, (rng() - 0.5) * 0.5);
-        }
+        scatter.forEach(([x, dz, height, width, tiltX, tiltZ], k) => {
+            shard(side * x, z + side * dz, height, width, [LILAC, MINT, SKY, AMETHYST][k % 4], side * tiltX, side * tiltZ);
+        });
     }
     const spireMesh = spires.build(new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x2a2048, flatShading: true }));
     if (spireMesh) ctx.add(spireMesh);
