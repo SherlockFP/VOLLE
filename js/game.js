@@ -2729,7 +2729,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 const skip = celebrationSkipAction({ solo: soloLap, elapsed: this._celebrationElapsed });
                 const touch = this.player.touchInput ? 'Touch' : '';
                 const hint = skip ? ` · ${t(`postgame.${skip === 'skip' ? 'skipHint' : 'peekHint'}${touch}`)}` : '';
-                this.ui.showMessage?.(`🎉 ${Math.ceil(this._celebrationTimer)}s${hint}`, 900);
+                this.ui.showMessage?.(`${this._won ? '🎉 ' : ''}${Math.ceil(this._celebrationTimer)}s${hint}`, 900);
             }
 
             this._celebWeapon = 'rocket';
@@ -4809,7 +4809,8 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             const scrPos = hitPos.clone().project(this.player.camera);
             const sx = (scrPos.x * 0.5 + 0.5) * window.innerWidth;
             const sy = (-scrPos.y * 0.5 + 0.5) * window.innerHeight;
-            this.ui.spawnDamageNumber(sx, sy, dmg, isLethal, hitZone.label, isPerfectHit);
+            // Your own hit projects to a random screen corner; the flash and HP bar show it.
+            if (hitTarget !== this.player) this.ui.spawnDamageNumber(sx, sy, dmg, isLethal, hitZone.label, isPerfectHit);
         }
 
         // Hit marker — show when the local player lands a hit
@@ -7063,7 +7064,7 @@ spawnPowerUp() {
             const scrPos = hitPos.clone().project(this.player.camera);
             const sx = (scrPos.x * 0.5 + 0.5) * window.innerWidth;
             const sy = (-scrPos.y * 0.5 + 0.5) * window.innerHeight;
-            this.ui.spawnDamageNumber(sx, sy, data.dmg || 0, isLethal, data.hitZone || null, !!data.perfectTag);
+            if (target !== this.player) this.ui.spawnDamageNumber(sx, sy, data.dmg || 0, isLethal, data.hitZone || null, !!data.perfectTag);
 
             // Hit marker — show when the local player lands a hit
             if (data.attackerName === this.playerName) {
@@ -7961,6 +7962,11 @@ spawnPowerUp() {
     // Client tarafında roundEnd sadece UI/IPC amaçlı: round bitti mesajını göster ve round timer'i başlat.
     applyRoundEnd(data) {
         if (this.network?.isHost) return;
+        // The packet carries the new score: show the point now, not at the next round start.
+        if (Number.isSafeInteger(data?.red) && Number.isSafeInteger(data?.blue)) {
+            this.scoreboard.redScore = data.red;
+            this.scoreboard.blueScore = data.blue;
+        }
         this.ball.deactivate();
         this._ballSeq = 0; // reset seq, ignore stale ballState
         this.setState(STATES.ROUND_END);
@@ -7969,7 +7975,7 @@ spawnPowerUp() {
         this.chaosManager?.clear();
         if (data?.winner === 'red') this._showMatchMessage(t('match.redWinsRound'), 2000);
         else if (data?.winner === 'blue') this._showMatchMessage(t('match.blueWinsRound'), 2000);
-        else if (data?.winner === 'ffa' && data.winnerName) this._showMatchMessage(`${data.winnerName} WINS THE ROUND!`, 2000);
+        else if (data?.winner === 'ffa' && data.winnerName) this._showMatchMessage(t('match.playerWinsRound', { name: data.winnerName }), 2000);
         else if (data?.winner === 'draw') this._showMatchMessage(t('match.drawDoubleKo'), 2000);
     }
     startRoundFromNetwork(data = {}) {

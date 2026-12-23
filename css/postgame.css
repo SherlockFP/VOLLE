@@ -251,6 +251,7 @@ body.reduced-motion #post-game-screen .pg-bp-bar-fill,
         border: 0;
         border-radius: 0;
     }
+    #post-game-screen .pg-xp-text { color: #eaf7ff; text-shadow: 0 1px 3px #000; }
     #post-game-screen .pg-key-art { display: none; }
     #post-game-screen .pg-broadcast-stage { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 6px 14px; }
     #post-game-screen .pg-summary { grid-column: 1; grid-row: 1 / span 8; }

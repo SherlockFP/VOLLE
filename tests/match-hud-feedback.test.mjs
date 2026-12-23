@@ -61,3 +61,18 @@ test('chat names are escaped like chat text', () => {
     const ui = readFileSync(new URL('../js/ui.js', import.meta.url), 'utf8');
     assert.doesNotMatch(ui, /chat-name">\$\{name\}/);
 });
+
+test('client: the round-end packet updates the score at once and a malformed one does not', () => {
+    const applyRoundEnd = compileGameMethod('applyRoundEnd', { STATES: { ROUND_END: 'ROUND_END' } });
+    const client = () => ({
+        network: { isHost: false }, scoreboard: { redScore: 1, blueScore: 0 },
+        ball: { deactivate() {} }, ui: { updateIncoming() {} }, setState() {}, clearSplitBalls() {},
+        _clearPlayerThreat() {}, _clearLocalDeflectAttempt() {}, _showMatchMessage() {}
+    });
+    const game = client();
+    applyRoundEnd.call(game, { winner: 'blue', red: 1, blue: 1 });
+    assert.deepEqual(game.scoreboard, { redScore: 1, blueScore: 1 });
+    const bad = client();
+    applyRoundEnd.call(bad, { winner: 'blue', red: '9', blue: NaN });
+    assert.deepEqual(bad.scoreboard, { redScore: 1, blueScore: 0 });
+});
