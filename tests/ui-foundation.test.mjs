@@ -21,7 +21,8 @@ const { Console, COMMANDS, commandNeedsHost } = await loadConsoleModule();
 
 async function loadUiClass() {
   const source = fs.readFileSync(new URL('../js/ui.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\r?\n/gm, '');
+    .replace(/^import .*;\r?\n/gm, line => line.includes('./i18n.js')
+      ? line.replace('./i18n.js', new URL('../js/i18n.js', import.meta.url).href) : '');
   const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
   return (await import(moduleUrl)).UI;
 }

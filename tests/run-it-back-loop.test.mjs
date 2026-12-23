@@ -56,7 +56,7 @@ function buildLoopGame({ connected = false, isHost = false } = {}) {
         THREE: {}
     };
     const methods = ['update', 'setState', 'endGame', '_onCelebrationEnd', '_openPostGameReport',
-        'skipCelebration', '_openPostGameEarly', '_roundEndOutcome', '_overtimeScore', 'getMatchBestRally'];
+        'skipCelebration', '_openPostGameEarly', '_roundEndOutcome', '_overtimeScore', 'getMatchBestRally', '_winnerText'];
     const game = {};
     for (const name of methods) game[name] = compileMethod('js/game.js', name, globals);
 

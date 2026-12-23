@@ -38,6 +38,7 @@ export default Object.freeze({
         floorRed: 0xb8402e, floorBlue: 0x23708f, wallColor: BULWARK,
         skyTop: 0x1b2232, skyBottom: 0xc7835a, fogColor: 0x6d6a72,
         floorMaterial: Object.freeze({ roughness: 0.62, metalness: 0.28, emissiveIntensity: 0.06 }),
+        wallDecor: true, // team banners hang from the signal masts built below
         openAir: true, size: 'xxl', weather: 'storm',
         gameplay: Object.freeze({
             mechanics: Object.freeze(['crane-containers', 'crosswind', 'wave-spray', 'bollard-bumpers']),

@@ -1,7 +1,7 @@
 // game.js — Full game: chat, team switch, death fx, minimap, aim deflection,
 // damage ramp, skill system, map ban, damage meter, portal handling.
 import * as THREE from 'three';
-import { t } from './i18n.js';
+import { localizedName, t } from './i18n.js';
 import { Ball, chargeProfile, CHARGE_OVERCHARGE_SECONDS, ballHeatLevel, BALL_HEAT_TIERS, proximityAssistRange } from './ball.js';
 import { Bot, BOT_FALL_GRAVITY } from './bot.js';
 import { Scoreboard } from './scoreboard.js';
@@ -335,11 +335,6 @@ export class Game {
 
         // Occasional bot chatter for life
         this.botChatTimer = 8 + Math.random() * 8;
-        this.botLines = [
-            'nice one!', 'gg', 'so close 😅', 'my ball!', 'catch this 🏐',
-            'wow', 'too fast!', 'get ready', 'haha', 'good game team',
-            'incoming!', 'watch out', 'lets go 🔥', 'oops'
-        ];
 
         // Chat
         this.chatMessages = [];
@@ -1790,6 +1785,22 @@ getSelectableMaps() {
         return true;
     }
 
+    // Team call from the wheel or F1-F4. Same packet, relay and rate limit as an emote,
+    // but only teammates see and hear it (_showCallout), each in their own language.
+    sendCallout(id) {
+        if (!getEmote(id)?.team || this._ffa || this.state !== STATES.PLAYING || this.player?.alive === false) return false;
+        if (this.localSpectator || !this._claimLocalEmote(id)) return false;
+        this._showCallout(this.playerName, id);
+        this._sendEmotePacket(id);
+        return true;
+    }
+
+    _showCallout(name, id) {
+        const call = getEmote(id);
+        if (!this.addChatMessage(name, `${call.emoji} ${call.text}`)) return; // muted
+        this.audio?.playVoicePing?.(id);
+    }
+
     // Local spectator: emote from the stands (host rate-limits + rebroadcasts).
     sendSpectatorEmote(emoteId) {
         if (!this.localSpectator || !this._claimLocalEmote(emoteId)) return false;
@@ -1801,9 +1812,16 @@ getSelectableMaps() {
     // Network emote from anyone else: a seated fan or a player on the court.
     showNetworkEmote(playerId, emoteId) {
         if (!isEmoteId(emoteId) || !playerId || playerId === this.network?.playerId) return false;
-        if (this.spectators.has(playerId)) return this.showSpectatorEmote(playerId, emoteId);
+        const teamCall = getEmote(emoteId).team === true;
+        if (this.spectators.has(playerId)) return !teamCall && this.showSpectatorEmote(playerId, emoteId);
         const player = this.remotePlayers.get(playerId);
         if (!player || player.isBotEntity || player.queuedForNextRound || player.alive === false) return false;
+        if (teamCall) {
+            if (this._ffa) return false;
+            // true for an enemy caller too: the host must still relay it to that team.
+            if (player.team !== this.player.team) return true;
+            this._showCallout(player.name, emoteId);
+        }
         // Remote players carry eye height in position.y (the rig stands 1.2 lower).
         return this.emotes.show(player, emoteId, { offsetY: PLAYER_EMOTE_OFFSET_Y });
     }
@@ -1863,7 +1881,7 @@ getSelectableMaps() {
         this.matchModifier = ['none', 'lowgrav', 'pinball', 'night', 'ffa_sudden', 'ffa_double'].includes(modifier)
             && (!ffaModifier || this._ffa) ? modifier : 'none';
         this.applyMatchModifier();
-        this.ui.showMessage?.(`Modifier: ${this.matchModifier === 'none' ? 'Standard' : this.matchModifier}`, 1400);
+        this.ui.showMessage?.(t('match.modifier', { name: this.matchModifier === 'none' ? t('match.modifierNone') : this.matchModifier }), 1400);
         return true;
     }
 
@@ -1883,7 +1901,6 @@ getSelectableMaps() {
     _claimOpeningOwner(entity) {
         if (this._openingOwner || !entity) return false;
         this._openingOwner = entity;
-        this.broadcastSystemMessage(`${entity.name || this.playerName} CLAIMED THE OPENING BALL`);
         return true;
     }
 
@@ -2752,8 +2769,9 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             if (Math.floor(this._celebrationTimer) !== this._lastCelebSec && !this._postGameOpenedEarly) {
                 this._lastCelebSec = Math.floor(this._celebrationTimer);
                 const skip = celebrationSkipAction({ solo: soloLap, elapsed: this._celebrationElapsed });
-                const hint = skip ? ` · ${t(skip === 'skip' ? 'postgame.skipHint' : 'postgame.peekHint')}` : '';
-                this.ui.showMessage?.(`🎉 ${Math.ceil(this._celebrationTimer)}s${hint}`, 900);
+                const touch = this.player.touchInput ? 'Touch' : '';
+                const hint = skip ? ` · ${t(`postgame.${skip === 'skip' ? 'skipHint' : 'peekHint'}${touch}`)}` : '';
+                this.ui.showMessage?.(`${this._won ? '🎉 ' : ''}${Math.ceil(this._celebrationTimer)}s${hint}`, 900);
             }
 
             this._celebWeapon = 'rocket';
@@ -2835,8 +2853,8 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             if (this.botChatTimer <= 0) {
                 this.botChatTimer = 10 + Math.random() * 12;
                 const bot = this.bots[Math.floor(Math.random() * this.bots.length)];
-                const line = this.botLines[Math.floor(Math.random() * this.botLines.length)];
-                this.addChatMessage(bot.name, line);
+                const lines = t('match.botLines').split('|');
+                this.addChatMessage(bot.name, lines[Math.floor(Math.random() * lines.length)]);
             }
         }
 
@@ -3494,7 +3512,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             data: { early: isEarly, lethal: false }
         });
         this.ui.showMessage?.(
-            isEarly ? 'EARLY — WAIT FOR THE BALL' : 'MISSED DEFLECT — TIME IT CLOSER',
+            t(isEarly ? 'match.earlySwing' : 'match.missedDeflect'),
             650,
             { priority: 0, tone: 'deflect-miss' }
         );
@@ -4368,11 +4386,12 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         this._killConfirmationTimer = setTimeout(() => {
             this._killConfirmationTimer = null;
             if (isLocalVictim) {
+                if (this._killcamActive) return; // the killcam card already names the killer
                 const knownAttacker = attackerName && attackerName !== 'Unknown' && attackerName !== 'Environment';
-                this.ui?.showMessage?.(knownAttacker ? `ELIMINATED BY ${attackerName}` : 'ELIMINATED', duration);
+                this.ui?.showMessage?.(knownAttacker ? t('match.eliminatedBy', { name: attackerName }) : t('match.eliminated'), duration);
                 return;
             }
-            this.ui?.showMessage?.(`KO CONFIRMED - ${victimName || 'Opponent'}`, duration);
+            this.ui?.showMessage?.(t('match.koConfirmed', { name: victimName || t('match.opponent') }), duration);
             this.audio?.playCue?.('kill-confirm');
         }, delay);
         return true;
@@ -4681,8 +4700,8 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             maxRounds: this.scoreboard.isMaxRounds()
         }) && this._overtimeExtends < 8;
         return overtimeComplete || goalComplete || (regulationComplete && !overtimePending)
-            ? 'Match complete'
-            : `Next round in ${curSec}s`;
+            ? t('match.complete')
+            : t('match.nextRoundIn', { n: curSec });
     }
 
     // An untouched serve has no attacker and lastPerfectBy null: null === null is not a PERFECT.
@@ -4835,7 +4854,8 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             const scrPos = hitPos.clone().project(this.player.camera);
             const sx = (scrPos.x * 0.5 + 0.5) * window.innerWidth;
             const sy = (-scrPos.y * 0.5 + 0.5) * window.innerHeight;
-            this.ui.spawnDamageNumber(sx, sy, dmg, isLethal, hitZone.label, isPerfectHit);
+            // Your own hit projects to a random screen corner; the flash and HP bar show it.
+            if (hitTarget !== this.player) this.ui.spawnDamageNumber(sx, sy, dmg, isLethal, hitZone.label, isPerfectHit);
         }
 
         // Hit marker — show when the local player lands a hit
@@ -5103,7 +5123,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
     addChatMessage(name, text) {
         // ponytail: strip HTML at input boundary, not just at render
         const safe = text.replace(/<[^>]*>/g, '');
-        if (window.__store?.get?.('mutedPlayers')?.includes(name)) return;
+        if (window.__store?.get?.('mutedPlayers')?.includes(name)) return false;
         this.chatMessages.push({ name, text: safe, time: Date.now() });
         if (this.chatMessages.length > 50) this.chatMessages.shift();
         this.ui.addChatMessage(name, safe);
@@ -5128,6 +5148,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 break; // one emote per message
             }
         }
+        return true;
     }
 
     _broadcastTaunt(tauntId) {
@@ -5163,7 +5184,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             };
             loop();
         } else if (data.tauntId === 'daymissin') {
-            this.ui.showMessage?.('💪 Dayı mısın?!', 2000);
+            this.ui.showMessage?.(t('match.tauntFlex'), 2000);
             this.showEmote(entity, 'flex');
             this.audio?.playSfx?.('tf2_domination', 0.35);
         }
@@ -5175,7 +5196,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         if (cmd === 'loop') {
             const sub = args.slice(1).join(' ');
             if (sub === 'daymissin' || sub === 'dayı mısın') {
-                this.ui.showMessage?.('💪 Dayı mısın?!', 2000);
+                this.ui.showMessage?.(t('match.tauntFlex'), 2000);
                 this.showEmote(this.player, 'flex');
                 this.audio?.playSfx?.('tf2_domination', 0.45);
                 this._broadcastTaunt('daymissin');
@@ -5516,7 +5537,7 @@ updatePowerUps(dt) {
             pu.mesh.geometry?.dispose();
             pu.mesh.material?.dispose();
             this._applyAuthoritativeRemotePowerUp(bot, pu.type);
-            this.ui.showMessage?.(t('match.botGrabbed', { name: bot.name, item: pu.type.label }), 1200);
+            this.ui.showMessage?.(t('match.botGrabbed', { name: bot.name, item: localizedName('powerup', pu.type.id, pu.type.label) }), 1200);
         }
         for (const pu of this.powerUps) {
             for (const team of ['red', 'blue']) {
@@ -5544,7 +5565,7 @@ updatePowerUps(dt) {
     }
 
     applyPowerUpEffect(player, type) {
-        this.ui.showMessage?.(type.label, 1500);
+        this.ui.showMessage?.(localizedName('powerup', type.id, type.label), 1500);
         switch (type.id) {
             case 'shield':
                 player.shield += 50;
@@ -5746,6 +5767,9 @@ spawnPowerUp() {
         const scaleZ = h / this.arena.courtLength;
 
         ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        // Your own half is always at the bottom, so up on the map is forward on court.
+        if (this.player.team === 'red') { ctx.translate(w, h); ctx.rotate(Math.PI); }
 
         // Court
         ctx.fillStyle = 'rgba(180,60,60,0.4)';
@@ -5761,26 +5785,31 @@ spawnPowerUp() {
         ctx.lineTo(w, h / 2);
         ctx.stroke();
 
-        // Player
-        const px = (this.player.position.x + this.arena.courtWidth / 2) * scaleX;
-        const pz = (this.player.position.z + this.arena.courtLength / 2) * scaleZ;
-        ctx.fillStyle = this.player.team === 'red' ? '#ff4444' : '#4488ff';
-        ctx.beginPath();
-        ctx.arc(px, pz, 4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // Bots
-        this.bots.forEach(bot => {
-            const bx = (bot.position.x + this.arena.courtWidth / 2) * scaleX;
-            const bz = (bot.position.z + this.arena.courtLength / 2) * scaleZ;
-            ctx.fillStyle = bot.team === 'red' ? '#ff6666' : '#6699ff';
+        // Everyone alive: bots and human players (humans used to be missing online).
+        // You = bigger dot with a white rim; the ball's current target = amber ring.
+        const target = this.ball.active ? this.ball.targetPlayer : null;
+        for (const p of this.getAllTargets()) {
+            if (p.alive === false || !p.position) continue;
+            const isYou = p === this.player;
+            const px = (p.position.x + this.arena.courtWidth / 2) * scaleX;
+            const pz = (p.position.z + this.arena.courtLength / 2) * scaleZ;
+            ctx.fillStyle = p.team === 'red' ? '#ff5555' : '#5599ff';
             ctx.beginPath();
-            ctx.arc(bx, bz, 3, 0, Math.PI * 2);
+            ctx.arc(px, pz, isYou ? 6 : 4.5, 0, Math.PI * 2);
             ctx.fill();
-        });
+            if (isYou) {
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            if (p === target) {
+                ctx.strokeStyle = '#ffd24a';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(px, pz, 10, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+        }
 
         // Ball
         if (this.ball.active) {
@@ -5788,12 +5817,13 @@ spawnPowerUp() {
             const ballZ = (this.ball.position.z + this.arena.courtLength / 2) * scaleZ;
             ctx.fillStyle = '#ffaa33';
             ctx.beginPath();
-            ctx.arc(ballX, ballZ, 3, 0, Math.PI * 2);
+            ctx.arc(ballX, ballZ, 3.5, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#fff';
             ctx.lineWidth = 1;
             ctx.stroke();
         }
+        ctx.restore();
     }
 
     _notifyGameplayEnded() {
@@ -5937,7 +5967,7 @@ spawnPowerUp() {
     _showCelebWeaponHUD(weaponId) {
         const el = document.getElementById('celeb-weapon-hud');
         if (!el) return;
-        const weapons = [['rocket', '2', 'ROCKET']];
+        const weapons = [['rocket', '2', t('match.rocket')]];
         el.replaceChildren(...weapons.map(([id, slot, name]) => {
             const item = document.createElement('button');
             item.type = 'button';
@@ -6001,9 +6031,7 @@ spawnPowerUp() {
         }
         this._celebWpnMeshes = {};
         const kills = this.player.totalDamageDealt > 0 ? Math.floor(this.player.totalDamageDealt / 25) : 0;
-        const winnerText = this._finalWinner === 'DRAW'
-            ? this._ffa ? 'DRAW: FFA tie' : `DRAW: Red ${this.scoreboard.redScore} - ${this.scoreboard.blueScore} Blue`
-            : this._ffa ? `${this._finalWinner} WINS FFA` : `${this._finalWinner} TEAM WINS: Red ${this.scoreboard.redScore} - ${this.scoreboard.blueScore} Blue`;
+        const winnerText = this._winnerText(this._finalWinner, this.scoreboard.redScore, this.scoreboard.blueScore);
         const playerStats = this.scoreboard.getPlayerStats();
         // A multiplayer player who already opened their report over the lap keeps
         // it: rewards settle once and the report is not re-painted underneath them.
@@ -6086,12 +6114,17 @@ spawnPowerUp() {
                 : this.scoreboard.getWinner();
         const red = this.scoreboard.redScore;
         const blue = this.scoreboard.blueScore;
-        const winnerText = winner === 'DRAW'
-            ? this._ffa ? 'DRAW: FFA tie' : `DRAW: Red ${red} - ${blue} Blue`
-            : this._ffa ? `${winner} WINS FFA` : `${winner} TEAM WINS: Red ${red} - ${blue} Blue`;
+        const winnerText = this._winnerText(winner, red, blue);
         const kills = this.player.totalDamageDealt > 0 ? Math.floor(this.player.totalDamageDealt / 25) : 0;
         this._openPostGameReport({ kills, winnerText, playerStats: this.scoreboard.getPlayerStats() });
         return true;
+    }
+
+    // Final-score line of the report. winner: 'RED' | 'BLUE' | 'DRAW' | an FFA player's name.
+    _winnerText(winner, red, blue) {
+        if (this._ffa) return winner === 'DRAW' ? t('match.finalDrawFfa') : t('match.finalFfa', { name: winner });
+        const key = { RED: 'finalRed', BLUE: 'finalBlue' }[String(winner).toUpperCase()] || 'finalDraw';
+        return t(`match.${key}`, { red, blue });
     }
 
     // Best rally across every round of this match; rallyCount itself resets
@@ -6326,11 +6359,11 @@ spawnPowerUp() {
         kc.classList.add('visible');
         const sub = document.getElementById('killcam-subtitle');
         if (sub) {
-            let info = `Killed by ${killerName}`;
+            let info = t('match.killedBy', { name: killerName });
             // Show distance to killer
             if (this._killcamKillerPos && this._killcamDeathPos) {
                 const dist = Math.round(this._killcamKillerPos.distanceTo(this._killcamDeathPos));
-                info += ` — ${dist}m`;
+                if (dist > 0) info += ` · ${dist} m`;
             }
             sub.textContent = info;
         }
@@ -7093,7 +7126,7 @@ spawnPowerUp() {
             const scrPos = hitPos.clone().project(this.player.camera);
             const sx = (scrPos.x * 0.5 + 0.5) * window.innerWidth;
             const sy = (-scrPos.y * 0.5 + 0.5) * window.innerHeight;
-            this.ui.spawnDamageNumber(sx, sy, data.dmg || 0, isLethal, data.hitZone || null, !!data.perfectTag);
+            if (target !== this.player) this.ui.spawnDamageNumber(sx, sy, data.dmg || 0, isLethal, data.hitZone || null, !!data.perfectTag);
 
             // Hit marker — show when the local player lands a hit
             if (data.attackerName === this.playerName) {
@@ -7991,6 +8024,11 @@ spawnPowerUp() {
     // Client tarafında roundEnd sadece UI/IPC amaçlı: round bitti mesajını göster ve round timer'i başlat.
     applyRoundEnd(data) {
         if (this.network?.isHost) return;
+        // The packet carries the new score: show the point now, not at the next round start.
+        if (Number.isSafeInteger(data?.red) && Number.isSafeInteger(data?.blue)) {
+            this.scoreboard.redScore = data.red;
+            this.scoreboard.blueScore = data.blue;
+        }
         this.ball.deactivate();
         this._ballSeq = 0; // reset seq, ignore stale ballState
         this.setState(STATES.ROUND_END);
@@ -7999,7 +8037,7 @@ spawnPowerUp() {
         this.chaosManager?.clear();
         if (data?.winner === 'red') this._showMatchMessage(t('match.redWinsRound'), 2000);
         else if (data?.winner === 'blue') this._showMatchMessage(t('match.blueWinsRound'), 2000);
-        else if (data?.winner === 'ffa' && data.winnerName) this._showMatchMessage(`${data.winnerName} WINS THE ROUND!`, 2000);
+        else if (data?.winner === 'ffa' && data.winnerName) this._showMatchMessage(t('match.playerWinsRound', { name: data.winnerName }), 2000);
         else if (data?.winner === 'draw') this._showMatchMessage(t('match.drawDoubleKo'), 2000);
     }
     startRoundFromNetwork(data = {}) {
@@ -8252,7 +8290,7 @@ applyMapChange(data) {
     const mapId = this._rallyDuel ? normalizeRallyDuelMap(data.mapId) : data.mapId;
     if (this.arena.mapId === mapId) return;
     this.arena.rebuild(mapId);
-    this.ui.showMessage?.(`Arena: ${this.arena.config?.name || mapId}`, 1400);
+    this.ui.showMessage?.(t('match.arena', { name: this.arena.config?.name || mapId }), 1400);
         // Oyuncuları yeni haritada spawn et
         this.player.respawn();
         this.bots.forEach(b => b.respawn());
@@ -8340,7 +8378,6 @@ applyPowerUpState(data) {
                 wh.style.display = 'none';
             }
         }
-        this.ui.showMessage?.(data.message || '', 3000);
         if (this._won) {
             this.audio?.playSfx?.('tf2_victory', 0.55);
         } else {
@@ -8361,7 +8398,7 @@ applyPowerUpState(data) {
         const subEl = document.getElementById('cb-sub');
         const cls = winner === 'red' ? 'cb-red' : winner === 'blue' ? 'cb-blue' : 'cb-draw';
         if (teamEl) {
-            teamEl.textContent = winner ? (this._won ? 'VICTORY' : 'LOSE') : 'DRAW';
+            teamEl.textContent = t(winner ? (this._won ? 'pg.victory' : 'pg.defeat') : 'match.draw');
             teamEl.className = 'cb-team ' + cls;
         }
         if (subEl) subEl.textContent = '';
@@ -8538,9 +8575,7 @@ applyPowerUpState(data) {
         this._celebWpnMeshes = {};
         // XP / reward screen — host'tan gelen verilerle
         const winner = data.winner || (data.redScore > data.blueScore ? 'RED' : data.blueScore > data.redScore ? 'BLUE' : 'DRAW');
-        const winnerText = winner === 'DRAW'
-            ? `DRAW: RED ${data.redScore} - ${data.blueScore} BLUE`
-            : `${winner} TEAM WINS: RED ${data.redScore} - ${data.blueScore} BLUE`;
+        const winnerText = this._winnerText(winner, data.redScore, data.blueScore);
         // Already opened over the lap (skipCelebration 'peek'): keep that report.
         if (!this._postGameOpenedEarly) {
             const completion = this.onMatchComplete?.() || null;

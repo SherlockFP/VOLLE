@@ -13,7 +13,7 @@ const [html, css, emotes, main, ui] = await Promise.all([
 test('quick-chat wheel uses a shared SVG family and supports pointer plus keyboard selection', () => {
     for (const icon of ['thumb-up', 'handshake', 'alert', 'spark', 'flame', 'tear', 'laugh', 'angry', 'clap', 'flex', 'heart', 'skull']) {
         assert.match(html, new RegExp(`id="i-${icon}"`));
-        assert.match(emotes, new RegExp(`icon: 'i-${icon}'`));
+        assert.match(emotes, new RegExp(`'i-${icon}'`));
     }
     assert.match(emotes, /role', 'menu'/);
     assert.match(emotes, /role', 'menuitemradio'/);

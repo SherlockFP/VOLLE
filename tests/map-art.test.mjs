@@ -308,7 +308,7 @@ test('landmark maps: callouts, distinct mood presets, one ambient particle syste
     assert.equal(MAPS.alpine_research.weather, 'snow');
 });
 
-test('stonecut quarry: no wall decor floating where the invisible walls are', () => {
+test('no banners or light strips float where the invisible court walls are', () => {
     // Banners/strips (batched or not, > 1 m) whose whole box sits above half the
     // wall height; the 0.4 m ambient motes are allowed.
     const floating = arena => arena.objects.filter(object => {
@@ -317,12 +317,13 @@ test('stonecut quarry: no wall decor floating where the invisible walls are', ()
         const size = box.getSize(new THREE.Vector3());
         return !box.isEmpty() && box.min.y > arena.wallHeight * 0.5 && Math.max(size.x, size.y, size.z) > 1;
     }).length;
-    const quarry = new Arena(makeRenderer('medium'), 'stonecut_quarry');
-    assert.equal(floating(quarry), 0, 'no perimeter banners or light strips');
-    quarry.clearMap();
-    const beach = new Arena(makeRenderer('medium'), 'beach');
-    assert.ok(floating(beach) > 0, 'other maps keep their wall decor');
-    beach.clearMap();
+    for (const id of ['stonecut_quarry', 'harbor_nightworks', 'neon_rooftop', 'jade_garden', 'alpine_research', 'sunbaked_bazaar']) {
+        const arena = new Arena(makeRenderer('medium'), id);
+        assert.equal(floating(arena), 0, `${id}: no perimeter banners or light strips`);
+        arena.clearMap();
+    }
+    // The freighter builds masts for the six banners and opts in; nothing else may.
+    assert.deepEqual(Object.keys(MAPS).filter(id => MAPS[id].wallDecor), ['cargo_freighter']);
 });
 
 test('harbor wet ground reflects a painted environment that clearMap drops', () => {

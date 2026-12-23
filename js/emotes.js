@@ -1,28 +1,41 @@
 // emotes.js — Quick chat wheel + emote system. Sosyal bağımlılık.
 // ponytail: tek dosya, canvas sprite emote'lar, wheel UI DOM'da.
 import * as THREE from 'three';
+import { t } from './i18n.js';
+
+// Text is a getter so every surface (wheel, HUD, chat) follows the current language.
+const emote = (id, emoji, icon, extra) => ({ id, emoji, icon, ...extra, get text() { return t(`emote.${id}`); } });
 
 export const EMOTES = [
-    { id: 'nice', emoji: '👍', icon: 'i-thumb-up', text: 'Nice!' },
-    { id: 'gg', emoji: '🤝', icon: 'i-handshake', text: 'GG' },
-    { id: 'oops', emoji: '😅', icon: 'i-alert', text: 'Oops' },
-    { id: 'wow', emoji: '😮', icon: 'i-spark', text: 'Wow!' },
-    { id: 'fire', emoji: '🔥', icon: 'i-flame', text: 'On fire!' },
-    { id: 'cry', emoji: '😭', icon: 'i-tear', text: 'No!' },
-    { id: 'laugh', emoji: '😂', icon: 'i-laugh', text: 'Haha' },
-    { id: 'angry', emoji: '😡', icon: 'i-angry', text: 'Rage' },
-    { id: 'clap', emoji: '👏', icon: 'i-clap', text: 'Clap' },
-    { id: 'flex', emoji: '💪', icon: 'i-flex', text: 'Flex' },
-    { id: 'heart', emoji: '❤️', icon: 'i-heart', text: 'Love' },
-    { id: 'skull', emoji: '💀', icon: 'i-skull', text: 'Dead' }
+    emote('nice', '👍', 'i-thumb-up'),
+    emote('gg', '🤝', 'i-handshake'),
+    emote('oops', '😅', 'i-alert'),
+    emote('wow', '😮', 'i-spark'),
+    emote('fire', '🔥', 'i-flame'),
+    emote('cry', '😭', 'i-tear'),
+    emote('laugh', '😂', 'i-laugh'),
+    emote('angry', '😡', 'i-angry'),
+    emote('clap', '👏', 'i-clap'),
+    emote('flex', '💪', 'i-flex'),
+    emote('heart', '❤️', 'i-heart'),
+    emote('skull', '💀', 'i-skull')
 ];
 
-export function isEmoteId(id) {
-    return typeof id === 'string' && EMOTES.some(e => e.id === id);
-}
+// Team calls: sent like an emote, shown only to teammates (Game._showCallout).
+// Same order as the F1-F4 keys.
+export const CALLOUTS = [
+    emote('incoming', '⚠️', 'i-alert', { team: true }),
+    emote('help', '🆘', 'i-users', { team: true }),
+    emote('save', '👏', 'i-clap', { team: true }),
+    emote('mine', '✋', 'i-target', { team: true })
+];
 
 export function getEmote(id) {
-    return EMOTES.find(e => e.id === id) || null;
+    return EMOTES.find(e => e.id === id) || CALLOUTS.find(e => e.id === id) || null;
+}
+
+export function isEmoteId(id) {
+    return getEmote(id) !== null;
 }
 
 export const EMOTE_DURATION = 3;
@@ -110,20 +123,21 @@ export class EmoteSystem {
     }
 
     // Wheel UI — DOM'da göster. center: {x, y} ekran koordinatı.
-    showWheel(center) {
+    // team: also offer the team calls (a two-tap message on touch).
+    showWheel(center, { team = false, touch = false } = {}) {
         this.hideWheel();
         this.wheelOpen = true;
         const wheel = document.createElement('div');
         wheel.id = 'emote-wheel';
         wheel.className = 'emote-wheel';
         wheel.setAttribute('role', 'menu');
-        wheel.setAttribute('aria-label', 'Quick chat emotes');
+        wheel.setAttribute('aria-label', t('emote.wheel'));
         wheel.style.left = `${center.x}px`;
         wheel.style.top = `${center.y}px`;
         const radius = Math.min(132, Math.max(112, Math.min(window.innerWidth, window.innerHeight) * 0.29));
         const centerCopy = document.createElement('div');
         centerCopy.className = 'emote-wheel-center';
-        centerCopy.innerHTML = '<span>QUICK CHAT</span><strong id="emote-wheel-selection">Nice!</strong><small>ARROWS SELECT · ENTER SENDS · G CLOSES</small>';
+        centerCopy.innerHTML = `<span>${t('emote.title')}</span><strong id="emote-wheel-selection"></strong><small>${t(touch ? 'emote.hintTouch' : 'emote.hint')}</small>`;
         wheel.appendChild(centerCopy);
         const buttons = [];
         const selectIndex = index => {
@@ -162,6 +176,23 @@ export class EmoteSystem {
             buttons.push(btn);
             wheel.appendChild(btn);
         });
+        if (team) {
+            const calls = document.createElement('div');
+            calls.className = 'emote-callouts';
+            CALLOUTS.forEach((call, index) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'emote-callout';
+                btn.dataset.emote = call.id;
+                btn.innerHTML = `<svg class="ui-icon" aria-hidden="true"><use href="#${call.icon}"></use></svg><span>${call.text}</span>${touch ? '' : `<kbd>F${index + 1}</kbd>`}`;
+                btn.addEventListener('click', event => {
+                    event.stopPropagation(); // the wheel's own click would send the aimed emote too
+                    this.onEmoteSelect?.(call.id);
+                });
+                calls.appendChild(btn);
+            });
+            wheel.appendChild(calls);
+        }
         // The wheel's ::before dim layer makes the whole screen its hit area; keep those
         // pointer events away from the game (camera look, knife swing on click).
         for (const type of WHEEL_SWALLOWED_EVENTS) {

@@ -137,7 +137,7 @@ test('successful local handling resolves the attempt while remote echo stays pre
     assert.match(gameSource, /const result = this\.ball\.deflectWithAim\(pos, aimDir, nextTarget, flick, momentum, chargedPower\);\s+this\._markLocalDeflectAttemptHit\(\);/);
     const echo = extractGameMethod('handleRemoteAttackAnim');
     assert.doesNotMatch(echo, /_updateLocalDeflectAttempt|_markLocalDeflectAttemptHit|showMessage/);
-    assert.match(gameSource, /'MISSED DEFLECT — TIME IT CLOSER',\s+650,\s+\{ priority: 0, tone: 'deflect-miss' \}/);
+    assert.match(gameSource, /'match\.missedDeflect'\),\s+650,\s+\{ priority: 0, tone: 'deflect-miss' \}/);
 });
 
 test('a missed deflect never costs health or kills ("Killed by missed deflect" is gone)', () => {

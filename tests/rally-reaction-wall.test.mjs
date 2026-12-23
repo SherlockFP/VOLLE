@@ -29,6 +29,7 @@ import { compileGameMethod, extractGameMethod } from './game-source.mjs';
 import { REMOTE_SWING_AGE_LIMITS, DEFLECT_TIMING_WINDOWS, predictContactMs } from '../js/perfect-deflect.js';
 import { targetFeetY } from '../js/combat.js';
 import { OVERDRIVE_MAX_RATIO } from '../js/combat-fx.js';
+import { getLanguage, setLanguage, t } from '../js/i18n.js';
 
 const {
     SWING_ACTIVE_WINDOW,
@@ -621,7 +622,8 @@ const OVERDRIVE_BANNER_MS = uiConst('OVERDRIVE_BANNER_MS');
 const threatEtaKey = uiFunction('threatEtaKey', { THREAT_ETA_MAX_TENTHS });
 const formatThreatEta = uiFunction('formatThreatEta', { threatEtaKey });
 const getBallHeat = uiFunction('getBallHeat', { BALL_BASE_SPEED: 17 });
-const getBallThreat = uiFunction('getBallThreat', { getBallHeat, formatThreatEta });
+const threatLabel = uiFunction('threatLabel', { t });
+const getBallThreat = uiFunction('getBallThreat', { getBallHeat, formatThreatEta, threatLabel });
 
 test('ETA label: whole ms below 1 s ("140 MS"), one-decimal seconds from 1 s, rounded to the shown unit', () => {
     assert.equal(formatThreatEta(0.14), '140 MS');
@@ -717,7 +719,8 @@ function uiHarness() {
         Number,
         String,
         parseFloat,
-        THREAT_DIRECTION_LABELS: ['FRONT', 'LEFT', 'RIGHT', 'BEHIND'],
+        threatLabel,
+        getLanguage,
         THREAT_DIRECTIONS: ['front', 'left', 'right', 'rear'],
         OVERDRIVE_BANNER_MS,
         OVERDRIVE_MAX_RATIO,
@@ -754,6 +757,12 @@ test('UI setThreatEta: label follows each frame, DOM written only on change, str
     assert.equal(indicator.dataset.label, 'INCOMING 1.2S · FRONT');
     ui.setThreatEta(0);
     assert.equal(indicator.dataset.label, 'INCOMING 0 MS · FRONT');
+    // Switching language mid-match drops the cached strings.
+    setLanguage('tr', { persist: false, storage: null, root: null });
+    try {
+        ui.setThreatEta(140.2);
+        assert.equal(indicator.dataset.label, 'TOP GELİYOR 140 MS · ÖN');
+    } finally { setLanguage('en', { persist: false, storage: null, root: null }); }
     const body = extractMethod(uiSource, 'setThreatEta');
     assert.doesNotMatch(body, /ring|circle|gold/i, 'label only, nothing drawn around the reticle');
     assert.doesNotMatch(body.replace(/\?\?= `[^`]*`/, '').replace(/\?\?= \[\]/g, ''), /`|new |\{\s*\w+:|\.toFixed\(/);

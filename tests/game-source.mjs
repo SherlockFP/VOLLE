@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { localizedName, t } from '../js/i18n.js';
 
 const gameSource = readFileSync(new URL('../js/game.js', import.meta.url), 'utf8');
 
@@ -80,5 +81,6 @@ export function extractGameMethod(name) {
 /** Compiles Game.<name> as a standalone function; `globals` supplies its free variables. */
 export function compileGameMethod(name, globals = {}) {
     const method = extractGameMethod(name);
-    return runInNewContext(`({ ${method} }).${name}`, globals);
+    // The real i18n functions: player-facing copy is asserted as the player reads it.
+    return runInNewContext(`({ ${method} }).${name}`, { t, localizedName, ...globals });
 }
