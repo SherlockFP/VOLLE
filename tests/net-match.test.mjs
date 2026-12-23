@@ -124,6 +124,26 @@ test('late joiner sees the running round: clock, zone, dead and alive players', 
     assert.equal(match.view(late, 'A').alive, true);
 }));
 
+test('a late joiner is seated at round start even if the roster overtakes the round packet', () => withMatch({
+    clients: [{ name: 'A', ...FAIR }]
+}, async match => {
+    await match.start();
+    const host = match.host.game;
+    const late = await match.join({ name: 'Late', ...FAIR });
+    let seated = 0;
+    late.game.onLateJoinActivated = () => { seated++; };
+    assert.equal(late.player.queuedForNextRound, true);
+    const send = match.host.network.broadcastRoundStart.bind(match.host.network);
+    match.host.network.broadcastRoundStart = snapshot => {
+        match.host.app.broadcastLobbyState();
+        match.clock.set(() => send(snapshot), 200);
+    };
+    for (const target of host.getAllTargets()) if (target.team === 'blue') target.hp = 0;
+    await match.run(8, ghostBall(match));
+    assert.equal(seated, 1, 'the team menu closes and the player is let in');
+    assert.equal(late.player.alive, true);
+}));
+
 test('shields, pickups and the mega ball are the same for everyone, counted once', () => withMatch({
     clients: [{ name: 'A', ...FAIR }, { name: 'B', ...ROUGH }]
 }, async match => {

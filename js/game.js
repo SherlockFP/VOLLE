@@ -5572,7 +5572,6 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             bot.respawn();
         }
         this._rebalanceBots();
-        this.network.broadcast?.({ type: 'lobbyState', players: this.getPlayerList() });
     }
 
     // Host / solo, at round start: apply the queued next-round picks.
@@ -7056,6 +7055,8 @@ spawnPowerUp() {
                 if (deferLocalPlayer) continue;
                 const revived = this.player.alive === false && pl.alive === true;
                 this.player.setTeam(pl.team);
+                // A roster can overtake the roundStart that seats us (unordered channel).
+                if (this.player.queuedForNextRound && !pl.queuedForNextRound) this._seatedByRoster = true;
                 this.player.queuedForNextRound = !!pl.queuedForNextRound;
                 this.player.pendingTeam = pl.pendingTeam || null;
                 this.player.nextRoundTeam = isTeam(pl.nextRoundTeam) ? pl.nextRoundTeam : null;
@@ -8329,7 +8330,8 @@ spawnPowerUp() {
             : null;
         if (roundKey && this._lastNetworkRoundStartKey === roundKey) return;
         if (roundKey) this._lastNetworkRoundStartKey = roundKey;
-        const wasQueued = !!this.player.queuedForNextRound;
+        const wasQueued = !!this.player.queuedForNextRound || this._seatedByRoster === true;
+        this._seatedByRoster = false;
         const teamBefore = this.player.team;
         if (Array.isArray(data.players)) this.applyLobbyState(data);
         const movedTeam = !wasQueued && !this.player.queuedForNextRound && this.player.team !== teamBefore;

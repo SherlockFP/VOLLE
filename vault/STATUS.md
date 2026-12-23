@@ -6,7 +6,8 @@
 - Telefon düzeni + dokunmatik, VOLLE City şehri, adaptif kalite, yeni market, Level Road + haftalık görevler, harita broadphase + layout'lar, map-pack altyapısı, sunucu sağlamlaştırma. `main` = `11cd765`, 2622/2622 test.
 - Eklendi (main): 10 yeni harita paketi (rail_yard, sandstone_citadel, ember_foundry, skyline_atrium, steelframe_site, lantern_old_town, cargo_freighter, glacier_dam, mesa_speedway, hydro_plant; her biri playtest+fix), round pressure/daralan bölge + underdog kalkanı + bot power-up oyunu, 4 koleksiyon 48 yeni skin, menü/market tasarım geçişi 2. 2701/2701 test.
 - 2026-12-21 (main): 7 zayıf harita yeniden yapıldı (space, ice, jungle, crystal, atlantis, cloud; minecraft -> stonecut_quarry, eski id alias), 4 yeni paket (aurora_observatory, monsoon_market, circuit_foundry, sunken_galleon), tehlike uyarı sesleri, botlar jump/speed pad kullanıyor, touch INCOMING etiketi düzeltildi. 2731/2731 test.
-- Açık: telefonda draw call (bot + partikül, map'ler 250-630), kullanılmayan asset'ler (city glb 7.7 MB), open-air haritalarda görünmez duvarlara asılı banner/çizgiler havada duruyor; masaüstü tarayıcı testleri sandbox belleği yüzünden eksik.
+- 2026-12-23 (main): multi geçişi. Netcode (vitals paketi, gecikme adaleti, host devri, `tests/net-match.test.mjs` iki-oyunculu harness), lobi (6 haneli kod, davet linki, hızlı oyun, bot koltuğu), sunucuda çalışan VOLLE City (`server/hub-room.js`), relay backpressure + temiz deploy, bot taktikleri, karakter/partikül batching (`js/mesh-batch.js`, `js/particle-layer.js`), maç HUD'u.
+- Açık: gerçek telefonda ve WebRTC ile denenmedi (sandbox'ta PeerJS engelli); Render start komutu `node server.js` olmalı; şehir metinleri sadece İngilizce, şehir sohbetinde filtre/susturma yok; relay istemcisi deploy sırasında 3 denemede vazgeçiyor; kullanılmayan asset'ler (city glb 7.7 MB).
 
 ## Önceki — 2026-09-23
 
