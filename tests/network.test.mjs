@@ -120,7 +120,7 @@ test('host retains game start and sends immediate + bounded retries through open
 test('signalling loss is recovered independently of open WebRTC data channels', () => {
     const source = readFileSync(new URL('../js/network.js', import.meta.url), 'utf8');
     const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
-    assert.match(source, /this\.peer\.on\('disconnected', \(\) => this\._reconnectSignalling\(\)\)/);
+    assert.match(source, /peer\.on\('disconnected', \(\) => \{ if \(this\.peer === peer\) this\._reconnectSignalling\(\); \}\)/);
     assert.match(source, /Peer signalling error; keeping live data channels/);
     assert.match(source, /broadcastGameStart\(snapshot = \{\}\)/);
     assert.match(main, /this\.network\.broadcastGameStart\(this\.game\.snapshotState\(\)\)/);

@@ -87,6 +87,7 @@ test('checkpoint normalization bounds data and strips unsafe content', () => {
     assert.equal(normalized.state.score.blue, null);
     assert.equal(normalized.state.label.length, 4096);
     assert.equal(Object.hasOwn(normalized.state, '__proto__'), false);
+    assert.equal(normalized.state.constructor, Object, 'PeerJS only packs plain objects');
     assert.equal(Object.hasOwn(normalized.state, 'resumeToken'), false);
     assert.equal({}.polluted, undefined);
     assert.equal(normalizeHostCheckpoint({

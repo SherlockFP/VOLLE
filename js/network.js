@@ -29,7 +29,8 @@ import {
 } from './net-codec.js';
 import { ClockSync } from './net-clock.js';
 import { TransitTracker } from './net-interp.js';
-import { RelayHostLink, connectRelayClient, isRelayPeerId } from './relay-transport.js';
+import { OfflinePeer, RelayHostLink, connectRelayClient, isRelayPeerId } from './relay-transport.js';
+import { createRoomId } from './lobby-browser.js';
 
 const COSMETIC_TYPE_IDS = Object.freeze(Object.keys(COSMETIC_TYPES));
 
@@ -129,6 +130,7 @@ const SPECTATOR_BATCH_MS = 1000 / 30;         // one batched relay per ~30 Hz ti
 const CONGESTED_BUFFER_BYTES = 256 * 1024;    // skip superseded hot packets above this
 const PLAYER_ID_EVERY = 32;                   // POS_Q repeats playerId every Nth packet
 const PEER_OPEN_TIMEOUT_MS = 20000;           // signalling broker must answer within this
+const PEER_OPEN_RELAY_TIMEOUT_MS = 6000;      // ...or this, when the server relay can carry the lobby
 // Joining: a direct/TURN WebRTC link normally opens in 1-4 s even between
 // countries; past this the client also tries the server WebSocket relay.
 export const P2P_JOIN_FALLBACK_MS = 8000;
@@ -963,7 +965,9 @@ export class Network {
         return Boolean(batch);
     }
 
-    async initPeer() {
+    // relayFallback: when the PeerJS broker is down or blocked, continue with an
+    // OfflinePeer so the lobby still runs over the server relay.
+    async initPeer({ relayFallback = false } = {}) {
         // Same lobby session the relay uses (bounded: a slow guest-session mint
         // must not delay hosting/joining — STUN-only is the fallback).
         let authToken = '';
@@ -977,6 +981,7 @@ export class Network {
         }
         const rtcConfig = await fetchRtcConfig(globalThis.fetch, RTC_CONFIG_TIMEOUT_MS, typeof authToken === 'string' ? authToken : '');
         this._serverRelayAvailable = rtcConfig.relay !== false;
+        const useRelay = relayFallback && Boolean(authToken) && this._relayUsable();
         return new Promise((resolve, reject) => {
             this._peerOpened = false;
             // P2P_HOST_FIXES.md: a broker that accepts the socket but never answers left
@@ -992,42 +997,60 @@ export class Network {
             if (rtcConfig.peer?.port) peerOptions.port = rtcConfig.peer.port;
             if (rtcConfig.peer?.path) peerOptions.path = rtcConfig.peer.path;
             if (rtcConfig.peer?.secure !== undefined) peerOptions.secure = rtcConfig.peer.secure;
-            const peer = new Peer(undefined, peerOptions);
+            const peer = new Peer(createRoomId(), peerOptions);
             this.peer = peer;
-            const timeoutMs = Number(this.peerOpenTimeoutMs);
-            if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
-                openTimer = setTimeout(() => {
-                    openTimer = null;
-                    if (this._peerOpened || this.peer !== peer) return;
-                    try { peer.destroy?.(); } catch (_) {}
-                    if (this.peer === peer) this.peer = null;
-                    reject(new Error('Could not reach the matchmaking server — check your connection and try again.'));
-                }, timeoutMs);
-            }
-            peer.on('open', id => {
+            let settled = false;
+            const opened = id => {
+                settled = true;
                 settleTimeout();
                 this.roomCode = id;
                 this.connected = true;
                 this._peerOpened = true;
                 this._signalReconnectAttempts = 0;
                 resolve(id);
-            });
+            };
+            const fail = error => {
+                if (settled) return;
+                settled = true;
+                settleTimeout();
+                // Not our peer any more: disconnect() cancelled this attempt.
+                if (!useRelay || this.peer !== peer) { reject(error); return; }
+                console.warn('[net] signalling broker unreachable; using the server relay:', error?.message || error);
+                try { peer.destroy?.(); } catch (_) {}
+                this.peer = new OfflinePeer(createRoomId());
+                opened(this.peer.id);
+            };
+            const timeoutMs = useRelay
+                ? Math.min(Number(this.peerOpenTimeoutMs), PEER_OPEN_RELAY_TIMEOUT_MS)
+                : Number(this.peerOpenTimeoutMs);
+            if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+                openTimer = setTimeout(() => {
+                    openTimer = null;
+                    const error = new Error('Could not reach the matchmaking server — check your connection and try again.');
+                    if (!useRelay && this.peer === peer) {
+                        try { peer.destroy?.(); } catch (_) {}
+                        this.peer = null;
+                    }
+                    fail(error);
+                }, timeoutMs);
+            }
+            peer.on('open', id => { if (!settled) opened(id); });
+            peer.on('close', () => fail(new Error('Connection cancelled.')));
             peer.on('error', err => {
                 // PeerJS can lose its *signalling* WebSocket after WebRTC data
                 // channels are established. Rejecting only matters before open;
                 // tearing down a live P2P match here would be a false disconnect.
-                if (!this._peerOpened) {
-                    settleTimeout();
-                    console.error('Peer error:', err);
-                    reject(err);
+                if (!settled) {
+                    fail(err);
                     return;
                 }
+                if (this.peer !== peer) return;
                 console.warn('Peer signalling error; keeping live data channels:', err);
                 this._reconnectSignalling();
             });
-            this.peer.on('disconnected', () => this._reconnectSignalling());
+            peer.on('disconnected', () => { if (this.peer === peer) this._reconnectSignalling(); });
             // ALL peers accept incoming connections (mesh: P2P position relay)
-            this.peer.on('connection', (conn) => this._onIncomingConnection(conn));
+            peer.on('connection', (conn) => this._onIncomingConnection(conn));
         });
     }
 
@@ -1045,7 +1068,7 @@ export class Network {
         }, reconnectDelay(attempt));
     }
 
-    async hostGame(playerName) {
+    async hostGame(playerName, { relayFallback = false } = {}) {
         this._cancelReconnect();
         this._resetLobbyAdmissionProof();
         this.disableRelayHost();
@@ -1053,8 +1076,9 @@ export class Network {
         this.playerName = playerName;
         this.isHost = true;
         this.spectatorMode = false;
+        this._manualDisconnect = false; // left over from an earlier lobby, it blocked signalling reconnects
         try {
-            await this.initPeer();
+            await this.initPeer({ relayFallback });
         } catch (error) {
             // Peer never opened. Drop the host claim instead of leaving the session as
             // "host with no connection" — main.js's two simulation loops split on exactly
@@ -1104,7 +1128,7 @@ export class Network {
         this._migrationActive = false;
         this._lastKickReason = '';
         this._hostTransport = 'p2p';
-        await this.initPeer();
+        await this.initPeer({ relayFallback: true });
         if (this.game?.player && this.peer) this.game.player.peerId = this.peer.id;
 
         const metadata = this._hostJoinMetadata(playerName, password);
@@ -1167,6 +1191,7 @@ export class Network {
                 settled = true;
                 clearTimeout(timer);
                 removeConnectionListener(peer, 'error', onPeerError);
+                removeConnectionListener(peer, 'close', onPeerClose);
                 if (!error) {
                     resolve(conn);
                     return;
@@ -1183,6 +1208,9 @@ export class Network {
                 settle(joinError('Lobby not found — it may have closed already.', 'lobby_not_found'));
             };
             peer.on('error', onPeerError);
+            // disconnect() during the dial (the player pressed Cancel).
+            const onPeerClose = () => settle(joinError('Join cancelled.', 'cancelled'));
+            peer.on('close', onPeerClose);
             if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
                 timer = setTimeout(() => settle(joinError(
                     'Could not reach the host. Your network or the host\'s may be blocking direct connections.',
@@ -1196,9 +1224,7 @@ export class Network {
                     return;
                 }
                 // Host went away (closed game / left lobby) → reconnect / migrate.
-                if (this.connections.get(roomCode) === conn) this.connections.delete(roomCode);
-                if (this.hostConn === conn) this.hostConn = null;
-                this._scheduleReconnect();
+                this._hostConnClosed(roomCode, conn);
             });
             conn.on('error', err => {
                 if (settled) return;
@@ -1213,12 +1239,17 @@ export class Network {
         const token = await this.relayAuthProvider?.();
         if (!token) throw joinError('Sign in or continue as guest to use the relay.', 'relay_unauthorized');
         const conn = await connectRelayClient({ url: this.relayUrl, code: roomCode, token, metadata });
-        conn.on('close', () => {
-            if (this.connections.get(roomCode) === conn) this.connections.delete(roomCode);
-            if (this.hostConn === conn) this.hostConn = null;
-            this._scheduleReconnect();
-        });
+        conn.on('close', () => this._hostConnClosed(roomCode, conn));
         return conn;
+    }
+
+    // Only losing the live host link starts a reconnect: a failed dial or a link that
+    // was already replaced closing late used to start a second, competing session.
+    _hostConnClosed(roomCode, conn) {
+        if (this.connections.get(roomCode) === conn) this.connections.delete(roomCode);
+        if (this.hostConn !== conn) return;
+        this.hostConn = null;
+        this._scheduleReconnect();
     }
 
     _attachHostConnection(roomCode, conn) {

@@ -8372,3 +8372,24 @@ body.reduced-motion .juice-flash,
         font-size: 0.7rem;
     }
 }
+
+/* ===== Room invite, READY and the connection dialog ===== */
+.net-dialog-card { padding: 20px 22px; }
+.net-dialog-card p { margin: 8px 0 14px; overflow-wrap: anywhere; user-select: text; }
+.net-dialog-card .queue-pulse { margin: 14px 0; }
+.net-dialog-card .input { width: 100%; margin: 0 0 14px; box-sizing: border-box; }
+.net-dialog-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.net-dialog-actions .btn { flex: 1 1 120px; width: auto; min-width: 0; min-height: 48px; margin: 0; padding: 8px 14px; font-size: .95rem; }
+
+#room-code { cursor: pointer; }
+#lobby-screen:not(.lobby-online) #room-code { pointer-events: none; }
+#lobby-screen:not(.lobby-online) :is(#btn-lobby-invite, #btn-party-ready, #btn-lobby-lock),
+#lobby-screen:not(.lobby-client) :is(#btn-party-ready, .lobby-waiting-host) { display: none; }
+#lobby-screen .cs-btn-invite { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.cs-badge-ready { color: #04251a; background: var(--ui-success); }
+
+/* Joined player: one big READY key instead of controls only the host can use. */
+#lobby-screen.lobby-client :is(#btn-start-game, .cs-bottom-left, .cs-btn-bot, .cs-bot-count) { display: none; }
+#lobby-screen.lobby-client .cs-bottom-right { flex: 1 1 auto; justify-content: center; }
+#lobby-screen.lobby-client #btn-party-ready { flex: 0 1 300px; min-height: 48px; font-size: 1.05rem; }
+.lobby-waiting-host { color: #a4c8cc; font-size: .85rem; font-weight: 700; }

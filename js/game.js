@@ -49,7 +49,7 @@ import {
     queueForNextRound,
     selectQueuedTeam
 } from './late-join.js';
-import { teamSwitchMode, botRebalanceMoves, isTeam } from './team-switch.js';
+import { teamSwitchMode, botRebalanceMoves, isTeam, joinTeam, otherTeam, teamCounts } from './team-switch.js';
 import { shouldEndOvertime, shouldStartOvertime } from './competitive-service.js';
 import { ROUND_PRESSURE, PRESSURE_EXCLUDED_MODES, pressurePhase, pressureBallMul, zoneRadius, isOutsideZone, underdogTeam } from './round-pressure.js';
 import { normalizeNetcode, rewindSnapshot } from './experimental-netcode.js';
@@ -1920,8 +1920,10 @@ getSelectableMaps() {
 
     activateQueuedPlayers() {
         if (!this.network?.isHost) return;
+        let seated = false;
         this.remotePlayers.forEach(p => {
             if (!activateQueuedEntity(p)) return;
+            seated = this._yieldBotSeat(p.team) || seated;
             const stats = this.scoreboard.players.get(p.name);
             if (stats) Object.assign(stats, {
                 team: p.team,
@@ -1930,6 +1932,7 @@ getSelectableMaps() {
             });
             this.broadcastSystemMessage(`${p.name} joined ${p.team.toUpperCase()}.`);
         });
+        if (seated) this.network.broadcast({ type: 'lobbyState', players: this.getPlayerList() });
     }
 
     broadcastSystemMessage(text) {
@@ -1958,16 +1961,35 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             .filter(player => !player.queuedForNextRound && !player.isBotEntity);
         if (activeHumans.length >= 1) return null;
     }
-    const counts = { red: 0, blue: 0 };
-        this.getPlayerList().forEach(pl => { counts[pl.team] = (counts[pl.team] || 0) + 1; });
-        team = team || (counts.red <= counts.blue ? 'red' : 'blue');
+        const seatedByHost = !team;
+        team = team || joinTeam(this.getPlayerList());
         p = this._createRemotePlayer(playerId, name, team, avatarDataUrl, safeAvatarModel);
         p.playerId = playerId;
         p.peerId = peerId;
         this.remotePlayers.set(playerId, p);
         this.scoreboard.addPlayer(name, team, { peerId });
+        // Mid-match joiners take the seat when their first round starts.
+        if (seatedByHost && this.state === STATES.LOBBY) this._yieldBotSeat(team);
         this.updateLobbyUI?.();
         return p;
+    }
+
+    // Host: a human joined `team`; one of its bots leaves if that side is now bigger.
+    _yieldBotSeat(team) {
+        if (this._ffa || !this.network?.isHost) return false;
+        const counts = teamCounts(this.getPlayerList());
+        const bot = this.bots.findLast(b => b.team === team);
+        if (!bot || counts[team] <= counts[otherTeam(team)]) return false;
+        this.removeBotByName(bot.name);
+        return true;
+    }
+
+    // Host: the last opponent left. A bot takes the side over so the match (or the
+    // rematch) still has someone to play against.
+    fillEmptySide() {
+        if (this._ffa || this._rallyDuel || !this.network?.isHost) return;
+        const counts = teamCounts(this.getPlayerList());
+        for (const team of ['red', 'blue']) if (!counts[team]) this.addBot(team);
     }
 
     removeRemotePlayer(playerId) {

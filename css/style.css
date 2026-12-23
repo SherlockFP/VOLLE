@@ -4110,16 +4110,6 @@ body.reduced-motion #combo-edge-glow { display: none; }
 .mp-lobby-card .lobby-info { flex: 1; }
 .mp-lobby-card .lobby-name { font-weight: 700; font-size: 1em; }
 .mp-lobby-card .lobby-meta { color: var(--text-dim); font-size: 0.78em; }
-.mp-lobby-card .lobby-mode-badge {
-    color: var(--accent);
-    border: 1px solid rgba(255,136,0,0.55);
-    background: rgba(255,136,0,0.1);
-    border-radius: 999px;
-    padding: 4px 8px;
-    font-size: 0.7em;
-    font-weight: 800;
-    white-space: nowrap;
-}
 .mp-lobby-card .lobby-players { font-size: 0.9em; color: var(--text-dim); }
 .mp-lobby-card .btn-join { padding: 6px 14px; font-size: 0.85em; }
 .mp-lobby-empty { text-align: center; color: var(--text-dim); padding: 40px; font-size: 0.95em; }

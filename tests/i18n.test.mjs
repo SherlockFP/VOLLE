@@ -113,7 +113,7 @@ test('Turkish strings keep every {placeholder} the English string uses', () => {
 });
 
 test('t() interpolates {params} and picks plural forms by count', () => {
-    assert.equal(t('toast.lobbyCreated', { code: 'AB12' }), '🏠 Lobby created! Code: AB12');
+    assert.equal(t('toast.lobbyCreated', { code: 'AB12' }), 'Room open · code AB12');
     assert.equal(t('team.players', { count: 1 }), '1 player');
     assert.equal(t('team.players', { count: 3 }), '3 players');
     assert.equal(t('shop.itemCount', { count: 0 }), '0 items');

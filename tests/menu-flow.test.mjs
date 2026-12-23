@@ -51,7 +51,7 @@ test('multiplayer screen still exposes a reachable host action (btn-mp-create) f
     assert.match(block, /id="btn-mp-solo"/);
 });
 
-test('Quick Play opens Sport Select, then a live sport opens its filtered directory', async () => {
+test('Play opens the dodgeball directory in one tap; Change still reaches Sport Select', async () => {
     const source = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
     assert.doesNotMatch(source, /bind\('btn-host-game'/);
     assert.doesNotMatch(source, /bind\('btn-join-game'/);
@@ -61,9 +61,8 @@ test('Quick Play opens Sport Select, then a live sport opens its filtered direct
     assert.ok(bindIdx >= 0, 'expected the shared Quick Play route handler in main.js');
     const handlerSlice = source.slice(bindIdx, bindIdx + 900);
     assert.match(handlerSlice, /this\.ui\.showScreen\('multiplayerMenu'\)/);
-    assert.match(handlerSlice, /this\._showSportSelect\(\)/);
-    assert.doesNotMatch(handlerSlice, /this\._refreshLobbyList\(\)/,
-        'the public directory must not open before the player chooses a sport');
+    assert.match(handlerSlice, /this\._openMultiplayerForSport\(SPORT_IDS\.DODGEBALL\)/);
+    assert.match(source, /bind\('btn-change-sport', \(\) => this\._showSportSelect\(\)\)/);
     assert.match(source, /bind\('btn-play-solo', openMultiplayer\)/);
     assert.match(source, /bind\('btn-play', openMultiplayer\)/);
 
@@ -250,7 +249,7 @@ test('first-solo reliability guard remains restricted to solo/bot paths', async 
     // host path (_doHostGame also calls startSolo() internally to seed lobby
     // state before real players join).
     assert.match(source, /this\.game\.startSolo\(\);\s*\n\s*this\._armFirstSoloBotGuard\(\);/);
-    const hostFnIdx = source.indexOf('async _doHostGame()');
+    const hostFnIdx = source.indexOf('async _doHostGame(');
     assert.ok(hostFnIdx >= 0, 'expected _doHostGame in main.js');
     const hostSlice = source.slice(hostFnIdx, hostFnIdx + 600);
     assert.doesNotMatch(hostSlice, /_armFirstSoloBotGuard/);

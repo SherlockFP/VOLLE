@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import en from '../js/locales/en.js';
 
 const file = path => readFile(new URL(path, import.meta.url), 'utf8');
 
@@ -14,7 +15,7 @@ test('loading lobby board has one in-context host action, semantic guidance, and
     assert.match(board, /id="mp-lobby-list"[^>]*data-lobby-state="loading"[^>]*aria-live="polite"/);
     assert.match(board, /aria-busy="true"/);
     assert.match(board, /data-empty-kind="loading"/);
-    assert.match(board, /LIVE DIRECTORY[\s\S]*?Finding public rooms[\s\S]*?Join by Code[\s\S]*?Host a game/);
+    assert.match(board, /data-i18n="mp\.finding">Finding public rooms[\s\S]*?Join by Code[\s\S]*?Host a Game/);
     assert.equal((board.match(/mp-lobby-empty-cta/g) || []).length, 1, 'loading state has one host CTA');
     assert.equal((board.match(/id="btn-mp-host-strip"/g) || []).length, 1, 'one populated-list fallback strip remains in markup');
 
@@ -30,15 +31,16 @@ test('lobby refresh labels every board state and keeps join-by-code secondary to
     const render = main.slice(renderStart, refreshStart);
     assert.match(render, /container\.dataset\.lobbyState = state;/);
     assert.match(render, /container\.toggleAttribute\('aria-busy', state === 'loading'\);/);
-    assert.match(render, /No public rooms right now/);
-    assert.match(render, /Public rooms unavailable/);
-    assert.match(render, /No rooms match these filters/);
+    for (const key of ['mp.noRooms', 'mp.unavailable', 'mp.noMatch', 'mp.finding']) assert.ok(render.includes(`'${key}'`), key);
+    assert.match(en.mp.noRooms, /No public rooms right now/);
+    assert.match(en.mp.unavailable, /Public rooms unavailable/);
+    assert.match(en.mp.noMatch, /No rooms match these filters/);
     assert.match(render, /mp-lobby-empty-join/);
     assert.doesNotMatch(render, /querySelector\('\.mp-lobby-empty-cta'\)/, 'empty CTA uses the single delegated handler');
 
     const refresh = main.slice(refreshStart, main.indexOf('async _startQuickPlay()', refreshStart));
-    assert.match(refresh, /_renderLobbyEmpty\(container, 'Lobby service unreachable[^']*', 'error'\)/);
-    assert.match(refresh, /_renderLobbyEmpty\(container, 'Try widening mode, map, queue, or open-slot filters\.', 'filtered'\)/);
+    assert.match(refresh, /_renderLobbyEmpty\(container, t\('joinError\.service'\), 'error'\)/);
+    assert.match(refresh, /_renderLobbyEmpty\(container, t\('mp\.noMatchCopy'\), 'filtered'\)/);
     assert.match(refresh, /container\.dataset\.lobbyState = 'populated';[\s\S]*?container\.removeAttribute\('aria-busy'\);/);
     assert.match(main, /getElementById\('mp-lobby-list'\)\?\.addEventListener\('click', event => \{[\s\S]*?event\.target\.closest\('\.mp-lobby-empty-cta'\)[\s\S]*?getElementById\('btn-mp-create'\)\?\.click\(\)[\s\S]*?event\.target\.closest\('\.mp-lobby-empty-join'\)[\s\S]*?getElementById\('btn-mp-join'\)\?\.click\(\)/);
 });

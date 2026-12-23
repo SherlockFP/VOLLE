@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-    TEAM_MENU_KEYS, autoAssignTeam, botRebalanceMoves, canOpenTeamMenu, effectiveTeam, teamCounts, teamSwitchMode
+    TEAM_MENU_KEYS, autoAssignTeam, botRebalanceMoves, canOpenTeamMenu, effectiveTeam, joinTeam, teamCounts, teamSwitchMode
 } from '../js/team-switch.js';
 import { compileGameMethod, extractGameMethod } from './game-source.mjs';
 
@@ -23,6 +23,33 @@ test('switch mode: instant before the first round, next round once live, blocked
     assert.equal(canOpenTeamMenu('ROUND_END'), true);
     assert.equal(canOpenTeamMenu('CELEBRATION'), false);
     assert.equal(canOpenTeamMenu('PLAYING', { ffa: true }), false);
+});
+
+test('a joining human sits opposite the lone human and takes over a bot seat', () => {
+    const roster = [{ name: 'Host', team: 'red' }, { name: 'Bot-1', team: 'blue', isBot: true }];
+    assert.equal(joinTeam(roster), 'blue', 'humans meet across the net even when totals are level');
+    assert.equal(joinTeam([]), 'red');
+    assert.equal(joinTeam([{ team: 'red' }, { team: 'blue' }, { team: 'red', isBot: true }]), 'blue', 'human tie: smaller side');
+
+    const yieldBotSeat = compileGameMethod('_yieldBotSeat', { teamCounts, otherTeam: team => (team === 'red' ? 'blue' : 'red') });
+    const fillEmptySide = compileGameMethod('fillEmptySide', { teamCounts });
+    const players = [{ name: 'Host', team: 'red' }, { name: 'Friend', team: 'blue' }];
+    const game = {
+        network: { isHost: true },
+        bots: [{ name: 'Bot-1', team: 'blue', isBot: true }],
+        getPlayerList() { return [...players, ...this.bots]; },
+        removeBotByName(name) { this.bots = this.bots.filter(bot => bot.name !== name); },
+        addBot(team) { this.bots.push({ name: 'Bot-2', team, isBot: true }); }
+    };
+    assert.equal(yieldBotSeat.call(game, 'blue'), true);
+    assert.equal(game.bots.length, 0);
+    assert.equal(yieldBotSeat.call(game, 'blue'), false, 'no bot left to replace');
+
+    fillEmptySide.call(game);
+    assert.equal(game.bots.length, 0, 'both sides are manned');
+    players.pop();
+    fillEmptySide.call(game);
+    assert.deepEqual(game.bots.map(bot => bot.team), ['blue'], 'the abandoned side gets a bot');
 });
 
 test('roster helpers: queued and next-round picks count on their destination side', () => {

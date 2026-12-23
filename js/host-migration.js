@@ -128,7 +128,10 @@ function sanitizeCheckpointValue(value, depth) {
     }
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return null;
-    const output = Object.create(null);
+    // A plain object: PeerJS refuses to pack null-prototype ones, so every checkpoint
+    // (and the host's Leave button, which sends one) used to throw. FORBIDDEN_KEYS
+    // already keeps __proto__ out.
+    const output = {};
     for (const key of Object.keys(value).slice(0, HOST_CHECKPOINT_MAX_KEYS)) {
         if (FORBIDDEN_KEYS.has(key)) continue;
         output[key.slice(0, HOST_CHECKPOINT_MAX_STRING_LENGTH)] =

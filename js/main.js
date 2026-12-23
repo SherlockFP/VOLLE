@@ -70,7 +70,7 @@ import {
     rankQueueCandidates,
     updateDraftPick
 } from './competitive-service.js';
-import { filterLobbies, pickQuickLobby, formatLobbyAge, lobbyCapacity, isLobbyFresh } from './lobby-browser.js';
+import { displayRoomCode, filterLobbies, inviteUrl, parseRoomCode, pickQuickLobby, formatLobbyAge, lobbyCapacity, lobbyOpenSlots, isLobbyFresh } from './lobby-browser.js';
 import { canHostSport, canPlayLocalSport, lobbySportId, resolveSportRoute, sportDefinition, SPORT_IDS } from './sports.js';
 import { createVolleyballPracticeRuntime } from './volleyball-practice-runtime.js';
 import { volleyballCoachCue, volleyballDrillProgress } from './volleyball-coach.js';
@@ -378,6 +378,8 @@ class App {
             this._deferredRewardRetryTimer = null;
             this.ui.clearPostGameMatchDrops?.();
             this.ui.clearToastQueue?.();
+            this._setReadyButton?.(false);
+            this.ui.readyPlayers?.clear();
             this._analyticsMatchStartedAt = Date.now();
             this._analyticsGameplayEndedAt = null;
             this._analyticsPostgameReadyAt = null;
@@ -464,6 +466,8 @@ class App {
             this.party = setPartyReady(this.party, data.name, data.ready);
             this._saveSocialProfile();
             this._renderSocialCenter();
+            this.ui.setPlayerReady(data.name, data.ready);
+            if (this.game.state === STATES.LOBBY || this.game.state === STATES.MENU) this.game.updateLobbyUI();
         };
 
         Spectator.onTargetChange = (name, state) => renderSpectatorHUD(name, state);
@@ -833,6 +837,8 @@ class App {
         this.refreshMetaStats();
         this._authenticated = false;
         this.ui.hideAll();
+        // ?join=CODE: a friend's invite link, joined as soon as a profile is ready.
+        this._pendingInviteCode = parseRoomCode(new URLSearchParams(location.search).get('join'));
         this._beginAuthenticatedBoot();
 
         // In-game console (~)
@@ -851,6 +857,11 @@ class App {
         }
         this._showAuthGate({ key: 'auth.checking' });
         const restored = await account.restore();
+        if (!restored.ok && this._pendingInviteCode && !account.isLoggedIn()) {
+            // Invited by link: no account wall between a new player and the match.
+            this._enterGuestMode();
+            return;
+        }
         if (!restored.ok) {
             const retry = account.isLoggedIn() || /network|unable|retry/i.test(restored.error || '');
             this._showAuthGate(restored.error || { key: 'auth.signInToContinue' }, { retry });
@@ -923,6 +934,7 @@ class App {
         this._setupPresenceHeartbeat();
         this._startSocialPolling();
         this._maybeShowFirstRunWelcome();
+        void this._joinPendingInvite();
         void this.ui.handlePurchaseReturn?.(this.store, () => this.refreshMetaStats()); // Stripe ?purchase= return
     }
 
@@ -949,6 +961,7 @@ class App {
         this.refreshMetaStats();
         this.ui.showScreen('mainMenu');
         this._maybeShowFirstRunWelcome();
+        void this._joinPendingInvite();
     }
 
     _setGuest(guest) {
@@ -1004,6 +1017,7 @@ class App {
 
     // First launch (guest or account) opens the 40s guided drill offer once.
     _maybeShowFirstRunWelcome() {
+        if (this._pendingInviteCode) return; // shown on the next visit instead
         if (!shouldShowFtueWelcome(this.store.get('ftueSeen'))) return;
         this.store.set('ftueSeen', true);
         if (this.store.remoteReady) void this.store.syncOnboarding?.({ ftueSeen: true });
@@ -2301,9 +2315,10 @@ class App {
         bind('ftue-welcome-start', () => this.startFtueGuidedDrill());
         bind('ftue-welcome-practice', () => this.hideFtueWelcome({ reason: 'skip', trackExit: true }));
 
+        // Dodgeball is the only online sport: open its board, "Change" picks another.
         const openMultiplayer = () => {
             this.ui.showScreen('multiplayerMenu');
-            this._showSportSelect();
+            this._openMultiplayerForSport(SPORT_IDS.DODGEBALL);
         };
         bind('btn-play-solo', openMultiplayer);
         bind('btn-play', openMultiplayer);
@@ -2381,6 +2396,8 @@ class App {
         });
         bind('btn-mp-join', () => {
             clearInterval(this._mpRefreshTimer);
+            const joinName = document.getElementById('join-name-input');
+            if (joinName) joinName.value = document.getElementById('player-name-input')?.value || 'Player';
             this.ui.showScreen('joinMenu');
         });
         bind('btn-mp-solo', () => {
@@ -2400,7 +2417,7 @@ class App {
         bind('btn-mp-quick', () => this._startQuickPlay());
         bind('btn-mp-back', () => {
             clearInterval(this._mpRefreshTimer);
-            this._showSportSelect();
+            this.ui.showScreen('mainMenu');
         });
         bind('btn-mp-refresh', () => {
             this._refreshLobbyList();
@@ -2444,21 +2461,30 @@ class App {
             // "Spectate" reuses this exact join flow with the spectator role armed.
             const spectator = this._joinAsSpectator === true;
             this._joinAsSpectator = false;
-            const code = String(document.getElementById('join-code-input')?.value || '').trim();
-            const name = document.getElementById('join-name-input')?.value || 'Player';
+            const codeInput = document.getElementById('join-code-input');
+            const code = parseRoomCode(codeInput?.value);
+            const name = document.getElementById('join-name-input')?.value.trim()
+                || document.getElementById('player-name-input')?.value || 'Player';
             const password = document.getElementById('join-pass-input')?.value || '';
-            if (!code) return;
+            if (!code) {
+                codeInput?.focus();
+                this.ui.showMessage?.(t('join.needCode'), 2200);
+                return;
+            }
             // Same shared flow as the lobby browser / Quick Play (_joinOnlineLobby).
             await this._joinOnlineLobby(code, name, password, { spectator });
+        });
+        ['join-code-input', 'join-pass-input'].forEach(id => {
+            document.getElementById(id)?.addEventListener('keydown', event => {
+                if (event.key === 'Enter') document.getElementById('btn-join-connect')?.click();
+            });
         });
         bind('btn-join-spectate', () => {
             this._joinAsSpectator = true;
             document.getElementById('btn-join-connect')?.click();
         });
 
-        bind('btn-join-back', () => {
-            this.ui.showScreen('mainMenu');
-        });
+        bind('btn-join-back', () => openMultiplayer());
 
         bind('btn-settings', () => {
             this.openSettingsModal();
@@ -3138,9 +3164,7 @@ class App {
         bind('btn-party-ready', () => {
             const button = document.getElementById('btn-party-ready');
             const ready = !button?.classList.contains('is-ready');
-            button?.classList.toggle('is-ready', ready);
-            button?.setAttribute('aria-pressed', String(ready));
-            setText(button, ready ? 'lobby.readyOn' : 'lobby.ready');
+            this._setReadyButton(ready);
             this.party = setPartyReady(this.party, this.game.playerName, ready);
             this._saveSocialProfile();
             if (this.network?.connected) this.network.broadcast({ type: 'partyReady', name: this.game.playerName, ready });
@@ -3182,6 +3206,25 @@ bind('btn-remove-bot', () => {
             this.game.switchTeam('blue');
         });
 
+        bind('btn-lobby-invite', () => this._shareInvite());
+        bind('room-code', () => this._copyRoomCode());
+        document.getElementById('room-code')?.addEventListener('keydown', event => {
+            if (event.key === 'Enter') this._copyRoomCode();
+        });
+
+        // Phones suspend a hidden tab (the host is off sharing the invite), so the
+        // lobby may have expired by the time they return: list it again at once.
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden || !this.network?.isHost || !this._lobbyCode) return;
+            this._registerLobby(
+                this._lobbyCode,
+                this._lobbyName || 'Lobby',
+                (this.network.getPlayerConnectionCount?.() ?? this.network.connections.size) + 1,
+                this.arena?.config?.name || 'Unknown',
+                this.game.mode?.name || 'Classic'
+            );
+        }, { signal: this._mainAbort.signal });
+
         bind('btn-lobby-back', () => {
             this.leaveLobby();
         });
@@ -3200,6 +3243,7 @@ bind('btn-remove-bot', () => {
                         keepalive: true,
                         headers: { Authorization: `Bearer ${this._isLobbyGuest() ? (this._guestLobbySession?.guestToken || '') : account.getToken()}` }
                     });
+                    this._lobbyCode = null;
                 } catch (e) {}
             }
             try {
@@ -3850,16 +3894,21 @@ bind('btn-random-map', () => {
                 return;
             }
             const lockBtn = document.getElementById('btn-lobby-lock');
-            const current = this.network?.lobbyPassword || this._localLobbyPassword || '';
-            const pw = prompt(current ? 'Change lobby password (empty = remove):' : 'Set lobby password (empty = none):', current);
-            if (pw === null) return; // cancelled
-            this._localLobbyPassword = pw;
-            this.network?.setLobbyPassword?.(pw);
-            if (lockBtn) {
-                lockBtn.textContent = pw ? '🔒' : '🔓';
-                lockBtn.title = pw ? 'Lobby locked — click to change' : 'Set lobby password (host)';
-            }
-            this.ui.showMessage?.(t(pw ? 'toast.lobbyLocked' : 'toast.lobbyUnlocked'), 1500);
+            const save = pw => {
+                this.network?.setLobbyPassword?.(pw);
+                updateCSLobbyInfo(); // the board shows the lock at once
+                setText(lockBtn, pw ? 'lobby.locked' : 'lobby.lock');
+                this.ui.showMessage?.(t(pw ? 'toast.lobbyLocked' : 'toast.lobbyUnlocked'), 1500);
+            };
+            this._showNetDialog({
+                title: 'lobby.lockTitle',
+                text: t('lobby.lockCopy'),
+                password: this.network?.lobbyPassword || '',
+                actions: [
+                    { label: 'common.save', run: save },
+                    { label: 'common.cancel' }
+                ]
+            });
         });
 
         // Game mode selection buttons
@@ -7333,6 +7382,7 @@ updateCarousel() {
         };
         this.network.onPlayerLeave = (playerId, peerId) => {
             this.game.removeRemotePlayer(playerId);
+            this.game.fillEmptySide?.();
             this.network.broadcast({ type: 'peerLeft', playerId, peerId });
             this.broadcastLobbyState();
             this._syncRematchRoster?.();
@@ -7350,6 +7400,17 @@ updateCarousel() {
         this.game._spectatorsChanged?.();
         this._installSpectatorHostHandlers?.(code);
         this._lobbyCode = code;
+        // The departed host (and anyone we have no link to) would stay as a ghost player.
+        // Bots were the old host's to run; here they are only stand-ins, so take them over.
+        for (const [playerId, player] of [...(this.game.remotePlayers || [])]) {
+            if (!player.isBotEntity && this.network.playerConnections?.has(playerId)) continue;
+            this.game.removeRemotePlayer(playerId);
+            if (!player.isBotEntity) continue;
+            this.game.addBot(player.team, { name: player.name });
+            if (this.game.ball?.targetPlayer === player) this.game.ball.targetPlayer = this.game.bots.at(-1);
+        }
+        this.game.fillEmptySide?.();
+        this.broadcastLobbyState();
         this._registerLobby(
             code,
             this._lobbyName || 'Migrated Lobby',
@@ -7400,7 +7461,7 @@ updateCarousel() {
             this._registerLobby(this._lobbyCode || code, this._lobbyName, (this.network.getPlayerConnectionCount?.() ?? this.network.connections.size) + 1, this.arena?.config?.name || 'Unknown', this.game.mode?.name || 'Classic');
         };
         this.network.onSpectatorLeave = playerId => {
-            if (!this.game.removeSpectator(playerId)) return;
+            if (!this._lobbyCode || !this.game.removeSpectator(playerId)) return;
             this.broadcastLobbyState();
             this._registerLobby(this._lobbyCode || code, this._lobbyName, (this.network.getPlayerConnectionCount?.() ?? this.network.connections.size) + 1, this.arena?.config?.name || 'Unknown', this.game.mode?.name || 'Classic');
         };
@@ -7643,7 +7704,7 @@ updateCarousel() {
             }
         };
         this.network.onHostLeft = () => {
-            this._exitToMenu('🚪 Host left — lobby closed');
+            this._exitToMenu(t('toast.hostLeft'));
         };
         this.network.onHostMigration = ({ candidate }) => {
             this._stopHostCheckpointLifecycle();
@@ -7661,12 +7722,12 @@ updateCarousel() {
             const progress = document.getElementById('host-migration-progress');
             if (progress) progress.style.width = '0%';
             this._lobbyCode = roomCode;
+            this.ui.setRoomCode(roomCode);
             if (isHost) {
                 this._installMigratedHostHandlers(roomCode);
                 this.game.ball._clientOnly = false;
                 this._startBgLoop();
                 this._startHostCheckpointLifecycle();
-                this.ui.setRoomCode(roomCode);
                 this.ui.showMessage?.(t('toast.newHost'), 2600);
             } else {
                 this._stopHostCheckpointLifecycle();
@@ -7881,7 +7942,7 @@ updateCarousel() {
             directory.setAttribute('aria-disabled', String(!hostEnabled));
         }
         const lobbySport = document.getElementById('cs-lobby-sport');
-        if (lobbySport) lobbySport.textContent = sport.name.toUpperCase();
+        if (lobbySport) lobbySport.textContent = localizedName('sports', sport.id, sport.name).toLocaleUpperCase(getLanguage());
     }
 
     _createVolleyballInputTarget() {
@@ -8292,7 +8353,7 @@ updateCarousel() {
                 rulesetId: sportRoute.rulesetId,
                 mapId: sportRoute.mapId,
                 ranked,
-                locked: Boolean(this.network?.lobbyPassword || this._localLobbyPassword),
+                locked: Boolean(this.network?.lobbyPassword),
                 averageElo: ranked ? this.store.getElo() : undefined,
                 maxPlayers: sportRoute.maxPlayers
             })
@@ -8350,23 +8411,21 @@ updateCarousel() {
     // guidance, one primary host action, and the secondary join-by-code route.
     // This keeps an empty P2P directory useful without fabricating a room.
     _renderLobbyEmpty(container, message, state = 'empty') {
-        const copy = {
-            loading: { eyebrow: 'LIVE DIRECTORY', title: 'Finding public rooms', icon: 'i-globe' },
-            error: { eyebrow: 'DIRECTORY OFFLINE', title: 'Public rooms unavailable', icon: 'i-refresh' },
-            filtered: { eyebrow: 'FILTER RESULTS', title: 'No rooms match these filters', icon: 'i-globe' },
-            empty: { eyebrow: 'PUBLIC ROOMS', title: 'No public rooms right now', icon: 'i-globe' }
-        }[state] || { eyebrow: 'PUBLIC ROOMS', title: 'No public rooms right now', icon: 'i-globe' };
+        const title = {
+            loading: 'mp.finding',
+            error: 'mp.unavailable',
+            filtered: 'mp.noMatch'
+        }[state] || 'mp.noRooms';
         container.dataset.lobbyState = state;
         container.toggleAttribute('aria-busy', state === 'loading');
         container.innerHTML = `
             <div class="mp-lobby-empty" data-empty-kind="${this._esc(state)}">
-                <span class="mp-lobby-empty-icon" aria-hidden="true"><svg class="ui-icon"><use href="#${copy.icon}"></use></svg></span>
-                <span class="shell-kicker">${copy.eyebrow}</span>
-                <h3>${copy.title}</h3>
+                <span class="mp-lobby-empty-icon" aria-hidden="true"><svg class="ui-icon"><use href="#${state === 'error' ? 'i-refresh' : 'i-globe'}"></use></svg></span>
+                <h3>${this._esc(t(title))}</h3>
                 <p>${this._esc(message)}</p>
-                <p class="mp-lobby-empty-code">Have a room code? <button class="mp-lobby-empty-join" type="button">Join by Code</button></p>
-                <button class="btn btn-primary btn-small mp-lobby-empty-cta" type="button" ${canHostSport(this._selectedSportId) ? '' : 'disabled'}>Host a game</button>
-                <small><i></i> Public rooms refresh automatically</small>
+                <p class="mp-lobby-empty-code">${this._esc(t('mp.haveCode'))} <button class="mp-lobby-empty-join" type="button">${this._esc(t('mp.joinByCode'))}</button></p>
+                <button class="btn btn-primary btn-small mp-lobby-empty-cta" type="button" ${canHostSport(this._selectedSportId) ? '' : 'disabled'}>${this._esc(t('mp.hostGame'))}</button>
+                <small><i></i> ${this._esc(t('mp.autoRefresh'))}</small>
             </div>`;
     }
 
@@ -8385,11 +8444,11 @@ updateCarousel() {
         }
         const list = await this._lobbyApi('/api/lobbies', { method: 'GET' });
         if (list?.__lobbyApiError) {
-            this._renderLobbyEmpty(container, 'Lobby service unreachable. Check your connection and try again.', 'error');
+            this._renderLobbyEmpty(container, t('joinError.service'), 'error');
             return;
         }
         if (!Array.isArray(list) || list.length === 0) {
-            this._renderLobbyEmpty(container, 'No open lobbies right now.');
+            this._renderLobbyEmpty(container, t('mp.noRoomsCopy'));
             return;
         }
         const modeFilter = document.getElementById('mp-lobby-mode-filter');
@@ -8399,13 +8458,13 @@ updateCarousel() {
         const sportLobbies = filterLobbies(list, { sportId: this._selectedSportId, openOnly: false })
             .filter(lobby => isLobbyFresh(lobby));
         if (!sportLobbies.length) {
-            this._renderLobbyEmpty(container, `No public ${sportDefinition(this._selectedSportId).name} rooms right now.`);
+            this._renderLobbyEmpty(container, t('mp.noRoomsCopy'));
             return;
         }
         if (modeFilter) {
             const selected = modeFilter.value || 'all';
             const modes = [...new Set(sportLobbies.map(l => l.mode).filter(Boolean))].sort();
-            modeFilter.replaceChildren(new Option('All modes', 'all'), ...modes.map(mode => new Option(mode, mode)));
+            modeFilter.replaceChildren(new Option(t('mp.all'), 'all'), ...modes.map(mode => new Option(mode, mode)));
             modeFilter.value = modes.includes(selected) ? selected : 'all';
         }
         const filtered = filterLobbies(sportLobbies, {
@@ -8416,7 +8475,7 @@ updateCarousel() {
             openOnly: openFilter?.checked
         });
         if (!filtered.length) {
-            this._renderLobbyEmpty(container, 'Try widening mode, map, queue, or open-slot filters.', 'filtered');
+            this._renderLobbyEmpty(container, t('mp.noMatchCopy'), 'filtered');
             return;
         }
         const now = Date.now();
@@ -8430,13 +8489,12 @@ updateCarousel() {
                 <div class="lobby-icon"><svg class="ui-icon" aria-hidden="true"><use href="#${sport.id === SPORT_IDS.VOLLEYBALL ? 'i-ball' : 'i-target'}"></use></svg></div>
                 <div class="lobby-info">
                     <div class="lobby-name">${this._esc(l.name || 'Lobby')}</div>
-                    <div class="lobby-meta">${this._esc(l.hostName)} · ${this._esc(l.map)} · ${this._esc(formatLobbyAge(l.lastSeen ?? l.updatedAt, now))}</div>
+                    <div class="lobby-meta">${this._esc(l.hostName)} · ${this._esc(localizedName('modeNames', l.rulesetId, l.mode || 'Classic'))} · ${this._esc(l.map)}<span class="lobby-age"> · ${this._esc(formatLobbyAge(l.lastSeen ?? l.updatedAt, now, (key, n) => t(`mp.age.${key}`, { n })))}</span></div>
                 </div>
-                <div class="lobby-sport-badge">${this._esc(sport.name)}</div>
-                <div class="lobby-mode-badge">MODE: ${this._esc(l.mode || 'Classic')}</div>
+                <div class="lobby-sport-badge">${this._esc(localizedName('sports', sport.id, sport.name))}</div>
                 <div class="lobby-players">${players}/${maxPlayers}${Number(l.spectators) > 0 ? `<small class="lobby-spectator-count" title="Spectators">👁 ${Math.min(99, Math.floor(Number(l.spectators)))}</small>` : ''}</div>
-                <button class="btn btn-primary btn-join btn-small">Join</button>
-                <button class="btn btn-secondary btn-spectate btn-small" type="button" title="Watch without taking a team slot">Spectate</button>
+                <button class="btn btn-secondary btn-spectate btn-small" type="button" title="${this._esc(t('join.spectateTitle'))}" aria-label="${this._esc(t('common.spectate'))}"><span aria-hidden="true">👁</span></button>
+                <button class="btn btn-primary btn-join btn-small" type="button">${this._esc(t('mp.join'))}</button>
             </div>
         `;
         }).join('');
@@ -8511,7 +8569,8 @@ updateCarousel() {
             }
             this._rankedHosting = queue === 'ranked';
             this.ui.showMessage?.(t('toast.noMatchingLobby', { queue: t(queue === 'ranked' ? 'menu.ranked' : 'mp.casual') }), 1800);
-            const hosted = await this._doHostGame();
+            const straightIn = queue === 'casual' && !partyQuickPlay;
+            const hosted = await this._doHostGame({ localFallback: straightIn });
             if (!hosted) {
                 this.productAnalytics.track('quick_play_failure', { ...quickDimensions, result: 'host_error' });
                 return;
@@ -8523,6 +8582,7 @@ updateCarousel() {
                 result: 'hosted',
                 latencyBucket: joinLatencyBucket(joinLatencyMs)
             }, { joinLatencyMs });
+            if (straightIn) this._startHostedBotMatch();
         } catch {
             this.productAnalytics.track('quick_play_failure', { ...quickDimensions, result: 'error' });
             this.ui.showMessage?.(t('toast.quickUnavailable'), 2200);
@@ -8532,6 +8592,135 @@ updateCarousel() {
                 button.removeAttribute('aria-busy');
             }
         }
+    }
+
+    // Quick Play with nobody waiting: play a 2v2 with bots now. The room stays
+    // listed, and everyone who joins takes over a bot's seat.
+    _startHostedBotMatch() {
+        if (!this.game._ffa && !this.game._rallyDuel) {
+            for (const team of ['red', 'blue']) {
+                while (this.game.getPlayerList().filter(player => player.team === team).length < 2) this.game.addBot(team);
+            }
+            this.broadcastLobbyState();
+        }
+        this._armFirstSoloBotGuard();
+        document.getElementById('btn-start-game')?.click();
+    }
+
+    _setReadyButton(ready) {
+        const button = document.getElementById('btn-party-ready');
+        button?.classList.toggle('is-ready', ready);
+        button?.setAttribute('aria-pressed', String(ready));
+        setText(button, ready ? 'lobby.readyOn' : 'lobby.ready');
+    }
+
+    // ---- Invites -----------------------------------------------------------------------
+    async _copyRoomCode() {
+        if (!this._lobbyCode) return;
+        const code = displayRoomCode(this._lobbyCode);
+        try {
+            await navigator.clipboard.writeText(code);
+            this.ui.showMessage?.(t('toast.codeCopied', { code }), 1800);
+        } catch {
+            this.ui.showMessage?.(code, 3000);
+        }
+    }
+
+    // Phones: the native share sheet (WhatsApp, Discord…). Elsewhere: copy the link.
+    async _shareInvite() {
+        if (!this._lobbyCode) return;
+        const url = inviteUrl(this._lobbyCode);
+        const code = displayRoomCode(this._lobbyCode);
+        if (navigator.share) {
+            try {
+                await navigator.share({ title: 'VOLLE', text: t('invite.shareText', { code }), url });
+                return;
+            } catch (error) {
+                if (error?.name === 'AbortError') return; // the player closed the sheet
+            }
+        }
+        try {
+            await navigator.clipboard.writeText(url);
+            this.ui.showMessage?.(t('invite.linkCopied'), 2600);
+        } catch {
+            this._showNetDialog({ title: 'invite.title', text: url, actions: [{ label: 'common.close' }] });
+        }
+    }
+
+    async _joinPendingInvite() {
+        const code = this._pendingInviteCode;
+        if (!code) return;
+        this._pendingInviteCode = '';
+        // A reload later must not chase a lobby that has closed since.
+        const url = new URL(location.href);
+        url.searchParams.delete('join');
+        history.replaceState(null, '', url);
+        await this._quickJoin(code);
+    }
+
+    // ---- Connection dialog: progress, failure and lobby password -------------------------
+    // password: a string shows the field prefilled; actions receive its value.
+    _showNetDialog({ title, text = '', busy = false, password = null, actions = [] }) {
+        const dialog = document.getElementById('net-dialog');
+        if (!dialog) return;
+        setText(document.getElementById('net-dialog-title'), title);
+        document.getElementById('net-dialog-text').textContent = text;
+        document.getElementById('net-dialog-pulse').classList.toggle('hidden', !busy);
+        const field = document.getElementById('net-dialog-password');
+        field.classList.toggle('hidden', password === null);
+        field.value = password ?? '';
+        const buttons = actions.map(({ label, run }, index) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = `btn ${index === 0 && !busy ? 'btn-primary' : 'btn-secondary'}`;
+            setText(button, label);
+            button.addEventListener('click', () => {
+                this._hideNetDialog();
+                run?.(field.value);
+            });
+            return button;
+        });
+        field.onkeydown = event => { if (event.key === 'Enter') buttons[0]?.click(); };
+        document.getElementById('net-dialog-actions').replaceChildren(...buttons);
+        dialog.classList.remove('hidden');
+        (password === null ? buttons[0] : field)?.focus({ preventScroll: true });
+    }
+
+    _hideNetDialog() {
+        document.getElementById('net-dialog')?.classList.add('hidden');
+    }
+
+    _showConnecting(title) {
+        this._connectCancelled = false;
+        this._showNetDialog({
+            title,
+            text: t('toast.joinConnecting'),
+            busy: true,
+            actions: [{
+                label: 'common.cancel',
+                run: () => {
+                    this._connectCancelled = true;
+                    this.network.disconnect();
+                }
+            }]
+        });
+    }
+
+    _showJoinFailure(error, { code, name, spectator }) {
+        const reason = String(error?.code || '');
+        const needsPassword = reason === 'password' || reason === 'password_required';
+        const retry = password => this._joinOnlineLobby(code, name, password, { spectator });
+        this._showNetDialog({
+            title: needsPassword ? 'join.locked' : 'join.failed',
+            text: this._joinErrorMessage(error),
+            password: needsPassword ? '' : null,
+            actions: [
+                ...(['duplicate_identity', 'replaced', 'kicked', 'account_required'].includes(reason) ? []
+                    : [{ label: needsPassword ? 'join.connect' : 'join.retry', run: retry }]),
+                { label: 'mp.findMatch', run: () => this._startQuickPlay() },
+                { label: 'common.close' }
+            ]
+        });
     }
 
     _esc(s) { return String(s).replace(/[<>&"']/g, m => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[m])); }
@@ -8549,16 +8738,29 @@ updateCarousel() {
     // got every retry from this tab kicked as a duplicate identity — which the
     // player saw as "Lobby admission proof was not received".
     async _joinOnlineLobby(code, name, password = '', { spectator = false, quietStale = false } = {}) {
-        code = String(code ?? '').trim();
-        if (!code) return false;
+        code = parseRoomCode(code);
+        if (!code || this._joiningLobby) return false;
         this._joiningLobby = true;
         this._lastJoinErrorCode = '';
+        this._showConnecting?.('join.connecting');
         this.network.relayAuthProvider = () => this._lobbyAuthToken();
         this.network.onJoinProgress = stage => {
             const key = { connecting: 'toast.joinConnecting', relay: 'toast.joinRelay', admitting: 'toast.joinAdmitting' }[stage];
-            if (key && this._joiningLobby) this.ui.showMessage?.(t(key), stage === 'relay' ? 6000 : 4000);
+            const status = document.getElementById('net-dialog-text');
+            if (key && status && this._joiningLobby) status.textContent = t(key);
         };
         try {
+            // The registry already knows about a mistyped code, a full or a locked
+            // room; dialling the host first took seconds to find out.
+            const listed = await this._lobbyApi('/api/lobbies', { method: 'GET' });
+            if (Array.isArray(listed)) {
+                const room = listed.find(lobby => lobby?.code === code);
+                const refusal = !room ? 'lobby_not_found'
+                    : !spectator && lobbyOpenSlots(room) < 1 ? 'lobby_full'
+                        : room.locked === true && !password ? 'password_required' : '';
+                if (refusal) throw Object.assign(new Error(refusal), { code: refusal });
+            }
+            if (this._connectCancelled) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
             this._setupClientNetHandlers();
             this._beginSpectatorSession(spectator);
             await this.network.joinGame(code, name, password, { spectator });
@@ -8569,7 +8771,10 @@ updateCarousel() {
             // the game — without it the joiner stops interpolating and sending positions
             // whenever the tab is hidden, so they freeze for everyone else.
             this._startBgLoop();
-            this.ui.showScreen('lobby');
+            this._hideNetDialog?.();
+            this._setReadyButton?.(false);
+            // Joining a running match: the welcome packet already put us in it.
+            if ([STATES.MENU, STATES.LOBBY].includes(this.game.state)) this.ui.showScreen('lobby');
             this._finalizeClientLobbyJoin(code);
             this._renderSpectatorRoster();
             if (this.network.isRelayed?.()) this.ui.showMessage?.(t('toast.joinedViaRelay'), 3200);
@@ -8581,7 +8786,9 @@ updateCarousel() {
             this._lastJoinErrorCode = String(error?.code || '');
             // Quick Play moves on to the next listed room when this one is gone.
             const stale = ['lobby_not_found', 'lobby_unavailable', 'invalid_proof', 'lobby_full', 'full'].includes(this._lastJoinErrorCode);
-            if (!(quietStale && stale)) alert(t('joinError.failed', { reason: this._joinErrorMessage(error) }));
+            this._hideNetDialog?.();
+            if (this._connectCancelled) this._lastJoinErrorCode = 'cancelled';
+            else if (!(quietStale && stale)) this._showJoinFailure(error, { code, name, spectator });
             return false;
         } finally {
             this._joiningLobby = false;
@@ -8596,6 +8803,7 @@ updateCarousel() {
             duplicate_identity: 'joinError.duplicate',
             replaced: 'joinError.duplicate',
             password: 'joinError.password',
+            password_required: 'joinError.passwordRequired',
             spectators_full: 'joinError.spectatorsFull',
             kicked: 'joinError.kicked',
             no_proof: 'joinError.noProof',
@@ -8648,14 +8856,15 @@ updateCarousel() {
             });
             if (!e?.reported) {
                 if (spectator) this._resetSpectatorSession();
-                alert(t('joinError.failed', { reason: this._joinErrorMessage(e) }));
+                this._showJoinFailure(e, { code, name, spectator });
             }
             return false;
         }
     }
 
     // Host: sunucu kur (P2P oda aç)
-    async _doHostGame() {
+    // localFallback: play a local bot match instead of asking when hosting fails.
+    async _doHostGame({ localFallback = false } = {}) {
         if (!canHostSport(this._selectedSportId)) {
             this.ui.showMessage?.(t('toast.volleyDev'), 2200);
             return false;
@@ -8668,14 +8877,18 @@ updateCarousel() {
             this.ui.showMessage?.(t('toast.rankedNeedsAccount'), 3200);
         }
         this.network.relayAuthProvider = () => this._lobbyAuthToken();
+        this._showConnecting?.('lobby.opening');
         try {
             clearInterval(this._lobbyKeepAlive); // önceki varsa durdur
             if (this._lobbyCode) await this._unregisterLobby(this._lobbyCode); // eski varsa sil
             const name = document.getElementById('player-name-input')?.value || 'Host';
             this.game.playerName = name;
-            const code = await this.network.hostGame(name);
-            if (this._localLobbyPassword) this.network.setLobbyPassword(this._localLobbyPassword);
-            this._lobbyName = 'Lobby';
+            const code = await this.network.hostGame(name, { relayFallback: true });
+            this._hideNetDialog?.();
+            // A new room starts open: last room's password would lock friends out unseen.
+            this.network.setLobbyPassword('');
+            setText(document.getElementById('btn-lobby-lock'), 'lobby.lock');
+            this._lobbyName = t('lobby.defaultName', { name });
             // ponytail: bg loop is the authoritative host sim — must run regardless of tab visibility
             this._startBgLoop();
             this.game.startSolo();
@@ -8685,7 +8898,7 @@ updateCarousel() {
             this.productAnalytics.track('lobby_host', { networkRole: 'host' });
             this.productAnalytics.track('network_role', { networkRole: 'host' });
             const nameInput = document.getElementById('lobby-name-input');
-            if (nameInput) { nameInput.disabled = false; nameInput.value = 'Lobby'; }
+            if (nameInput) { nameInput.disabled = false; nameInput.value = this._lobbyName; }
             // Lobby name change handler
             const onLobbyNameChange = () => {
                 if (!this.network?.isHost) return;
@@ -8718,7 +8931,11 @@ updateCarousel() {
                 this._registerLobby(code, this._lobbyName, (this.network.getPlayerConnectionCount?.() ?? this.network.connections.size) + 1, this.arena?.config?.name || 'Unknown', this.game.mode?.name || 'Classic');
             };
             this.network.onPlayerLeave = (playerId, peerId) => {
+                // Our own exit closes every connection: registering again here put the
+                // lobby we just deleted back on the board as a ghost room.
+                if (!this._lobbyCode) return;
                 this.game.removeRemotePlayer(playerId);
+                this.game.fillEmptySide?.();
                 this.ui.showMessage?.(t('toast.playerLeft'));
                 this.game.updateLobbyUI();
                 this.refreshFriendsSidebar();
@@ -8764,7 +8981,7 @@ updateCarousel() {
                 this._openLocalLobbyFallback(this._lastLobbyApiStatus === 401 ? 'toast.lobbySessionExpired' : 'toast.lobbyLocalFallback');
                 return true;
             }
-            this.ui.showMessage?.(t('toast.lobbyCreated', { code }), 3000);
+            this.ui.showMessage?.(t('toast.lobbyCreated', { code: displayRoomCode(code) }), 3000);
             // Auto-re-register every 12s to keep lobby alive
             this._lobbyKeepAlive = setInterval(() => {
                 if (this.network.connected && this.network.isHost) {
@@ -8774,7 +8991,22 @@ updateCarousel() {
             this._lobbyCode = code;
             return true;
         } catch (e) {
-            alert('Failed to create lobby: ' + e.message);
+            console.warn('[lobby] hosting failed:', e?.message || e);
+            this._hideNetDialog?.();
+            if (this._connectCancelled) return false;
+            if (localFallback) {
+                this._openLocalLobbyFallback('toast.lobbyLocalFallback');
+                return true;
+            }
+            this._showNetDialog({
+                title: 'lobby.openFailed',
+                text: t('joinError.service'),
+                actions: [
+                    { label: 'join.retry', run: () => this._doHostGame() },
+                    { label: 'mp.soloVsBots', run: () => this._openLocalLobbyFallback('toast.lobbyLocalFallback') },
+                    { label: 'common.close' }
+                ]
+            });
             return false;
         }
     }
