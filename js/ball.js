@@ -1683,7 +1683,7 @@ export class Ball {
             : predictLeadTarget(targetPos, this._steeringTargetVelocity, this.position, this.currentSpeed);
         const desired = new THREE.Vector3(target.x, target.y, target.z).sub(this.position);
         const targetDistance = desired.length();
-        if (targetDistance < 0.001) return steeringDt;
+        if (targetDistance < 0.001) return unlockedSteeringDt;
         desired.normalize();
         const velocityLength = this.velocity.length();
         const current = velocityLength > 0.001

@@ -229,6 +229,7 @@ export function sampleTimes(el, count = 8) {
 // --- runtime ------------------------------------------------------------------
 
 function feetOf(body) {
+    if (typeof body?.getFeetY === 'function') return body.getFeetY();
     const y = num(body?.position?.y, 0);
     return Number.isFinite(body?.height) ? y - body.height : y;
 }
@@ -639,15 +640,16 @@ export class MapDynamics {
     }
 
     // Host-only: damage for a body standing in an active hazard, once per
-    // activation per body (0 otherwise).
-    hazardDamage(body) {
+    // activation per body (0 otherwise). lag: seconds this pose is behind the clock.
+    hazardDamage(body, lag = 0) {
+        const time = this.time - lag;
         let damage = 0;
         for (const item of this.items) {
             const el = item.el;
-            if (el.type !== 'periodicHazard' || hazardPhase(el, this.time) !== 'active') continue;
+            if (el.type !== 'periodicHazard' || hazardPhase(el, time) !== 'active') continue;
             if (feetOf(body) >= item.height) continue;
             if (!insideRect(el, body.position.x, body.position.z, num(body.radius, 0.5))) continue;
-            const key = `${el.x},${el.z},${hazardCycle(el, this.time)}`;
+            const key = `${el.x},${el.z},${hazardCycle(el, time)}`;
             const hits = this._hazardHits.get(body) || new Set();
             if (hits.has(key)) continue;
             if (hits.size > 32) hits.clear();

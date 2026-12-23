@@ -78,6 +78,7 @@ function buildLoopGame({ connected = false, isHost = false } = {}) {
         network: { connected, isHost, broadcast: packet => broadcasts.push({ at: clock.now, packet }) },
         juice,
         _timeScale: 1,
+        _publishVitals() {},
         _updateKnockouts() {}, // G6 knockout presentation (cosmetic, raw dt)
         _updateCelebrationBots() {}, // G9 celebration bot wander/fall (no timers)
         _roundEndElapsed: 0,

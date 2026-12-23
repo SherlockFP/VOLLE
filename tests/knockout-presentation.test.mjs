@@ -156,7 +156,8 @@ test('alive=false and scoring happen at t=0 in the host path; knockout replaces 
     // Hazard deaths keep the instant hide.
     const hazards = extractGameMethod('updateMapHazards');
     assert.doesNotMatch(hazards, /presentKnockout/);
-    assert.match(hazards, /player\.group\.visible = false/);
+    assert.match(hazards, /this\._killByEnvironment\(player\)/);
+    assert.match(extractGameMethod('_killByEnvironment'), /player\.group\.visible = false/);
 });
 
 test('presentKnockout and _updateKnockouts write nothing on Game except the body-fx list', () => {
@@ -329,6 +330,7 @@ function dedupeHarness() {
         requestAnimationFrame: callback => callback(),
         missRampDamage: base => base, BASE_HIT_DAMAGE: 25,
         calcDamage: dmg => dmg,
+        resolveKillerName: () => 'Local',
         spawnImpactCosmetic() {}, spawnFinisherCosmetic() {}
     };
     const compile = name => compileGameMethod(name, globals);
@@ -379,7 +381,7 @@ function dedupeHarness() {
         _reconcileHostRevive(target, hp) { target.hp = hp; },
         _showKillcam() {}
     };
-    for (const name of ['_doApplyHit', '_hitDamage', '_isPerfectHit', 'applyPlayerHit', '_applyAuthoritativeHitDamage', '_claimHitPresentation',
+    for (const name of ['handleHit', '_spawnHitCosmetics', '_doApplyHit', '_hitDamage', '_isPerfectHit', 'applyPlayerHit', '_applyAuthoritativeHitDamage', '_claimHitPresentation',
         '_claimKillPresentation', '_presentLethalImpact', '_pushKillFeedRow', '_resolveBodyFxDir', '_flashKill',
         ...BODY_FX_METHODS]) {
         game[name] = compile(name);
@@ -402,9 +404,11 @@ function hostPacket(victim, { dmg, lethal }) {
     };
 }
 
-test('client nonlethal hit: prediction + host confirmation present exactly once, 0 feed rows', () => {
-    const { game, victim, player, counts } = dedupeHarness();
-    game._doApplyHit(victim, victim.name, 'Local', player, null); // client prediction
+test('client nonlethal hit: seeing the contact decides nothing, the host confirmation presents exactly once, 0 feed rows', () => {
+    const { game, victim, counts } = dedupeHarness();
+    game.handleHit(victim); // the ball drawn on this screen touches the body
+    assert.equal(victim.hp, 100, 'only the host takes HP');
+    assert.equal(counts.damage, 0);
     game.applyPlayerHit(hostPacket(victim, { dmg: 25, lethal: false })); // host confirmation
     assert.equal(counts.damage, 1);
     assert.deepEqual(counts.markers, ['hit']);
@@ -416,10 +420,10 @@ test('client nonlethal hit: prediction + host confirmation present exactly once,
 });
 
 test('client lethal hit: one number, one kill marker, one burst, one feed row, one knockout', () => {
-    const { game, victim, player, counts } = dedupeHarness();
+    const { game, victim, counts } = dedupeHarness();
     victim.hp = 25;
-    game._doApplyHit(victim, victim.name, 'Local', player, null);
-    assert.equal(victim.alive, true, 'prediction never kills a remote body');
+    game.handleHit(victim);
+    assert.equal(victim.alive, true, 'a client never kills a body on its own');
     game.applyPlayerHit(hostPacket(victim, { dmg: 25, lethal: true }));
     assert.equal(counts.damage, 1);
     assert.deepEqual(counts.markers, ['kill']);
@@ -437,7 +441,7 @@ test('client lethal hit: one number, one kill marker, one burst, one feed row, o
     );
 });
 
-test('client confirmation without a prediction presents once; nonlethal→lethal upgrade still lands the kill', () => {
+test('client confirmation presents once; a nonlethal then a lethal confirmation still lands the kill', () => {
     const first = dedupeHarness();
     first.game.applyPlayerHit(hostPacket(first.victim, { dmg: 100, lethal: true }));
     assert.equal(first.counts.damage, 1);
@@ -446,7 +450,7 @@ test('client confirmation without a prediction presents once; nonlethal→lethal
     assert.equal(first.game.killFeed.length, 1);
 
     const upgrade = dedupeHarness();
-    upgrade.game._doApplyHit(upgrade.victim, upgrade.victim.name, 'Local', upgrade.player, null); // predicted nonlethal
+    upgrade.game.applyPlayerHit(hostPacket(upgrade.victim, { dmg: 25, lethal: false }));
     upgrade.game.applyPlayerHit(hostPacket(upgrade.victim, { dmg: 100, lethal: true }));
     assert.equal(upgrade.counts.killBurst, 1, 'the host-decided kill is never swallowed');
     assert.equal(upgrade.game.killFeed.length, 1);

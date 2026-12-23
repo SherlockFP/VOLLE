@@ -136,7 +136,7 @@ test('#3 attack origin is pulled to the host-tracked pose within a latency allow
     assert.ok(out.x > 0 && out.x <= 3.2, `clamped origin ${out.x}`);
     clampAttackOrigin({ x: 50, y: 1.6, z: 0 }, { x: 0, y: 1.6, z: 0 }, 9999, out);
     assert.ok(out.x <= 7.2, 'ping allowance is capped');
-    assert.match(extractGameMethod('remoteAttack'), /clampAttackOrigin\(data, hostPose, data\.ping, attackPos\)/);
+    assert.match(extractGameMethod('remoteAttack'), /clampAttackOrigin\(data, hostPose, reportedPing, attackPos\)/);
 });
 
 test('#6 a remote player is locked to one skill per match round', () => {
@@ -325,6 +325,7 @@ test('#20 an entity left alive at 0 HP by burn/thorns is eliminated by the host 
         getAllTargets: () => [burnt, healthy],
         scoreboard: { recordDeath: name => deaths.push(name) },
         spawnDeathExplosion() {},
+        _killByEnvironment: compileGameMethod('_killByEnvironment'),
         _zoneTick: () => false,
         _checkTeamElimination: () => { checked++; return false; }
     }, 0.016);
@@ -390,7 +391,8 @@ test('#17 lethal grace follows predicted damage: low-HP victims get it, healthy 
             calcDamage: (await import('../js/characters.js')).calcDamage,
             missRampDamage: (await import('../js/characters.js')).missRampDamage, BASE_HIT_DAMAGE: 25, Math
         }),
-        _doApplyHit: (...args) => applied.push(args)
+        _doApplyHit: (...args) => applied.push(args),
+        _remoteRttMs: () => 0
     });
     handleHit.call(game, victimAt({ hp: 100, shield: 0, name: 'V' }));
     assert.equal(timers, 0, 'non-lethal hit on a healthy victim applies now');
@@ -398,6 +400,9 @@ test('#17 lethal grace follows predicted damage: low-HP victims get it, healthy 
     handleHit.call(game, victimAt({ hp: 20, shield: 0, name: 'V2' }));
     assert.equal(timers, 1, '25 damage vs 20 HP gets the grace window');
     assert.equal(applied.length, 1);
+    handleHit.call(game, victimAt({ hp: 100, shield: 0, name: 'V2b' }));
+    assert.equal(applied.length, 1, 'the same ball cannot hit a second body while the first is being settled');
+    game._pendingLethalHit = null;
     handleHit.call(game, victimAt({ hp: 20, shield: 30, name: 'V3' }));
     assert.equal(applied.length, 2, 'shield makes it survivable: no grace');
 });

@@ -167,6 +167,7 @@ test('migrated host re-registers the lobby and arms a keep-alive handoff', () =>
     };
     const install = compileAppMethod('_installMigratedHostHandlers', globals);
     const registered = [];
+    let rosterBroadcasts = 0;
     const app = {
         network: { connected: true, isHost: true, connections: new Map() },
         game: { mode: { name: 'Classic' } },
@@ -174,10 +175,12 @@ test('migrated host re-registers the lobby and arms a keep-alive handoff', () =>
         _lobbyName: 'Migrated Lobby',
         _lobbyCode: null,
         _lobbyKeepAlive: null,
-        _registerLobby(...args) { registered.push(args); }
+        _registerLobby(...args) { registered.push(args); },
+        broadcastLobbyState() { rosterBroadcasts++; }
     };
 
     install.call(app, 'new-host-room-code');
+    assert.equal(rosterBroadcasts, 1, 'guests hear the roster without the departed host');
 
     assert.equal(app._lobbyCode, 'new-host-room-code');
     assert.equal(registered.length, 1, 'new host registers its own lobby record immediately');
@@ -215,6 +218,7 @@ function baseSnapshotGame(overrides = {}) {
         _overtimeTimer: 0,
         _suddenDeathAnnounced: false,
         getHotPotatoSnapshot: () => null,
+        _vitalsSnapshot: () => null,
         botDifficulty: 'hard',
         currentBallAffix: null,
         _chaosModeIds: new Set(),
@@ -339,6 +343,8 @@ function makeLateJoinGame() {
         clearSplitBalls() {},
         chaosManager: { clear() {} },
         _clearAllPowerUps() {},
+        _resetRoundPressure() {},
+        applyVitals() {},
         currentBallAffix: null,
         applyChaosState(data) { calls.applyChaosState.push(data); }
     };

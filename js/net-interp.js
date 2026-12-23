@@ -260,6 +260,12 @@ export class RemoteInterp {
         return 'interp';
     }
 
+    // Pose at host time `timeMs` (a fresh object), or null when nothing was received.
+    at(timeMs) {
+        const pose = { x: 0, y: 0, z: 0, ry: 0 };
+        return this._sampleInto(timeMs, pose, 1) === 'empty' ? null : pose;
+    }
+
     targetDelay(fixedExtraMs = null) {
         const o = this.o;
         const extra = Number.isFinite(fixedExtraMs)

@@ -1090,7 +1090,8 @@ export class Player {
         tickSkillCooldowns(this, dt);
 
         // Guardian shield regen pasifi
-        if (this.passive === 'shield_regen') {
+        // (online guests: the host keeps their shield, Game._tickRemoteStatus)
+        if (this.passive === 'shield_regen' && (!this.game?.network?.connected || this.game.network.isHost)) {
             this._shieldRegenTimer = (this._shieldRegenTimer || 0) + dt;
             if (this._shieldRegenTimer >= 3) {
                 this._shieldRegenTimer = 0;

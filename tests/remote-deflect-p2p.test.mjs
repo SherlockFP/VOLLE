@@ -195,6 +195,7 @@ function hostAttackFixture({ queued = false, alive = true, ballActive = true } =
         _doApplyHit(target) { target.alive = false; target.hp = 0; ball.active = false; },
         // The modelled hit is lethal (it kills in _doApplyHit), so it earns the grace window.
         _hitDamage() { return { dmg: 100 }; },
+        _remoteRttMs: () => 0,
         getAimedEnemy: () => null,
         _claimOpeningOwner() {},
         _pushDeflectHistory() {},

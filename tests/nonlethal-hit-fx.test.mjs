@@ -29,8 +29,8 @@ test('local and P2P source paths gate death FX but retain normal hit feedback', 
     const local = game.slice(localStart, clientStart);
     const client = game.slice(clientStart, clientEnd);
 
-    assert.match(local, /const presentedLethal = isLethal && presentHit\s*\? this\._presentLethalImpact\(hitPos, hitTarget\.team, scorerName, name, this\.rallyCount\)/);
-    assert.match(local, /if \(presentHit && !isLethal\) \{\s*this\.juice\.hitBurst\(hitPos\);\s*this\.juice\.shockwave\(hitPos, 0xff8844\);\s*this\.juice\.hitStop\(35\);\s*this\.juice\.flash\(0\.22\);/);
+    assert.match(local, /const presentedLethal = isLethal\s*&& this\._presentLethalImpact\(hitPos, hitTarget\.team, scorerName, name, this\.rallyCount\)/);
+    assert.match(local, /if \(!isLethal\) \{\s*this\.juice\.hitBurst\(hitPos\);\s*this\.juice\.shockwave\(hitPos, 0xff8844\);\s*this\.juice\.hitStop\(35\);\s*this\.juice\.flash\(0\.22\);/);
     assert.equal((local.match(/tf2_scout_scream/g) || []).length, 1, 'local victim grunt must play once per hit');
 
     assert.match(client, /const presentedLethal = isLethal\s*\? this\._presentLethalImpact\(/);
@@ -46,7 +46,7 @@ test('local and P2P source paths gate death FX but retain normal hit feedback', 
     assert.match(presenter, /this\.audio\?\.playKillImpact\?\.\(\);/);
     assert.doesNotMatch(presenter, /playSfx\('tf2_explosion'|playExplosion\(/);
     // A lethal hit's impact replaces the ordinary hit bonk on both routes.
-    assert.match(local, /if \(presentHit && !isLethal\) this\.audio\.playHit\(hitPos\);/);
+    assert.match(local, /if \(!isLethal\) this\.audio\.playHit\(hitPos\);/);
     assert.match(client, /if \(!isLethal\) \{[\s\S]*?this\.audio\.playHit\(hitPos\);[\s\S]*?\n {12}\}/);
     // G6: the dead window.addKillFeed call is gone; the feed is Game._pushKillFeedRow.
     assert.doesNotMatch(game, /window\.addKillFeed/);

@@ -84,6 +84,7 @@ test('network round start advances once, applies host ball data, and never reque
     const game = {
         network: { isHost: false },
         player: { queuedForNextRound: false },
+        scoreboard: { roundNum: 1 }, // a scoreUpdate overtook this packet
         cancelPreGame: () => calls.cancel++,
         startRound: options => calls.starts.push(options),
         ui: { showCountdownGo: () => calls.go++ },
@@ -99,6 +100,7 @@ test('network round start advances once, applies host ball data, and never reque
     startRoundFromNetwork.call(game, packet);
 
     assert.equal(calls.cancel, 1);
+    assert.equal(game.scoreboard.roundNum, 0, 'startRound (stubbed) counts up to round 1, never past it');
     assert.deepEqual(JSON.parse(JSON.stringify(calls.starts)), [{ fromNetwork: true }]);
     assert.equal(calls.go, 1, 'the client presents GO only after the host roundStart');
     assert.deepEqual(calls.ball, [packet.ball]);
@@ -131,6 +133,7 @@ test('snapshot countdown duration is instance-safe for isolated consumers', () =
         _overtimeTimer: 0,
         _suddenDeathAnnounced: false,
         getHotPotatoSnapshot: () => null,
+        _vitalsSnapshot: () => null,
         botDifficulty: 'medium',
         currentBallAffix: null,
         _chaosModeIds: new Set(),
