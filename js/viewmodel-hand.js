@@ -221,7 +221,7 @@ export function buildViewmodelHand(armGroup, toon, teamColor) {
 
     return {
         sleeve, sleeveMat, wrist, handMesh, fingerGroup, thumb, knuckles,
-        gloveMat, accentMat, palmMat, glowMat, cuff,
+        gloveMat, accentMat, palmMat, glowMat, glowBand, cuff,
         gripScale: 1
     };
 }
@@ -244,6 +244,7 @@ export function applyGloveLook(hand, item, teamColor) {
     for (const plate of hand.knuckles) plate.visible = look.knuckles;
     hand.glowMat.color.set(look.accent);
     hand.glowMat.opacity = look.glow * 0.8;
+    hand.glowBand.visible = look.glow > 0;
     hand.look = look;
     return look;
 }

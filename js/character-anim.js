@@ -1,6 +1,6 @@
 // character-anim.js — bridges character-pose.js reducers to a RigHandle. No THREE.AnimationMixer.
 // ponytail: rig.applyPose her frame çağrılır, controller sade obje, 0 alloc hedefiyle blend/loop burada.
-import { createAnimatorState, stepAnimator, triggerAction, resolvePose } from './character-pose.js';
+import { createAnimatorState, neutralPose, stepAnimator, triggerAction, resolvePose } from './character-pose.js';
 
 const LOOP_STATES = Object.freeze(['emote', 'victory']);
 const clampDt = dt => Math.min(Math.max(Number(dt) || 0, 0), .25);
@@ -13,6 +13,8 @@ const clampDt = dt => Math.min(Math.max(Number(dt) || 0, 0), .25);
 export function createCharacterAnimator(rig, options = {}) {
     let controller = createAnimatorState(options.seed || 0);
     let loop = null;
+    // Poses are rebuilt every frame for every character: reuse them instead of feeding the GC.
+    const scratch = { target: neutralPose(), from: neutralPose(), params: {} };
 
     function update(dt, facts = {}) {
         const step = clampDt(dt);
@@ -31,7 +33,7 @@ export function createCharacterAnimator(rig, options = {}) {
         } else {
             controller = stepAnimator(controller, step, facts);
         }
-        const pose = resolvePose(controller, facts);
+        const pose = resolvePose(controller, facts, scratch);
         rig.applyPose?.(pose);
         return pose;
     }

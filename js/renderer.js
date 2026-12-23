@@ -333,21 +333,33 @@ export class Renderer {
                 vertexShader: outlineVertexShader,
                 fragmentShader: `
                     uniform float uPulse;
+                    uniform float uAlpha;
                     void main() {
-                        float alpha = 0.3 + 0.3 * uPulse;
+                        float alpha = uAlpha + 0.3 * uPulse;
                         gl_FragColor = vec4(1.0, 0.0, 0.0, alpha);
                     }
                 `,
-                uniforms: { outlineThickness: { value: 0.045 }, uPulse: { value: 0 } },
+                uniforms: { outlineThickness: { value: 0.045 }, uPulse: { value: 0 }, uAlpha: { value: 0.3 } },
                 side: THREE.BackSide,
                 transparent: true,
                 depthWrite: false
             });
-            const mesh = new THREE.Mesh(part.geometry, material);
+            const mesh = part.isSkinnedMesh
+                ? new THREE.SkinnedMesh(part.geometry, material)
+                : new THREE.Mesh(part.geometry, material);
             mesh.name = `target-outline:${part.name || 'part'}`;
             mesh.position.copy(part.position);
             mesh.rotation.copy(part.rotation);
-            mesh.scale.copy(part.scale).multiplyScalar(1.05);
+            mesh.scale.copy(part.scale);
+            if (part.isSkinnedMesh) {
+                // Whole batched character in one draw (js/mesh-batch.js): scaling it would lift it
+                // off its feet, so the silhouette comes from the thickness alone.
+                mesh.bind(part.skeleton, part.bindMatrix);
+                mesh.boundingSphere = part.boundingSphere;
+                material.uniforms.outlineThickness.value = 0.1;
+                // One hull instead of ~30 overlapping ones that added up to a solid red.
+                material.uniforms.uAlpha.value = 0.65;
+            } else mesh.scale.multiplyScalar(1.05);
             mesh.visible = false;
             (part.parent || group).add(mesh);
             materials.push(material);

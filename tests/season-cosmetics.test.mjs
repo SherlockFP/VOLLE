@@ -82,6 +82,7 @@ test('season headset and court bag keep distinct lightweight geometry and socket
         .replace("import * as THREE from 'three';", `import * as THREE from '${threeUrl}';`)
         .replace(/import \{[\s\S]*?\} from '\.\/character-rig\.js';/, `const HEAD_SIZE = 0.5; const HEAD_MESH_LOCAL_Y = 0.2; const HEAD_HALF_DEPTH = 0.25; const HIPS_WORLD_Y = 0.75; const HEAD_SOCKET_LOCAL_Y = 0.45; const FACE_SOCKET_LOCAL_Y = 0.2; const FACE_SOCKET_LOCAL_Z = -0.25;`)
         .replace("import { COSMETICS, normalizeWearableLoadout } from './cosmetic-catalog.js';", `const COSMETICS = ${JSON.stringify(COSMETICS)}; const normalizeWearableLoadout = value => Object.fromEntries(['cape', 'pet', 'shoes', 'aura', 'impact', 'hat', 'mask', 'wings', 'backpack', 'banner', 'trail', 'finisher', 'gloves'].map(type => [type, COSMETICS[value?.[type]]?.type === type ? value[type] : 'none']));`)
+        .replace("import { particleLayerFor } from './particle-layer.js';", 'const particleLayerFor = scene => scene;')
         .replace("import { disposeObject3D } from './weapon-models.js';", 'const disposeObject3D = object => object.traverse(child => { child.geometry?.dispose?.(); child.material?.dispose?.(); });')).toString('base64')}`;
     const THREE = await import(threeUrl);
     const { applyEntityCosmetics } = await import(modelUrl);

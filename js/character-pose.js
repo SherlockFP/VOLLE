@@ -32,6 +32,16 @@ export function neutralPose() {
     return pose;
 }
 
+function resetPose(pose) {
+    pose.offsetY = 0;
+    pose.lean = 0;
+    for (let index = 0; index < JOINTS.length; index++) {
+        const joint = pose[JOINTS[index]];
+        joint.x = 0; joint.y = 0; joint.z = 0;
+    }
+    return pose;
+}
+
 export function isPoseState(value) {
     return POSE_STATES.includes(value);
 }
@@ -57,9 +67,10 @@ const swingLegs = (pose, phase, amount) => {
  * @param {string} state one of POSE_STATES
  * @param {number} time seconds (animation clock)
  * @param {object} params { speed, strafe, aim, progress, seed }
+ * @param {object} out pose object to overwrite (live characters reuse one every frame)
  */
-export function poseFor(state, time = 0, params = {}) {
-    const pose = neutralPose();
+export function poseFor(state, time = 0, params = {}, out = null) {
+    const pose = out ? resetPose(out) : neutralPose();
     // ponytail: faz periyodik — büyük saat değerini sarmak taşmayı (sin(Infinity)=NaN) önler.
     const t = num(time) % 1e5;
     const speed = clamp(num(params.speed), 0, 24);
@@ -223,12 +234,7 @@ export function poseFor(state, time = 0, params = {}) {
  * the dead entity's own animator no longer runs.
  */
 export function writeDeadPose(out, progress = 0) {
-    out.offsetY = 0;
-    out.lean = 0;
-    for (let index = 0; index < JOINTS.length; index++) {
-        const joint = out[JOINTS[index]];
-        joint.x = 0; joint.y = 0; joint.z = 0;
-    }
+    resetPose(out);
     const fall = clamp(num(progress) * 1.4, 0, 1);
     out.hips.x = -1.52 * fall;
     out.offsetY = -.72 * fall;
@@ -240,9 +246,8 @@ export function writeDeadPose(out, progress = 0) {
 }
 
 /** Linear blend of two poses; amount 0 → from, 1 → to. */
-export function blendPose(from, to, amount) {
+export function blendPose(from, to, amount, out = neutralPose()) {
     const ratio = clamp(num(amount), 0, 1);
-    const out = neutralPose();
     out.offsetY = num(from?.offsetY) + (num(to?.offsetY) - num(from?.offsetY)) * ratio;
     out.lean = num(from?.lean) + (num(to?.lean) - num(from?.lean)) * ratio;
     for (const joint of JOINTS) {
@@ -348,16 +353,21 @@ export function createAnimatorState(seed = 0) {
     };
 }
 
-/** Final pose for a controller state, with cross-fade from the previous state. */
-export function resolvePose(controller, facts = {}) {
+/**
+ * Final pose for a controller state, with cross-fade from the previous state.
+ * `scratch` ({ target, from, params }) makes it allocation-free: the returned pose is
+ * then scratch.target and only valid until the next call.
+ */
+export function resolvePose(controller, facts = {}, scratch = {}) {
     const state = controller?.state || 'idle';
-    const target = poseFor(state, num(controller?.time), {
-        ...facts, progress: num(controller?.progress), seed: num(controller?.seed)
-    });
+    const params = scratch.params || {};
+    Object.assign(params, facts);
+    params.progress = num(controller?.progress);
+    params.seed = num(controller?.seed);
+    const target = poseFor(state, num(controller?.time), params, scratch.target);
     const blend = clamp(num(controller?.blend, 1), 0, 1);
     if (blend >= 1 || !controller?.previousState || controller.previousState === state) return target;
-    const from = poseFor(controller.previousState, num(controller.time), {
-        ...facts, progress: 1, seed: num(controller?.seed)
-    });
-    return blendPose(from, target, blend);
+    params.progress = 1;
+    const from = poseFor(controller.previousState, num(controller.time), params, scratch.from);
+    return blendPose(from, target, blend, target);
 }

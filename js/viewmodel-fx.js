@@ -39,11 +39,18 @@ export function trailStrength(action, progress) {
 }
 
 const RIM_VERTEX = `
+#include <common>
+#include <skinning_pars_vertex>
 varying vec3 vNormal;
 varying vec3 vView;
 void main() {
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vNormal = normalize(normalMatrix * normal);
+    vec3 transformed = position;
+    vec3 objectNormal = normal;
+    #include <skinbase_vertex>
+    #include <skinnormal_vertex>
+    #include <skinning_vertex>
+    vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
+    vNormal = normalize(normalMatrix * objectNormal);
     vView = normalize(-mv.xyz);
     gl_Position = projectionMatrix * mv;
 }`;

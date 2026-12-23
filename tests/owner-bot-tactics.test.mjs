@@ -130,17 +130,14 @@ test('a committed deflect does not detour or gain extra movement near cover', ()
     assert.deepEqual(bot.position, before);
 });
 
-test('removing a bot releases its owned name, avatar and HP sprite resources exactly once', () => {
+test('removing a bot releases its owned nameplate resources exactly once', () => {
     const bot = fixture();
     const calls = [];
-    for (const name of ['nameSprite', 'avatarSprite', 'hpBar']) {
-        bot[name] = { material: { map: { dispose: () => calls.push(`${name}:texture`) }, dispose: () => calls.push(`${name}:material`) } };
-    }
+    bot.nameplate = { material: { map: { dispose: () => calls.push('texture') }, dispose: () => calls.push('material') } };
     bot.scene = { remove() {} };
     bot.remove();
     bot.remove();
-    assert.equal(calls.length, 6);
-    assert.equal(new Set(calls).size, 6);
+    assert.deepEqual(calls, ['texture', 'material']);
 });
 
 test('an overlapping spawn recovers to free space without leaving the arena', () => {
