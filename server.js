@@ -14,6 +14,7 @@ const { RequestLimiter } = require('./server/request-limiter');
 const { buildRtcConfigWithProviders } = require('./server/rtc-config');
 const { LobbyGuestSessions, isGuestToken } = require('./server/lobby-guest');
 const { LobbyRelay } = require('./server/lobby-relay');
+const { HubServer } = require('./server/hub-room');
 const { acceptUpgrade } = require('./server/ws');
 const { GEM_PRICES, PaymentLedger, publicPackCatalog, verifyPaymentEvent } = require('./server/payment-ledger');
 const { createCheckoutSession, paymentEventFromStripe, readRawBody, stripeConfig, verifyStripeSignature } = require('./server/stripe');
@@ -204,10 +205,6 @@ const LOBBY_SPORTS = Object.freeze({
     })
 });
 const HOSTABLE_LOBBY_SPORTS = new Set(['dodgeball']);
-const socialHubs = new Map(); // code -> { code, mapId, mapName, hostName, players, updatedAt }
-const SOCIAL_HUB_MAP_NAMES = Object.freeze({
-    plaza: 'VOLLE City'
-});
 matchAuthority = new MatchAuthority(profiles, { getLobby: code => lobbies.get(code) || null });
 const partyStore = new PartyStore({
     isAccountAvailable: accountId => presence.isAccountAvailable(accountId),
@@ -230,9 +227,6 @@ function pruneLobbies() {
             lobbies.delete(code);
             partyStore.clearLobbyTargetByCode(code);
         }
-    }
-    for (const [code, hub] of socialHubs) {
-        if (now - (hub.lastSeen ?? hub.updatedAt) > LOBBY_TTL) socialHubs.delete(code);
     }
 }
 
@@ -1290,44 +1284,9 @@ async function handleRequest(req, res) {
         return;
     }
 
-    // --- Social Hub registry: separate from competitive lobbies. ---
+    // --- VOLLE City population (rooms live in server/hub-room.js, joined over /api/hub). ---
     if (urlPath === '/api/social-hubs' && req.method === 'GET') {
-        pruneLobbies();
-        sendJson(res, [...socialHubs.values()].map(publicLobby));
-        return;
-    }
-    if (urlPath === '/api/social-hubs' && req.method === 'POST') {
-        if (!allowRequest(req, res, 'lobbyWrite')) return;
-        const b = await readBody(req);
-        const auth = requireAuth(req, res, b);
-        if (!auth) return;
-        const mapId = String(b.mapId || '').toLowerCase();
-        const mapName = Object.hasOwn(SOCIAL_HUB_MAP_NAMES, mapId) ? SOCIAL_HUB_MAP_NAMES[mapId] : '';
-        if (!b.code || !mapName) {
-            sendJson(res, { error: 'valid code and mapId required' }, 400);
-            return;
-        }
-        socialHubs.set(b.code, normalizeLobbyRecord({
-            code: b.code,
-            mapId,
-            mapName,
-            hostName: auth.account.username,
-            ownerAccountId: auth.account.id,
-            players: Math.max(1, Math.min(32, Number(b.players) || 1))
-        }, Date.now()));
-        sendJson(res, { ok: true });
-        return;
-    }
-    if (urlPath.startsWith('/api/social-hubs/') && (req.method === 'DELETE' || req.method === 'POST')) {
-        if (!allowRequest(req, res, 'lobbyWrite')) return;
-        const b = req.method === 'POST' ? await readBody(req, 1024) : null;
-        const auth = requireAuth(req, res, b);
-        if (!auth) return;
-        const code = decodeURIComponent(urlPath.split('/').pop());
-        const hub = socialHubs.get(code);
-        if (!hub || hub.ownerAccountId !== auth.account.id) { sendJson(res, { error: 'hub unavailable' }, 404); return; }
-        socialHubs.delete(code);
-        sendJson(res, { ok: true });
+        sendJson(res, [{ mapId: 'plaza', mapName: 'VOLLE City', players: hubServer?.playerCount() || 0 }]);
         return;
     }
     // sendBeacon can only POST — used by the client's beforeunload to close a lobby.
@@ -1399,15 +1358,27 @@ const lobbyRelay = LOBBY_RELAY_ENABLED ? new LobbyRelay({
         return lobbies.get(code) || null;
     }
 }) : null;
+// VOLLE City presence rooms share the WebSocket switch (LOBBY_RELAY=0: solo city).
+const hubServer = LOBBY_RELAY_ENABLED ? new HubServer({
+    resolveAuth: resolveLobbyToken,
+    getLobby: code => {
+        pruneLobbies();
+        return lobbies.get(code) || null;
+    },
+    addFriend: (senderId, recipientId) => social.createFriendRequest(senderId, social.getMe(recipientId)?.account.friendTag).state || 'unavailable'
+}) : null;
 server.on('upgrade', (req, socket, head) => {
     const urlPath = String(req.url || '').split('?')[0];
-    if (urlPath !== '/api/relay' || !lobbyRelay) {
+    if ((urlPath !== '/api/relay' && urlPath !== '/api/hub') || !lobbyRelay) {
         try { socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n'); } catch {}
         return;
     }
     socket.on('error', () => {});
-    const ws = acceptUpgrade(req, socket, head, { maxMessageBytes: 1024 * 1024 });
-    if (ws) lobbyRelay.handle(ws, requestIdentity(req));
+    const toHub = urlPath === '/api/hub';
+    const ws = acceptUpgrade(req, socket, head, { maxMessageBytes: toHub ? 2048 : 1024 * 1024 });
+    if (!ws) return;
+    if (toHub) hubServer.handle(ws);
+    else lobbyRelay.handle(ws, requestIdentity(req));
 });
 
 let storesClosed = false;
@@ -1415,6 +1386,7 @@ server.on('close', () => {
     if (storesClosed) return;
     storesClosed = true;
     try { lobbyRelay?.close(); } catch {}
+    try { hubServer?.close(); } catch {}
     try { social.close(); } catch {}
     try { accounts.close(); } catch {}
 });

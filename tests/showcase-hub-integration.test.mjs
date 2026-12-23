@@ -54,7 +54,7 @@ test('social runtimes use local allowlisted maps and obsolete assets stay remove
     const paths = ['js/main.js', 'js/social-lobby.js', 'server.js', 'index.html', 'css/polish.css'];
     const runtime = paths.map(read).join('\n');
     assert.doesNotMatch(runtime, /\bisland\b/i);
-    assert.match(read('server.js'), /plaza: 'VOLLE City'/);
+    assert.match(read('server.js'), /mapId: 'plaza', mapName: 'VOLLE City'/);
     for (const retired of ['estate', 'skyline', 'harbor']) {
         assert.doesNotMatch(read('server.js'), new RegExp(`\\b${retired}\\b`), `retired hub map "${retired}" still allowlisted`);
     }
@@ -88,7 +88,7 @@ test('leaving the social hub restores its renderer overrides before clearing hub
     assert.doesNotMatch(sidebar, /_hubVisualState\.sunIntensity|_hubVisualState\.exposure/);
 });
 
-test('social hub API accepts each current map and rejects the retired map id', async t => {
+test('a guest token opens the city room over WebSocket and the population is public', async t => {
     const port = 24000 + (process.pid % 10000);
     const dataDir = mkdtempSync(path.join(tmpdir(), 'warrball-showcase-hub-'));
     const child = spawn(process.execPath, ['server.js'], {
@@ -103,46 +103,29 @@ test('social hub API accepts each current map and rejects the retired map id', a
         }
         rmSync(dataDir, { recursive: true, force: true });
     });
-    const endpoint = `http://127.0.0.1:${port}/api/social-hubs`;
+    const base = `http://127.0.0.1:${port}`;
+    const population = async () => (await fetch(`${base}/api/social-hubs`)).json();
     let ready = false;
-    for (let attempt = 0; attempt < 40; attempt++) {
-        try {
-            const response = await fetch(endpoint);
-            if (response.ok) { ready = true; break; }
-        } catch {}
-        await delay(25);
+    for (let attempt = 0; attempt < 200 && !ready; attempt++) {
+        ready = await population().then(() => true, () => false);
+        if (!ready) await delay(25);
     }
     assert.equal(ready, true, 'social hub server did not become ready');
+    assert.deepEqual(await population(), [{ mapId: 'plaza', mapName: 'VOLLE City', players: 0 }]);
 
-    const registration = await fetch(`http://127.0.0.1:${port}/api/account/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: `Hub${process.pid}`, email: `hub${process.pid}@example.com`, password: 'test-password-123' })
+    const { guestToken, name } = await (await fetch(`${base}/api/lobbies/guest-session`, { method: 'POST', body: '{}' })).json();
+    const open = token => new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/api/hub`);
+        ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', token }));
+        ws.onmessage = event => resolve({ ws, message: JSON.parse(event.data) });
+        ws.onclose = event => reject(new Error(event.reason));
     });
-    assert.equal(registration.status, 201);
-    const { sessionToken } = await registration.json();
-    assert.equal(typeof sessionToken, 'string');
-
-    const post = (mapId, code = `QA${process.pid}`) => fetch(endpoint, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${sessionToken}`
-        },
-        body: JSON.stringify({ code, mapId, hostName: 'QA', players: 1 })
-    });
-    for (const [index, mapId] of ['plaza'].entries()) {
-        const response = await post(mapId, `QA${process.pid}${index}`);
-        assert.equal(response.status, 200);
-        assert.equal((await response.json()).ok, true);
+    const { ws, message } = await open(guestToken);
+    assert.deepEqual([message.t, message.name, message.players], ['welcome', name, []]);
+    assert.equal((await population())[0].players, 1);
+    await assert.rejects(open('forged'), /unauthorized/);
+    ws.close();
+    for (const method of ['POST', 'DELETE']) {
+        assert.equal((await fetch(`${base}/api/social-hubs`, { method, body: '{}' })).status, 404, 'players no longer register rooms');
     }
-    const rooms = await (await fetch(endpoint)).json();
-    assert.deepEqual(rooms.filter(room => room.code.startsWith(`QA${process.pid}`)).map(room => [room.mapId, room.mapName]), [
-        ['plaza', 'VOLLE City']
-    ]);
-    for (const retired of ['island', 'estate', 'skyline', 'harbor']) {
-        assert.equal((await post(retired)).status, 400, `retired map id "${retired}" must be rejected`);
-    }
-    const prototypeKey = await post('__proto__');
-    assert.equal(prototypeKey.status, 400);
 });

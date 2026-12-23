@@ -61,6 +61,8 @@ import { CHARACTERS } from './characters.js';
 import { appendClanMessage, createClan, listClans } from './social.js';
 import { account } from './account.js';
 import { SOCIAL_HUB_MAPS, SOCIAL_HUB_MAP_ID, SOCIAL_HUB_SPOTS, SocialLobby, getSocialLobbyMapState } from './social-lobby.js';
+import { HubLink } from './hub-link.js';
+import { isEmoteId } from './emotes.js';
 import { Leaderboard } from './leaderboard.js';
 import { applyUiPreferences, loadUiPreferences, normalizeTheme, normalizeUiScale } from './ui-theme.js';
 import { initSettingsTabs, initThemeSwatches, initSettingsExtras, shouldRenderFrame } from './settings-controller.js';
@@ -450,6 +452,8 @@ class App {
             onAction: action => this._runSocialHubAction(action),
             onHud: state => this._renderSocialHubPrompt(state),
             onToast: text => this.ui.showMessage?.(text, 3200),
+            onRallyHit: ry => this._hubLink?.send({ t: 'hit', ry }),
+            onScore: (k, v) => this._hubLink?.send({ t: 'best', k, v }),
             // Score-only city records (personal bests, stars, hunt streak); no currency.
             records: {
                 load: () => this.store.get('hubRecords') || {},
@@ -457,9 +461,6 @@ class App {
             },
             fetchLeaderboard: () => Leaderboard.fetchBoard('ranked', { limit: 5, around: false })
         });
-        this._socialRemoteSeen = new Map();
-        this.network.onSocialPresence = data => this._receiveSocialPresence(data);
-        this.network.onSocialChat = data => this._receiveSocialChat(data);
         this.network.onPartyReady = data => {
             this.party = setPartyReady(this.party, data.name, data.ready);
             this._saveSocialProfile();
@@ -781,9 +782,11 @@ class App {
                 }
                 if (e.code === 'KeyY' || e.code === 'Enter') {
                     e.preventDefault();
-                    document.getElementById('social-lobby-chat')?.classList.remove('hidden');
-                    this.player.unlock();
-                    document.getElementById('social-lobby-chat-input')?.focus();
+                    this._openSocialLobbyChat();
+                }
+                if (e.code === 'KeyJ' && this._hubCall) {
+                    e.preventDefault();
+                    void this._joinHubCall();
                 }
             }
         }, { signal: this._mainAbort.signal, capture: true });
@@ -1189,7 +1192,6 @@ class App {
 
     _canFollowPartyLobby() {
         return PARTY_FOLLOW_SCREENS.has(document.body.dataset.screen)
-            && !this._socialHubCode
             && !this.network?.connected;
     }
 
@@ -1305,10 +1307,7 @@ class App {
 
     async _logout() {
         this._closePartyInviteDialog();
-        if (this._socialHubCode) {
-            await this._socialHubApi(`/api/social-hubs/${encodeURIComponent(this._socialHubCode)}`, { method: 'DELETE' });
-            this._socialHubCode = null;
-        }
+        this._leaveSocialLobby();
         if (this._lobbyCode && this.network?.isHost) await this._unregisterLobby(this._lobbyCode);
         this._lobbyCode = null;
         this._stopHostCheckpointLifecycle();
@@ -2520,14 +2519,15 @@ class App {
         bind('btn-profile-back', () => this.ui.hideProfile());
         bind('btn-ranked-play', () => this._startRankedQueue());
         bind('ranked-queue-cancel', () => this._cancelRankedQueue());
-        bind('btn-social', () => this._openSocialHubBrowser());
-        bind('btn-social-lobby', () => this._openSocialHubBrowser());
-        bind('social-hub-browser-close', () => this._closeSocialHubBrowser());
-        bind('social-hub-browser-refresh', () => this._refreshSocialHubList());
+        bind('btn-social', () => this._joinSocialHubRoom());
+        bind('btn-social-lobby', () => this._joinSocialHubRoom());
         bind('social-lobby-exit', () => this._exitSocialLobby());
         bind('social-lobby-interact', () => this.socialLobby.interact());
         bind('social-lobby-photo', () => this._togglePhotoMode());
-        bind('social-lobby-inspect', () => this._inspectNearestSocialPlayer());
+        bind('social-lobby-friend', () => this._befriendNearestSocialPlayer());
+        bind('social-lobby-emote', () => this.openEmoteWheel());
+        bind('social-lobby-chat-open', () => this._openSocialLobbyChat());
+        bind('social-lobby-call', () => this._joinHubCall());
         bind('social-lobby-chat-send', () => this._sendSocialLobbyChat());
         document.getElementById('social-lobby-chat-input')?.addEventListener('keydown', event => {
             if (event.key === 'Enter') {
@@ -2537,6 +2537,7 @@ class App {
             } else if (event.key === 'Escape') {
                 event.stopPropagation();
                 event.currentTarget.blur();
+                document.getElementById('social-lobby-chat')?.classList.add('hidden');
                 this.player.lock();
             }
         });
@@ -2573,13 +2574,6 @@ class App {
         bind('btn-menu-squad-center', openSocialCenter);
         bind('profile-logout', () => this._logout());
         bind('btn-social-center-back', () => {
-            if (this._socialInspectReturnToHub && this.socialLobby.active) {
-                this._socialInspectReturnToHub = false;
-                this.ui.hideAll();
-                document.getElementById('social-lobby-hud')?.classList.remove('hidden');
-                this.player.lock();
-                return;
-            }
             this.ui.showScreen('mainMenu');
         });
         bind('community-friend-tag', async () => {
@@ -4530,12 +4524,6 @@ updateCSLobbyInfo();
         }
     }
 
-    _socialHubApi(path, options = {}) {
-        const headers = { ...(options.headers || {}) };
-        if (account.getToken()) headers.Authorization = `Bearer ${account.getToken()}`;
-        return fetch(path, { ...options, headers }).then(response => response.json()).catch(() => ({}));
-    }
-
     _tryVoicePing([sound, message]) {
         const now = performance.now();
         this._voicePingAttempts = this._voicePingAttempts.filter(at => now - at < 60_000);
@@ -4554,107 +4542,124 @@ updateCSLobbyInfo();
         return true;
     }
 
-    async _openSocialHubBrowser() {
-        const browser = document.getElementById('social-hub-browser');
-        if (!browser) return;
-        this.player.unlock();
-        browser.classList.remove('hidden');
-        await this._refreshSocialHubList();
-        clearInterval(this._socialHubRefreshTimer);
-        this._socialHubRefreshTimer = setInterval(() => this._refreshSocialHubList(), 8000);
-    }
-
-    _closeSocialHubBrowser() {
-        clearInterval(this._socialHubRefreshTimer);
-        this._socialHubRefreshTimer = null;
-        document.getElementById('social-hub-browser')?.classList.add('hidden');
-    }
-
-    async _refreshSocialHubList() {
-        const response = await this._socialHubApi('/api/social-hubs');
-        const active = Array.isArray(response) ? response : [];
-        const container = document.getElementById('social-hub-room-list');
-        if (!container) return;
-        const byMap = new Map(active.map(room => [room.mapId, room]));
-        container.replaceChildren(...Object.values(SOCIAL_HUB_MAPS).map(map => {
-            const room = byMap.get(map.id) || null;
-            const card = document.createElement('article');
-            card.className = `social-hub-room ${map.id}`;
-            const meta = document.createElement('div');
-            meta.className = 'social-hub-room-meta';
-            meta.innerHTML = `<span>${room ? 'ACTIVE ROOM' : 'OPEN WORLD'}</span><span>${room?.players || 0} ONLINE</span>`;
-            const title = document.createElement('h3');
-            title.textContent = map.name;
-            const copy = document.createElement('p');
-            copy.textContent = room ? `${room.hostName}'s public ${map.name} room is ready.` : `No one is here yet. Open the first ${map.name} room.`;
-            const join = document.createElement('button');
-            join.type = 'button';
-            join.className = 'social-hub-room-enter';
-            join.textContent = room ? 'Join room' : `Open ${map.name}`;
-            join.addEventListener('click', () => this._joinSocialHubRoom(map.id, room?.code));
-            card.append(meta, title, copy, join);
-            return card;
-        }));
-    }
-
-    async _registerSocialHub(code) {
-        if (!code || !this._socialHubMapId) return;
-        await this._socialHubApi('/api/social-hubs', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code, mapId: this._socialHubMapId, hostName: this.game.playerName, players: this.network.connections.size + 1 })
-        });
-    }
-
-    _setupSocialHubHost(code) {
-        this.network.onPlayerJoin = (name, playerId, avatar, peerId) => {
-            this.network.broadcast({ type: 'newPeer', playerId, peerId, name });
-            this._registerSocialHub(code);
-            this._appendSocialLobbyChat('VOLLE', `${name} entered the hub.`, true);
-        };
-        this.network.onPlayerLeave = playerId => {
-            this.socialLobby.removeRemoteVisitor(playerId);
-            this._registerSocialHub(code);
-        };
-        this._socialHubKeepAlive = setInterval(() => {
-            if (this.network.connected && this.network.isHost) this._registerSocialHub(code);
-        }, 12000);
-    }
-
-    async _joinSocialHubRoom(mapId, roomCode) {
+    // The city is one always-open server room (server/hub-room.js): walk in at
+    // once, people appear when the link answers, and it stays a solo city offline.
+    async _joinSocialHubRoom(mapId = SOCIAL_HUB_MAP_ID) {
         const map = SOCIAL_HUB_MAPS[mapId];
-        if (!map) return;
-        const name = document.getElementById('player-name-input')?.value?.trim() || this.store.get('playerName') || 'Player';
-        this.game.playerName = name;
-        this.network.playerName = name;
-        this._socialHubMapId = mapId;
-        this._closeSocialHubBrowser();
-        // Guests and players whose P2P room cannot open still get the city, solo.
-        let online = !this._guest && account.isLoggedIn?.() === true;
-        if (online) {
-            try {
-                if (roomCode) {
-                    this.network.onHostLeft = () => {
-                        if (this.socialLobby.active) this._exitSocialLobby();
-                        this.ui.showMessage?.('Social Hub host left.', 2500);
-                    };
-                    await this.network.joinGame(roomCode, name);
-                } else {
-                    const code = await this.network.hostGame(name);
-                    this._socialHubCode = code;
-                    this._setupSocialHubHost(code);
-                    await this._registerSocialHub(code);
-                }
-            } catch (error) {
-                online = false;
-                this._socialHubCode = null;
-                this.network.disconnect();
+        if (!map || this._hubLink || this.socialLobby.active) return;
+        const look = `${this.store.get('selectedChar')}${this.store.get('playerName')}`;
+        const link = this._hubLink = new HubLink({
+            getToken: () => this._lobbyAuthToken(),
+            skin: [...look].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4,
+            onMessage: message => this._receiveHubMessage(message),
+            onState: online => {
+                if (!online) { this.socialLobby.setOnline(null); this._setHubCall(null); }
+                this._renderHubStatus();
             }
-        }
-        await this._showMatchLoading(950, { name: map.name, modeName: online ? 'Social Hub' : 'Solo City' });
-        this._enterSocialLobby(mapId, { solo: !online });
+        });
+        await this._showMatchLoading(950, { name: map.name, modeName: 'Social Hub' });
+        if (this._hubLink !== link) return;
+        this._enterSocialLobby(mapId);
+        await link.connect();
+        this._renderHubStatus();
     }
 
-    _enterSocialLobby(mapId = this._socialHubMapId || SOCIAL_HUB_MAP_ID, { autoLock = true, solo = false } = {}) {
+    _renderHubStatus() {
+        const status = document.getElementById('social-lobby-status');
+        if (!status || !this.socialLobby.active) return;
+        const others = this.socialLobby.visitors.size - 1; // minus the coach
+        status.textContent = !this._hubLink?.online ? 'Solo city, connecting...'
+            : others ? `${others} other player${others === 1 ? '' : 's'} here` : 'Quiet now. Try the Rally Court';
+    }
+
+    _receiveHubMessage(m) {
+        const city = this.socialLobby;
+        if (!city.active) return;
+        switch (m.t) {
+            case 'welcome':
+                city.setOnline(m.id, m);
+                this._hubName = m.name; // guests are shown under their lobby guest name
+                for (const player of m.players) city.setVisitor(player.id, player);
+                this._setHubCall(m.call);
+                this._appendSocialLobbyChat('CITY', m.players.length
+                    ? `Welcome! ${m.players.length === 1 ? `${m.players[0].name} is` : `${m.players.length} players are`} here.`
+                    : 'Welcome! Coach Volli is on the Rally Court, right of the avenue.', true);
+                break;
+            case 'join':
+                city.setVisitor(m.id, m);
+                this._appendSocialLobbyChat('CITY', `${m.name} arrived.`, true);
+                break;
+            case 'leave': city.removeVisitor(m.id); break;
+            case 's':
+                for (const [id, ...p] of m.s) if (city.visitors.has(id)) city.setVisitor(id, { p });
+                return;
+            case 'c': {
+                const group = city.visitors.get(m.id)?.group;
+                if (group) this.game.showSpeechBubble({ name: m.id, position: group.position }, m.m);
+                this.audio.playChat?.();
+                this._appendSocialLobbyChat(m.name, m.m);
+                return;
+            }
+            case 'e': {
+                const group = isEmoteId(m.e) ? city.playEmote(m.id, m.e) : null;
+                if (group) this.game.emotes.show(group, m.e);
+                return;
+            }
+            case 'r':
+                city.setRally(m);
+                if (!m.over) this.audio.playBounce?.();
+                else if (city.isOnCourt()) this.ui.showMessage?.(m.n ? `Rally over: ${m.n} hit${m.n === 1 ? '' : 's'}` : 'Dropped! Serve again.', 1800);
+                return;
+            case 'best': {
+                city.setCityBests(m.bests);
+                const [place, unit] = { gallery: ['Target Gallery', ' pts'], rooftop: ['Rooftop Run', ' s'], rally: ['Rally Court', ' hits'] }[m.k];
+                this._appendSocialLobbyChat('CITY', `${m.name}: ${m.v}${unit} at the ${place}${m.record ? ', best today!' : ''}`, true);
+                return;
+            }
+            case 'call': this._setHubCall(m.call); return;
+            case 'friend':
+                this.ui.showMessage?.({
+                    pending: `Friend request sent to ${m.name}`,
+                    incoming_pending: `${m.name} already sent you a request. Accept it in Friends`,
+                    friends: `${m.name} is already your friend`,
+                    guest: 'Both players need an account to be friends'
+                }[m.state] || 'Friend requests are unavailable right now', 2400);
+                return;
+            default: return;
+        }
+        this._renderHubStatus();
+    }
+
+    // An open "come and play" call: { code, name } of the lobby a citizen hosts.
+    _setHubCall(call) {
+        clearTimeout(this._hubCallTimer);
+        this._hubCall = call || null;
+        this.socialLobby.setCall(this._hubCall);
+        const button = document.getElementById('social-lobby-call');
+        button?.classList.toggle('hidden', !call);
+        if (!call) return;
+        if (button) button.querySelector('span').textContent = `Join ${call.name}'s match`;
+        this._appendSocialLobbyChat('CITY', `${call.name} is starting a match.`, true);
+        this._hubCallTimer = setTimeout(() => this._setHubCall(null), 120000);
+    }
+
+    async _joinHubCall() {
+        const call = this._hubCall;
+        if (!call) return;
+        this._exitSocialLobby();
+        await this._quickJoin(call.code);
+    }
+
+    // Arena Gate with company: open a lobby, then invite the whole city to it.
+    async _hostFromHub() {
+        const link = this._hubLink;
+        this._hubLink = null; // the room link outlives the visit until the call is out
+        this._exitSocialLobby();
+        if (await this._doHostGame() && this._lobbyCode) link?.send({ t: 'call', code: this._lobbyCode });
+        link?.close();
+    }
+
+    _enterSocialLobby(mapId = SOCIAL_HUB_MAP_ID, { autoLock = true } = {}) {
         if (this.socialLobby.active) return;
         this._longJumpTrack = null;
         const name = document.getElementById('player-name-input')?.value?.trim()
@@ -4674,11 +4679,11 @@ updateCSLobbyInfo();
         };
         if (this.renderer.sun) this.renderer.sun.intensity = 1.25;
         this.renderer.renderer.toneMappingExposure = 0.95;
-        this.renderer.renderer.setClearColor(0xf0b48c);
+        this.renderer.renderer.setClearColor(0xf2a27a);
         this.renderer.setHubPerformance?.(true);
         // Evening haze matching the sky horizon: depth for the skyline.
         if (this.renderer.scene.fog) {
-            this.renderer.scene.fog.color.set(0xe9b28f);
+            this.renderer.scene.fog.color.set(0xe8967c);
             this.renderer.scene.fog.near = 90;
             this.renderer.scene.fog.far = 330;
         }
@@ -4695,28 +4700,21 @@ updateCSLobbyInfo();
         if (mapTitle) mapTitle.innerHTML = `<svg class="ui-icon" aria-hidden="true"><use href="#i-map"></use></svg> ${map.name.toUpperCase()} MAP`;
         const mapCredit = document.getElementById('social-lobby-map-credit');
         if (mapCredit) mapCredit.textContent = map.credit;
-        this.socialLobby.loadAssets().then(() => {
-            if (!this.socialLobby.active || !status) return;
-            status.textContent = solo ? `${map.name} - solo (offline)` : `${map.name} - public room active`;
-        });
-        this._appendSocialLobbyChat('VOLLE', solo
-            ? `Welcome to ${map.name}. You are exploring solo; sign in with a connection to meet other players.`
-            : `Welcome to ${map.name}. Explore and chat with the room.`, true);
+        void this.socialLobby.loadAssets().then(() => this._renderHubStatus());
         if (autoLock) this.player.lock();
     }
 
     _leaveSocialLobby() {
         if (!this.socialLobby.active) return;
-        clearInterval(this._socialHubKeepAlive);
-        this._socialHubKeepAlive = null;
-        if (this._socialHubCode) this._socialHubApi(`/api/social-hubs/${encodeURIComponent(this._socialHubCode)}`, { method: 'DELETE' });
-        this._socialHubCode = null;
-        this._socialHubMapId = null;
-        if (this.network.connected) this.network.closeLobby();
+        this._hubLink?.close();
+        this._hubLink = null;
+        this._setHubCall(null);
         this._longJumpTrack = null;
         this.socialLobby.exit();
-        for (const id of this._socialRemoteSeen.keys()) this.socialLobby.removeRemoteVisitor(id);
-        this._socialRemoteSeen.clear();
+        this.game.emotes.reset();
+        this.game.updateChatBubbles(Infinity);
+        document.getElementById('social-lobby-feed')?.replaceChildren();
+        document.getElementById('social-lobby-chat')?.classList.add('hidden');
         document.getElementById('social-lobby-hud')?.classList.add('hidden');
         this._renderSocialHubPrompt(null);
         document.body.classList.remove('social-hub-active');
@@ -4751,6 +4749,8 @@ updateCSLobbyInfo();
     // City kiosks/portals leave the hub and open the same screen as the menu tab,
     // so guest gating and new-player locks still apply.
     _runSocialHubAction(action) {
+        if (action === 'play' && this._hubCall) { void this._joinHubCall(); return; }
+        if (action === 'play' && this.socialLobby.getPresence().length) { void this._hostFromHub(); return; }
         const target = { play: 'btn-play', shop: 'btn-shop', locker: 'btn-character', battlepass: 'btn-battlepass', leaderboard: 'btn-leaderboard', arcade: 'btn-practice' }[action];
         if (!target) return;
         this._exitSocialLobby();
@@ -4768,6 +4768,7 @@ updateCSLobbyInfo();
             document.getElementById('social-lobby-interact-label').textContent = prompt.button;
             const key = document.getElementById('social-lobby-interact-key');
             if (key) key.textContent = prompt.key || 'E';
+            card.classList.toggle('is-hot', prompt.button === 'HIT!');
         }
         activity?.classList.toggle('hidden', !state?.activity);
         if (activity && state?.activity) activity.textContent = state.activity;
@@ -4882,25 +4883,6 @@ updateCSLobbyInfo();
         }
     }
 
-    _receiveSocialPresence(data) {
-        if (!this.socialLobby.active || data.playerId === this.network.playerId) return;
-        const modelIds = ['a', 'f', 'k', 'r'];
-        const modelIndex = Math.max(0, modelIds.indexOf(String(data.skin || '').replace('character-', '')));
-        this.socialLobby.setRemoteVisitor(data.playerId, {
-            name: data.name,
-            modelIndex,
-            position: data,
-            rotationY: data.ry
-        });
-        this._socialRemoteSeen.set(data.playerId, performance.now());
-        this._updateSocialPresence(this.socialLobby.getPresence());
-    }
-
-    _receiveSocialChat(data) {
-        if (!this.socialLobby.active || data.playerId === this.network.playerId) return;
-        this._appendSocialLobbyChat(data.name, data.text);
-    }
-
     _appendSocialLobbyChat(name, text, system = false) {
         const log = document.getElementById('social-lobby-chat-log');
         if (!log) return;
@@ -4913,16 +4895,29 @@ updateCSLobbyInfo();
         log.appendChild(row);
         while (log.children.length > 40) log.firstElementChild?.remove();
         log.scrollTop = log.scrollHeight;
+        // The panel is closed most of the time: the newest lines also float by.
+        const feed = document.getElementById('social-lobby-feed');
+        if (!feed) return;
+        const line = row.cloneNode(true);
+        feed.appendChild(line);
+        while (feed.children.length > 3) feed.firstElementChild?.remove();
+        setTimeout(() => line.remove(), 8000);
+    }
+
+    _openSocialLobbyChat() {
+        document.getElementById('social-lobby-chat')?.classList.remove('hidden');
+        this.player.unlock();
+        document.getElementById('social-lobby-chat-input')?.focus();
     }
 
     _sendSocialLobbyChat() {
         const input = document.getElementById('social-lobby-chat-input');
         const text = input?.value.trim();
-        if (!text) return;
+        if (text) {
+            this._appendSocialLobbyChat(this._hubName || this.game.playerName || 'Player', text);
+            this._hubLink?.send({ t: 'c', m: text });
+        }
         input.value = '';
-        const name = this.game.playerName || 'Player';
-        this._appendSocialLobbyChat(name, text);
-        this.network.sendSocialChat(text);
         input.blur();
         document.getElementById('social-lobby-chat')?.classList.add('hidden');
         this.player.lock();
@@ -5125,7 +5120,10 @@ updateCSLobbyInfo();
         this.game.emotes.onEmoteSelect = (emoteId) => {
             // Spectators emote from their seat; the host rate-limits and rebroadcasts.
             if (this.game.localSpectator) this.game.sendSpectatorEmote(emoteId);
-            else if (this.game.sendPlayerEmote(emoteId)) this.game.showEmote(this.player, emoteId);
+            else if (this.game.sendPlayerEmote(emoteId)) {
+                this.game.showEmote(this.player, emoteId);
+                this._hubLink?.send({ t: 'e', e: emoteId });
+            }
             this.closeEmoteWheel();
         };
     }
@@ -5681,30 +5679,22 @@ updateCSLobbyInfo();
     }
 
     _inspectPlayerProfile(player) {
-        this._socialInspectReturnToHub = this.socialLobby.active;
         this._renderSocialCenter();
         const preview = document.getElementById('community-showcase-preview');
         if (preview) preview.innerHTML = `<span>PLAYER PROFILE</span><b>${this._esc(player.name)}</b><small>${String(player.team || '').toUpperCase()} - ${player.score || 0} SCORE</small>`;
         this.ui.showScreen('socialCenter');
     }
 
-    _inspectNearestSocialPlayer() {
+    _befriendNearestSocialPlayer() {
         const origin = this.player.getPosition();
         const nearest = this.socialLobby.getPresence()
-            .filter(visitor => !visitor.local)
-            .map(visitor => ({
-                ...visitor,
-                distance: Math.hypot(visitor.position.x - origin.x, visitor.position.z - origin.z)
-            }))
+            .map(visitor => ({ id: visitor.id, distance: Math.hypot(visitor.position.x - origin.x, visitor.position.z - origin.z) }))
             .sort((a, b) => a.distance - b.distance)[0];
         if (!nearest || nearest.distance > 18) {
             this.ui.showMessage?.(t('toast.noPlayerInspect'), 1400);
             return;
         }
-        this.socialProfile = rememberPlayer(this.socialProfile, { name: nearest.name, elo: 1000 });
-        this._saveSocialProfile();
-        this._inspectPlayerProfile({ name: nearest.name, team: 'hub', score: 0 });
-        this.player.unlock();
+        this._hubLink?.send({ t: 'friend', id: nearest.id });
     }
 
     _disposeCosmeticPreview(container) {
@@ -9892,21 +9882,14 @@ updateCarousel() {
 
         if (this.game.state === STATES.SOCIAL_HUB) {
             this.socialLobby.update(dt);
+            this.game.emotes.update(dt);
+            this.game.updateChatBubbles(dt);
             this._updateMovementPolish(true);
             this._suppressMatchWorldDuringHub();
             this._socialPresenceTimer = (this._socialPresenceTimer || 0) - dt;
             if (this._socialPresenceTimer <= 0) {
                 this._socialPresenceTimer = 0.1;
-                const skinIds = ['character-a', 'character-f', 'character-k', 'character-r'];
-                const charId = this.store.get('selectedChar') || 'rally';
-                const skin = skinIds[Math.abs([...charId].reduce((sum, char) => sum + char.charCodeAt(0), 0)) % skinIds.length];
-                this.network.sendSocialPresence(this.player.position, this.player.euler.y, skin);
-                const expiry = performance.now() - 5000;
-                for (const [id, seenAt] of this._socialRemoteSeen) {
-                    if (seenAt >= expiry) continue;
-                    this.socialLobby.removeRemoteVisitor(id);
-                    this._socialRemoteSeen.delete(id);
-                }
+                this._hubLink?.sendPose(this.player.position, this.player.euler.y);
                 this._updateSocialPresence(this.socialLobby.getPresence());
             }
         }

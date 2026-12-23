@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { HubCharacter, createCharacterTemplate, emoteClip } from './hub-character.js';
 import { GeoBatch, animate, canvasTexture, facadeBox, paintSign, signAtlas, wallWithOpening, addBunting } from './map-art/kit.js';
 
 // VOLLE City — the social hub. A central plaza with the Season Monument, the
@@ -85,6 +86,15 @@ function buildPlazaBlocks() {
 
 const PLAZA_BLOCKS = buildPlazaBlocks();
 
+// Rally Court beside the Welcome Avenue. The ball itself is simulated by
+// server/hub-room.js (RALLY there holds the same numbers).
+export const RALLY_COURT = Object.freeze({ x: 20.5, z: 34, r: 8.5, reach: 3.4, open: .55 });
+
+// Ball position k = 0..1 along an exchange { f: [x, z], to: [x, z], ms }.
+export function rallyBallAt({ f, to, ms }, k) {
+    return { x: f[0] + (to[0] - f[0]) * k, y: 2 + (3 + ms / 700) * 4 * k * (1 - k) - Math.max(0, k - 1) * 4, z: f[1] + (to[1] - f[1]) * k };
+}
+
 const PLAZA_LAYOUT = Object.freeze({
     blocks: PLAZA_BLOCKS,
     pools: PLAZA_POOLS,
@@ -105,7 +115,8 @@ export const SOCIAL_HUB_SPOTS = Object.freeze([
     { id: 'locker', label: 'LOCKER BOUTIQUE', hint: 'Change your look', button: 'Locker', action: 'locker', x: 44, z: 24, radius: 4.5 },
     { id: 'hall', label: 'HALL OF FAME', hint: 'Full leaderboard', button: 'Open', action: 'leaderboard', x: 52, z: -8, radius: 5 },
     { id: 'gallery', label: 'TARGET GALLERY', hint: '30 s throwing challenge', button: 'Start', action: 'gallery', x: -44, z: -31, radius: 3.5 },
-    { id: 'rooftop', label: 'ROOFTOP RUN', hint: 'Race to the Sky Deck', button: 'Start', action: 'rooftop', x: 34, z: -30, radius: 3 }
+    { id: 'rooftop', label: 'ROOFTOP RUN', hint: 'Race to the Sky Deck', button: 'Start', action: 'rooftop', x: 34, z: -30, radius: 3 },
+    { id: 'rally', label: 'RALLY COURT', hint: 'Keep the ball up together', button: 'Serve', action: 'rally', x: RALLY_COURT.x, z: RALLY_COURT.z, radius: RALLY_COURT.r }
 ].map(spot => Object.freeze(spot)));
 
 // Daily hunt: five glowing orbs picked per local day from these spots.
@@ -209,7 +220,7 @@ const PROP_ASSETS = Object.freeze([
     [`${ARENA_KIT}trophy.glb`, [58.5, 10, -8], 3.2, -Math.PI / 2, 0],
     [`${ARENA_KIT}statue.glb`, [56, 0, -19], 1.8, -Math.PI / 2, 1.4],
     [`${ARENA_KIT}statue.glb`, [56, 0, 3], 1.8, -Math.PI / 2, 1.4],
-    [`${ARENA_KIT}tree.glb`, [17, 0, 24], 2.6, .3, 1.4],
+    [`${ARENA_KIT}tree.glb`, [27, 0, 22], 2.6, .3, 1.4],
     [`${ARENA_KIT}tree.glb`, [-17, 0, 24], 2.6, 1.1, 1.4],
     [`${ARENA_KIT}tree.glb`, [17, 0, -4], 2.6, 2, 1.4],
     [`${ARENA_KIT}tree.glb`, [-17, 0, -4], 2.6, .7, 1.4],
@@ -335,7 +346,7 @@ export function createSocialLobbyArena() {
 // ---------------------------------------------------------------------------
 // Visual build. Palette: warm evening stone, teal/magenta neon, lit windows.
 const PALETTE = Object.freeze({
-    stone: 0xcbb89c, stoneDark: 0x8d7c69, trim: 0xf4ead8, metal: 0x2d3640, wood: 0x7a5236,
+    stone: 0xcbb89c, stoneDark: 0x8d7c69, trim: 0xf4ead8, metal: 0x4b5663, wood: 0x7a5236,
     leaf: 0x3f7d4a, leafLight: 0x6aa84f, trunk: 0x5b3a26, hedge: 0x2f6440, red: 0xe0464f, blue: 0x3f7ff0,
     teal: 0x35e8d6, magenta: 0xff4fb8, gold: 0xffc04d, warm: 0xffd59a, asphalt: 0x3a3d44
 });
@@ -356,7 +367,8 @@ const SIGNS = Object.freeze([
     ['VOLLE CITY', { bg: '#0b1626', fg: '#ffffff', border: '#35e8d6', glow: '#35e8d6' }],
     ['POOL', { bg: '#062a33', fg: '#9ff7ff', border: '#35e8d6', glow: '#35e8d6' }],
     ['LIVE STAGE', { bg: '#24061c', fg: '#ffd1f0', border: '#ff4fb8', glow: '#ff4fb8' }],
-    ['WELCOME', { sub: 'PRESS E AT GLOWING RINGS', bg: '#0b1626', fg: '#ffffff', border: '#ffc04d', glow: '#ffc04d' }]
+    ['WELCOME', { sub: 'PRESS E AT GLOWING RINGS', bg: '#0b1626', fg: '#ffffff', border: '#ffc04d', glow: '#ffc04d' }],
+    ['RALLY COURT', { sub: 'KEEP IT UP TOGETHER', bg: '#0b2a30', fg: '#ffffff', border: '#ff9a3c', glow: '#ff7a3c' }]
 ]);
 const SIGN_INDEX = Object.freeze(Object.fromEntries(SIGNS.map(([text], index) => [text, index])));
 
@@ -370,13 +382,13 @@ function tiled(texture) {
 }
 
 function createHubMaterials(ctx) {
-    const facadeMap = tiled(canvasTexture(ctx, 256, 256, (g, w, h) => paintFacade(g, w, h, false)));
-    const facadeGlow = tiled(canvasTexture(ctx, 256, 256, (g, w, h) => paintFacade(g, w, h, true)));
+    const facadeMap = tiled(canvasTexture(ctx, 512, 512, (g, w, h) => paintFacade(g, w, h, false)));
+    const facadeGlow = tiled(canvasTexture(ctx, 512, 512, (g, w, h) => paintFacade(g, w, h, true)));
     return {
         solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86, metalness: .04, flatShading: true }),
         facade: new THREE.MeshStandardMaterial({
             vertexColors: true, map: facadeMap, emissiveMap: facadeGlow, emissive: 0xffffff,
-            emissiveIntensity: facadeGlow ? 1 : 0, roughness: .8
+            emissiveIntensity: facadeGlow ? .85 : 0, roughness: .8
         }),
         glow: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
         water: animate(new THREE.MeshStandardMaterial({
@@ -385,38 +397,36 @@ function createHubMaterials(ctx) {
     };
 }
 
-// One facade tile = 8 m x 8 m: two floors of two windows. The top texel row is
-// the roof colour (facadeBox samples it for roofs).
+// One facade tile = 16 m x 16 m: four floors of four windows, about half lit so
+// towers read as homes, not as a yellow grid. The top texel row is the roof
+// colour (facadeBox samples it for roofs).
+const LIT_WINDOWS = Object.freeze(['#ffbf6a', '', '#ffa850', '#1f3346', '', '#ffcf8a', '', '#5fb8c9', '#ffb45c', '', '#1f3346', '#ffbf6a', '', '#ff9d5c', '#ffd596', '']);
 function paintFacade(g, w, h, glow) {
     g.fillStyle = glow ? '#000' : '#e9e1d2';
     g.fillRect(0, 0, w, h);
+    const cell = w / 4;
     if (!glow) {
         g.fillStyle = '#d6ccba';
         for (let y = 0; y < h; y += 16) g.fillRect(0, y, w, 1);
+        g.fillStyle = '#bfb39f';
+        for (let row = 1; row <= 4; row++) g.fillRect(0, row * cell - 6, w, 6);
         g.fillStyle = '#4a4f57';
         g.fillRect(0, 0, w, 4);
-        g.fillStyle = '#bfb39f';
-        g.fillRect(0, h / 2 - 6, w, 6);
-        g.fillRect(0, h - 6, w, 6);
     }
-    const lit = [[1, 0], [0, 1], [1, 1]];
-    for (let row = 0; row < 2; row++) {
-        for (let col = 0; col < 2; col++) {
-            const x = 22 + col * 128;
-            const y = 26 + row * 128;
-            if (glow) {
-                const on = lit.some(([c, r]) => c === col && r === row);
-                g.fillStyle = on ? '#ffbf6a' : '#1a2a3a';
-                g.fillRect(x + 4, y + 4, 76, 70);
-                continue;
-            }
-            g.fillStyle = '#5d5145';
-            g.fillRect(x - 4, y - 4, 92, 86);
-            g.fillStyle = '#25384d';
+    for (let i = 0; i < 16; i++) {
+        const x = (i % 4) * cell + 22;
+        const y = Math.floor(i / 4) * cell + 26;
+        if (glow) {
+            g.fillStyle = LIT_WINDOWS[i] || '#0d1826';
             g.fillRect(x + 4, y + 4, 76, 70);
-            g.fillStyle = '#5d5145';
-            g.fillRect(x + 40, y + 4, 4, 70);
+            continue;
         }
+        g.fillStyle = '#5d5145';
+        g.fillRect(x - 4, y - 4, 92, 86);
+        g.fillStyle = '#2a4058';
+        g.fillRect(x + 4, y + 4, 76, 70);
+        g.fillStyle = '#5d5145';
+        g.fillRect(x + 40, y + 4, 4, 70);
     }
 }
 
@@ -464,6 +474,13 @@ function paintGroundLayout(g, size) {
         g.lineWidth = .35 * sx;
         g.stroke();
     }
+    // Rally Court: clay ring, blue floor, centre spot and a path from the avenue.
+    const court = RALLY_COURT;
+    rect(8, court.z - 3, court.x, court.z + 3, '#d8c7a8');
+    circle(court.x, court.z, court.r + 1.8, '#d9694a');
+    circle(court.x, court.z, court.r, '#2f7fa8', '#ffffff', .3);
+    circle(court.x, court.z, court.r * .55, '#3b93bd', '#ffffff', .22);
+    circle(court.x, court.z, 1.1, '#ffc04d', '#ffffff', .22);
     // Shop Street cobbles + east boulevard.
     rect(-50, -32, -36, 44, '#9a8670');
     for (let z = -32; z < 44; z += 2) rect(-50, z, -36, z + .12, '#86735e');
@@ -485,7 +502,7 @@ function paintGroundLayout(g, size) {
     circle(POSE_AREA.x, POSE_AREA.z, POSE_AREA.radius, '#ff4fb8');
     circle(POSE_AREA.x, POSE_AREA.z, POSE_AREA.radius - .6, '#3a1430');
     // Interact rings.
-    for (const spot of SOCIAL_HUB_SPOTS) circle(spot.x, spot.z, Math.min(spot.radius, 3.2), null, '#fff3cf', .35);
+    for (const spot of SOCIAL_HUB_SPOTS) if (spot.id !== 'rally') circle(spot.x, spot.z, Math.min(spot.radius, 3.2), null, '#fff3cf', .35);
     // Contact shadows under every block (soft, baked).
     g.save();
     g.filter = 'blur(6px)';
@@ -557,6 +574,27 @@ function addLamp(solid, glow, x, z, height = 6) {
     cyl(solid, .1, .16, height, x, height / 2, z, PALETTE.metal, 6);
     box(solid, .9, .18, .9, x, height + .05, z, PALETTE.metal);
     glow.add(new THREE.OctahedronGeometry(.42, 0), x, height - .32, z, { color: PALETTE.warm });
+    LAMP_HEADS.push(x, height - .32, z);
+}
+
+// Soft halo on every street lamp: one additive point cloud, no real lights.
+const LAMP_HEADS = [];
+function createLampHalos(ctx) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(LAMP_HEADS.splice(0), 3));
+    const map = canvasTexture(ctx, 64, 64, (g, w) => {
+        const glow = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+        glow.addColorStop(0, 'rgba(255,214,150,.95)');
+        glow.addColorStop(.25, 'rgba(255,180,95,.4)');
+        glow.addColorStop(1, 'rgba(255,150,70,0)');
+        g.fillStyle = glow;
+        g.fillRect(0, 0, w, w);
+    });
+    const halos = new THREE.Points(geometry, new THREE.PointsMaterial({
+        map, size: 5.5, sizeAttenuation: true, transparent: true, opacity: .8, depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+    }));
+    halos.name = 'volle-city-lamp-halos';
+    return halos;
 }
 
 function addBench(solid, x, z, ry = 0) {
@@ -579,7 +617,7 @@ function addShopStreet(batches, atlas) {
     ];
     PLAZA_BLOCKS.filter(block => block[5] === 'shops').forEach(([x, z, hw, hd, top], index) => {
         const [label, tint, neon] = fronts[index];
-        facade.add(facadeBox(hw * 2, top, hd * 2, 8, 8), x, top / 2, z, { color: tint });
+        facade.add(facadeBox(hw * 2, top, hd * 2, 16, 16), x, top / 2, z, { color: tint });
         const face = x + hw;
         box(solid, .3, 3.2, hd * 2 - 3, face + .15, 1.6, z, 0x2b2f36);               // shopfront frame
         glow.add(new THREE.PlaneGeometry(hd * 2 - 4, 2.6), face + .32, 1.7, z, { ry: Math.PI / 2, color: 0xc9925a }); // lit window
@@ -605,7 +643,7 @@ function addShopStreet(batches, atlas) {
 function addLockerAndHall(batches, atlas) {
     const { solid, facade, glow, signs } = batches;
     const [x, z, hw, hd, top] = PLAZA_BLOCKS.find(block => block[5] === 'locker');
-    facade.add(facadeBox(hw * 2, top, hd * 2, 8, 8), x, top / 2, z, { color: 0xd8e6ea });
+    facade.add(facadeBox(hw * 2, top, hd * 2, 16, 16), x, top / 2, z, { color: 0xd8e6ea });
     const face = x - hw;
     glow.add(new THREE.PlaneGeometry(hd * 2 - 2, 5.2), face - .05, 3, z, { ry: -Math.PI / 2, color: 0xbff5ff }); // glass front
     box(solid, .4, .4, hd * 2, face - .2, 5.8, z, PALETTE.metal);
@@ -692,7 +730,7 @@ function addTrainingYard(batches, atlas) {
 function addRooftopRun(batches, atlas) {
     const { solid, facade, glow, signs } = batches;
     const tower = ROOFTOP_TOWER;
-    facade.add(facadeBox(tower.halfWidth * 2, tower.topY, tower.halfDepth * 2, 8, 8), tower.x, tower.topY / 2, tower.z, { color: 0xc9d6e6 });
+    facade.add(facadeBox(tower.halfWidth * 2, tower.topY, tower.halfDepth * 2, 16, 16), tower.x, tower.topY / 2, tower.z, { color: 0xc9d6e6 });
     // Sky Deck railing + neon edge.
     for (const [dx, dz, w, d] of [[0, -8, 16, .2], [0, 8, 16, .2], [-8, 0, .2, 16], [8, 0, .2, 16]]) {
         glow.add(new THREE.BoxGeometry(w + .1, .12, d + .1), tower.x + dx, tower.topY + 1, tower.z + dz, { color: PALETTE.magenta });
@@ -750,16 +788,55 @@ function addWelcomeArch(batches, atlas) {
     const flowers = [0xff6f91, 0xffc04d, 0xb46bff, 0xffffff];
     for (let z = 22; z <= 58; z += 6) {
         for (const side of [-1, 1]) {
+            if (side > 0 && Math.abs(z - RALLY_COURT.z) < 8) continue; // the court opens onto the avenue
             box(solid, 1.4, .6, 3.6, side * 10.8, .3, z, 0x8d7c69);
             for (let i = 0; i < 5; i++) solid.add(new THREE.IcosahedronGeometry(.32, 0), side * (10.5 + (i % 2) * .6), .75, z - 1.4 + i * .7, { color: flowers[(i + z) % 4] });
         }
     }
 }
 
+function addRallyCourt(batches, atlas) {
+    const { solid, glow, signs } = batches;
+    const { x, z, r } = RALLY_COURT;
+    // Six light masts with a string of bulbs between them; open to the avenue.
+    const masts = [];
+    for (let i = 0; i < 6; i++) {
+        const a = (i + .5) / 6 * Math.PI * 2;
+        const mast = [x + Math.cos(a) * (r + 1.2), 6.4, z + Math.sin(a) * (r + 1.2)];
+        masts.push(mast);
+        cyl(solid, .1, .16, 6.4, mast[0], 3.2, mast[2], PALETTE.trim, 6);
+        glow.add(new THREE.SphereGeometry(.3, 8, 6), mast[0], 6.6, mast[2], { color: i % 2 ? PALETTE.magenta : PALETTE.teal });
+    }
+    masts.forEach((from, i) => {
+        const to = masts[(i + 1) % masts.length];
+        for (let k = 1; k < 9; k++) {
+            const t = k / 9;
+            glow.add(new THREE.OctahedronGeometry(.13, 0), from[0] + (to[0] - from[0]) * t, 6.4 - Math.sin(Math.PI * t) * .9, from[2] + (to[2] - from[2]) * t, { color: PALETTE.warm });
+        }
+    });
+    for (const [dz, ry] of [[-r - 1.6, 0], [r + 1.6, Math.PI]]) {
+        addSign(signs, atlas, 'RALLY COURT', x, 4.2, z + dz + (ry ? -.08 : .08), ry, 7);
+        addSign(signs, atlas, 'RALLY COURT', x, 4.2, z + dz - (ry ? -.08 : .08), Math.PI - ry, 7);
+        for (const dx of [-3.2, 3.2]) cyl(solid, .1, .1, 5, x + dx, 2.5, z + dz, PALETTE.metal, 6);
+    }
+}
+
+// An airship over the Arena Gate: the landmark you see from everywhere.
+function addAirship(batches, atlas) {
+    const { solid, glow, signs } = batches;
+    const [x, y, z] = [-34, 46, -78];
+    solid.add(new THREE.SphereGeometry(1, 20, 12), x, y, z, { sx: 19, sy: 6, sz: 6, color: 0xf6e7d2 });
+    solid.add(new THREE.SphereGeometry(1, 20, 12), x, y - .1, z, { sx: 17, sy: 6.15, sz: 4, color: PALETTE.red });
+    box(solid, 8, 2, 2.4, x, y - 6.6, z, PALETTE.metal);
+    glow.add(new THREE.BoxGeometry(7, .7, 2.5), x, y - 6.4, z, { color: PALETTE.warm });
+    for (const [dy, dz, h, d] of [[4, 0, 5, .4], [-4, 0, 5, .4], [0, 4, .4, 5], [0, -4, .4, 5]]) box(solid, 5, h, d, x - 16.5, y + dy, z + dz, PALETTE.blue);
+    addSign(signs, atlas, 'VOLLE CITY', x + 1, y + .4, z + 6.35, 0, 17);
+}
+
 function addCityDressing(batches) {
     const { solid, glow } = batches;
     // Avenue lamps and plaza ring lamps.
-    for (let z = 24; z <= 60; z += 9) { addLamp(solid, glow, -9.2, z); addLamp(solid, glow, 9.2, z); }
+    for (let z = 24; z <= 60; z += 9) { addLamp(solid, glow, -9.2, z); if (z !== 33) addLamp(solid, glow, 9.2, z); }
     for (let z = -40; z <= -14; z += 9) { addLamp(solid, glow, -8.4, z); addLamp(solid, glow, 8.4, z); }
     for (let i = 0; i < 8; i++) {
         const a = i / 8 * Math.PI * 2 + Math.PI / 8;
@@ -768,7 +845,7 @@ function addCityDressing(batches) {
     }
     for (const x of [-48, -38, 38, 48]) addLamp(solid, glow, x, 10, 6);
     // Trees in lawns and along the edges.
-    const trees = [[-26, 26], [-14, 40], [26, 30], [16, 42], [-28, -16], [-14, -18], [28, -14], [14, -20],
+    const trees = [[-26, 26], [-14, 40], [31, 45], [13, 47], [-28, -16], [-14, -18], [28, -14], [14, -20],
         [-20, 60], [22, 60], [-72, -60], [-72, -20], [-72, 16], [71, -60], [71, -36], [70, 8], [30, 8], [-30, 8]];
     trees.forEach(([x, z], i) => addTree(solid, x, z, .9 + (i % 3) * .15, i));
     // Perimeter: hedge line at the play bounds, a kerb and street ring outside.
@@ -795,7 +872,7 @@ function addSkyline(batches) {
         const w = 14 + rand() * 18;
         const d = 14 + rand() * 18;
         const h = 18 + rand() * rand() * 70;
-        facade.add(facadeBox(w, h, d, 8, 8), x, h / 2, z, { ry: -a, color: tints[i % tints.length] });
+        facade.add(facadeBox(w, h, d, 16, 16), x, h / 2, z, { ry: -a, color: tints[i % tints.length] });
         if (h > 40) glow.add(new THREE.BoxGeometry(1, 1, 1), x, h + .6, z, { color: i % 2 ? 0xff4040 : PALETTE.teal });
     }
 }
@@ -805,14 +882,17 @@ function createSky() {
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
-        uniforms: { sunDirection: { value: new THREE.Vector3(.45, .18, -.88).normalize() } },
+        uniforms: { sunDirection: { value: new THREE.Vector3(.27, .33, -.9).normalize() } },
         vertexShader: 'varying vec3 vDir; void main(){vDir=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
         fragmentShader: `varying vec3 vDir;uniform vec3 sunDirection;
 void main(){float h=clamp(vDir.y,-.2,1.);
-vec3 horizon=vec3(1.,.70,.50);vec3 mid=vec3(.86,.52,.62);vec3 top=vec3(.17,.22,.50);
-vec3 c=mix(horizon,mid,smoothstep(0.,.18,h));c=mix(c,top,smoothstep(.12,.75,h));
-float s=max(dot(vDir,sunDirection),0.);c+=vec3(1.,.78,.45)*(pow(s,600.)*3.+pow(s,12.)*.35);
-float cloud=sin(vDir.x*9.+vDir.z*4.)*sin(vDir.z*7.-vDir.x*3.);c=mix(c,vec3(1.,.86,.78),smoothstep(.55,.95,cloud)*smoothstep(.05,.35,h)*.35);
+vec3 horizon=vec3(1.,.62,.36);vec3 mid=vec3(.93,.42,.50);vec3 top=vec3(.12,.16,.44);
+float s=max(dot(vDir,sunDirection),0.);
+vec3 c=mix(horizon,mid,smoothstep(.02,.24,h));c=mix(c,vec3(.45,.28,.58),smoothstep(.2,.42,h));c=mix(c,top,smoothstep(.36,.85,h));
+c+=vec3(1.,.62,.25)*pow(s,7.)*.38;c=mix(c,vec3(1.,.93,.72),smoothstep(.9955,.9968,s));
+vec2 q=vDir.xz/(h+.22);float cloud=sin(q.x*2.1+sin(q.y*1.7))*sin(q.y*3.1+q.x*.6+sin(q.x*1.3)*1.4);
+c=mix(c,mix(vec3(1.,.72,.55),vec3(1.,.55,.6),h*2.),smoothstep(.35,.9,cloud)*smoothstep(.04,.2,h)*(1.-smoothstep(.55,.9,h))*.55);
+float star=step(.9975,fract(sin(dot(floor(vDir*140.),vec3(12.9,78.2,37.7)))*43758.5));c+=star*smoothstep(.45,.8,h)*.7;
 gl_FragColor=vec4(c,1.);}`
     }));
 }
@@ -847,75 +927,69 @@ function createTargetTexture(ctx) {
 
 // Leaderboard board: drawn on its own canvas so updates never re-upload the
 // sign atlas.
-function drawHallBoard(g, w, h, { entries = [], offline = false, records = {} } = {}) {
+function drawHallBoard(g, w, h, { entries = [], offline = false, records = {}, bests = {} } = {}) {
     g.fillStyle = '#16142a';
     g.fillRect(0, 0, w, h);
     g.strokeStyle = '#ffc04d';
     g.lineWidth = 8;
     g.strokeRect(10, 10, w - 20, h - 20);
-    g.fillStyle = '#ffd36b';
-    g.font = '900 46px Arial, sans-serif';
-    g.textAlign = 'left';
-    g.fillText('TOP PLAYERS', 44, 70);
-    g.font = '700 32px Arial, sans-serif';
+    g.lineWidth = 2;
+    g.strokeRect(w / 2, 36, 0, 292);
+    const mid = w / 2 + 32;
+    const line = (text, x, y, font, color, align = 'left') => {
+        g.font = `${font} Arial, sans-serif`;
+        g.fillStyle = color;
+        g.textAlign = align;
+        g.fillText(text, x, y);
+    };
+    line('TOP PLAYERS', 44, 74, '900 42px', '#ffd36b');
     const rows = entries.slice(0, 5);
-    if (!rows.length) {
-        g.fillStyle = '#c7c2e0';
-        g.fillText(offline ? 'Rankings offline right now.' : 'Play Ranked to claim a spot!', 44, 124);
-    }
+    if (!rows.length) line(offline ? 'Rankings offline right now.' : 'Play Ranked to claim a spot!', 44, 126, '700 28px', '#c7c2e0');
     rows.forEach((entry, i) => {
-        const y = 120 + i * 44;
-        g.fillStyle = ['#ffd36b', '#e3e7f0', '#e0a070', '#c7c2e0', '#c7c2e0'][i];
-        g.fillText(`#${entry.rank ?? i + 1}`, 44, y);
-        g.fillStyle = '#ffffff';
-        g.fillText(String(entry.displayName || entry.name || 'Player').slice(0, 16), 130, y);
-        g.fillStyle = '#9fe7ff';
-        g.textAlign = 'right';
-        g.fillText(`${Number(entry.elo) || 0}`, w - 44, y);
-        g.textAlign = 'left';
+        const y = 124 + i * 44;
+        line(`#${entry.rank ?? i + 1}`, 44, y, '700 30px', ['#ffd36b', '#e3e7f0', '#e0a070', '#c7c2e0', '#c7c2e0'][i]);
+        line(String(entry.displayName || entry.name || 'Player').slice(0, 13), 108, y, '700 30px', '#ffffff');
+        line(`${Number(entry.elo) || 0}`, w / 2 - 28, y, '700 30px', '#9fe7ff', 'right');
     });
-    g.fillStyle = '#ff9ad8';
-    g.font = '900 36px Arial, sans-serif';
-    g.fillText('YOUR CITY RECORDS', 44, 370);
-    g.font = '700 30px Arial, sans-serif';
-    g.fillStyle = '#ffffff';
-    const rooftop = Number.isFinite(records.rooftopBest) ? `${records.rooftopBest.toFixed(2)} s` : '—';
-    const hunt = records.hunt?.streak ? `${records.hunt.streak} day${records.hunt.streak === 1 ? '' : 's'}` : '—';
-    g.fillText(`Gallery best  ${records.galleryBest || 0}`, 44, 412);
-    g.fillText(`Rooftop run  ${rooftop}`, 44, 452);
-    g.fillText(`Hunt streak  ${hunt}`, w / 2 + 20, 412);
-    g.fillText(`City stars  ★ ${records.stars || 0}`, w / 2 + 20, 452);
+    line('TODAY IN THE CITY', mid, 74, '900 42px', '#7ff3ff');
+    [['Rally court', bests.rally, ' hits'], ['Target gallery', bests.gallery, ' pts'], ['Rooftop run', bests.rooftop, ' s']].forEach(([label, best, unit], i) => {
+        const y = 124 + i * 72;
+        line(label, mid, y, '700 26px', '#c7c2e0');
+        line(best ? `${best.v}${unit}` : 'open', w - 44, y, '900 30px', best ? '#ffd36b' : '#8f8aa8', 'right');
+        line(best ? String(best.name).slice(0, 26) : 'Be the first today', mid, y + 32, '700 28px', best ? '#ffffff' : '#8f8aa8');
+    });
+    line('YOUR CITY RECORDS', 44, 376, '900 34px', '#ff9ad8');
+    const rooftop = Number.isFinite(records.rooftopBest) ? `${records.rooftopBest.toFixed(2)} s` : '-';
+    const hunt = records.hunt?.streak ? `${records.hunt.streak} day${records.hunt.streak === 1 ? '' : 's'}` : '-';
+    line(`Gallery best  ${records.galleryBest || 0}`, 44, 416, '700 28px', '#ffffff');
+    line(`Rooftop run  ${rooftop}`, 44, 452, '700 28px', '#ffffff');
+    line(`Hunt streak  ${hunt}`, mid, 416, '700 28px', '#ffffff');
+    line(`City stars  ★ ${records.stars || 0}`, mid, 452, '700 28px', '#ffffff');
 }
 
-function setMeshShadows(root, cast = true) {
-    root.traverse(child => {
-        if (!child.isMesh) return;
-        child.castShadow = cast;
-        child.receiveShadow = true;
-        child.frustumCulled = true;
-    });
-}
-
-function createNameplate(name) {
+function createNameplate(name, npc = false) {
     if (typeof document === 'undefined' || !THREE.Sprite || !THREE.CanvasTexture) return null;
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 64;
-    const context = canvas.getContext('2d');
-    if (!context) return null;
-    context.font = '700 26px sans-serif';
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    context.fillStyle = 'rgba(3, 18, 30, .76)';
-    context.roundRect?.(14, 10, 228, 44, 16);
-    context.fill();
-    context.fillStyle = '#eaffff';
-    context.fillText(String(name).slice(0, 24), 128, 33);
+    canvas.width = 512;
+    canvas.height = 96;
+    const g = canvas.getContext('2d');
+    if (!g) return null;
+    g.font = '800 46px Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const width = Math.min(500, g.measureText(name).width + 56);
+    g.fillStyle = npc ? 'rgba(70, 14, 48, .86)' : 'rgba(3, 18, 30, .82)';
+    g.beginPath();
+    g.roundRect?.(256 - width / 2, 12, width, 72, 36);
+    g.fill();
+    g.fillStyle = npc ? '#ffb3dc' : '#ffffff';
+    g.fillText(name, 256, 50, 470);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
-    sprite.scale.set(2.8, .7, 1);
-    sprite.position.set(0, 3.7, 0);
+    sprite.scale.set(2.9, .54, 1);
+    sprite.position.set(0, 2.45, 0);
+    sprite.renderOrder = 5;
     return sprite;
 }
 
@@ -939,15 +1013,16 @@ function disposeObjectResources(...roots) {
 }
 
 // Bakes a loaded model into batches: flat-colour materials become vertex
-// colours in `colorBatch`; textured materials share one batch per texture.
-function bakeModel(root, colorBatch, textureBatches) {
+// colours in `colorBatch`; textured materials share one batch per texture
+// (atlasKey: every GLB of a kit loads its own copy of the same colormap).
+function bakeModel(root, colorBatch, textureBatches, atlasKey = '') {
     root.updateMatrixWorld(true);
     root.traverse(child => {
         if (!child.isMesh || !child.geometry) return;
         const material = Array.isArray(child.material) ? child.material[0] : child.material;
         const geometry = child.geometry.clone().applyMatrix4(child.matrixWorld);
         if (material?.map) {
-            const key = material.map.source?.uuid || material.map.uuid;
+            const key = atlasKey || material.map.source?.uuid || material.map.uuid;
             if (!textureBatches.has(key)) textureBatches.set(key, { batch: new GeoBatch(), material });
             textureBatches.get(key).batch.add(geometry);
         } else {
@@ -958,6 +1033,9 @@ function bakeModel(root, colorBatch, textureBatches) {
 
 const GALLERY = Object.freeze({ wallZ: -61.9, lineZ: -34.4, duration: 30, minX: -60, maxX: -28, cooldown: .3 });
 const ROOFTOP_TIMEOUT = 150;
+const COACH_HOME = Object.freeze([RALLY_COURT.x + 5, 1.7, RALLY_COURT.z - 5]);
+const NAMEPLATE_RANGE = 45;
+const PRESENCE_MS = 100; // server/hub-room.js TICK_MS
 
 export class SocialLobby {
     constructor(renderer, player, options = {}) {
@@ -971,6 +1049,8 @@ export class SocialLobby {
         this.onAction = options.onAction || (() => {});
         this.onHud = options.onHud || (() => {});
         this.onToast = options.onToast || (() => {});
+        this.onRallyHit = options.onRallyHit || (() => {});
+        this.onScore = options.onScore || (() => {});
         this.records = options.records || null;
         this.fetchLeaderboard = options.fetchLeaderboard || null;
         this.root = new THREE.Group();
@@ -993,6 +1073,11 @@ export class SocialLobby {
         this._hudKey = '';
         this._gallery = null;
         this._rooftop = null;
+        this._rally = null;
+        this._rallyWant = 0;
+        this._selfId = null;
+        this._call = null;
+        this._cityBests = {};
         this._huntDay = null;
         this._boundaryColliders = this.arena.collidables.filter(collider => collider.invisibleBoundary);
         this._mapBlocks = Object.freeze(this.arena.collidables.filter(collider => Number.isFinite(collider.minX) && !collider.invisibleBoundary));
@@ -1016,7 +1101,7 @@ export class SocialLobby {
             signs: new GeoBatch(),
             water: new GeoBatch()
         };
-        const atlas = signAtlas(ctx, 4, 4, 512, 128, (g, index, x, y, w, h) => {
+        const atlas = signAtlas(ctx, 4, 5, 512, 128, (g, index, x, y, w, h) => {
             const [text, style] = SIGNS[index] || ['', {}];
             paintSign(g, x, y, w, h, text, style);
         });
@@ -1030,6 +1115,8 @@ export class SocialLobby {
         addRooftopRun(batches, atlas);
         addPoolAndStage(batches, atlas);
         addWelcomeArch(batches, atlas);
+        addRallyCourt(batches, atlas);
+        addAirship(batches, atlas);
         addCityDressing(batches);
         addSkyline(batches);
 
@@ -1050,10 +1137,11 @@ export class SocialLobby {
             this._waterMeshes.push(water);
         }
 
-        world.add(createPortal(ctx.time));
+        world.add(createPortal(ctx.time), createLampHalos(ctx));
         this._buildMonumentCrystal(world);
         this._buildGallery(world);
         this._buildHunt(world);
+        this._buildRally(world);
         this._buildSpotPins(world);
         this._buildLeaderboard(world);
 
@@ -1067,16 +1155,14 @@ export class SocialLobby {
     }
 
     _buildMonumentCrystal(world) {
-        const material = new THREE.MeshBasicMaterial({ color: 0xffd36b, toneMapped: false });
-        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(2, 0), material);
-        crystal.scale.set(1, 1.5, 1);
+        const batch = new GeoBatch({ colors: true });
+        batch.add(new THREE.OctahedronGeometry(2, 0), 0, 0, 0, { sy: 1.5, color: 0xffd36b });
+        batch.add(new THREE.TorusGeometry(3.4, .14, 4, 32), 0, 0, 0, { rx: Math.PI / 2, color: 0x35e8d6 });
+        const crystal = batch.build(new THREE.MeshBasicMaterial({ toneMapped: false }));
         crystal.position.set(0, 14.2, 10);
         crystal.name = 'volle-city-season-crystal';
-        const halo = new THREE.Mesh(new THREE.TorusGeometry(3.4, .14, 4, 32), new THREE.MeshBasicMaterial({ color: 0x35e8d6, toneMapped: false }));
-        halo.position.copy(crystal.position);
-        halo.rotation.x = Math.PI / 2;
-        world.add(crystal, halo);
-        this._crystal = { crystal, halo };
+        world.add(crystal);
+        this._crystal = crystal;
     }
 
     _buildGallery(world) {
@@ -1114,6 +1200,19 @@ export class SocialLobby {
             mesh.setMatrixAt(i, this._matrix.compose(this._vec, this._quat.identity(), this._scale));
         }
         mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Rally Court ball + landing marker (server/hub-room.js decides every flight).
+    _buildRally(world) {
+        const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(.42, 2), new THREE.MeshStandardMaterial({ color: 0xff7a3c, emissive: 0xff5a1c, emissiveIntensity: .55, roughness: .5, flatShading: true }));
+        const marker = new THREE.Mesh(new THREE.RingGeometry(.82, 1, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, toneMapped: false }));
+        ball.name = 'volle-city-rally-ball';
+        marker.name = 'volle-city-rally-marker';
+        marker.rotation.x = -Math.PI / 2;
+        marker.position.y = .06;
+        ball.visible = marker.visible = false;
+        world.add(ball, marker);
+        this._rallyMesh = { ball, marker };
     }
 
     _buildHunt(world) {
@@ -1158,8 +1257,8 @@ export class SocialLobby {
     _buildSpotPins(world) {
         const pins = new GeoBatch({ colors: true });
         for (const spot of SOCIAL_HUB_SPOTS) {
-            const activity = spot.action === 'gallery' || spot.action === 'rooftop';
-            const y = spot.id === 'monument' ? 3.4 : spot.id === 'arena' ? 3.6 : 3;
+            const activity = ['gallery', 'rooftop', 'rally'].includes(spot.action);
+            const y = spot.id === 'monument' ? 3.4 : spot.id === 'arena' ? 3.6 : spot.id === 'rally' ? 9 : spot.id === 'hall' ? 1 : 3;
             pins.add(new THREE.OctahedronGeometry(.42, 0), spot.x, y, spot.z, { sy: 1.6, color: activity ? 0xff9a3c : 0x7ff3ff });
         }
         const material = animate(new THREE.MeshBasicMaterial({ toneMapped: false }), this._artCtx, { mode: 'bob', amp: .25, speed: 2.2 });
@@ -1188,7 +1287,7 @@ export class SocialLobby {
         const board = this._board;
         const g = board?.canvas.getContext('2d');
         if (!g) return;
-        drawHallBoard(g, board.canvas.width, board.canvas.height, { ...board.data, records: this._readRecords() });
+        drawHallBoard(g, board.canvas.width, board.canvas.height, { ...board.data, records: this._readRecords(), bests: this._cityBests });
         board.texture.needsUpdate = true;
     }
 
@@ -1240,7 +1339,7 @@ export class SocialLobby {
             model.position.set(...position);
             model.scale.setScalar(scale);
             model.rotation.set(0, rotationY, 0);
-            bakeModel(model, this._propBatch, textureBatches);
+            bakeModel(model, this._propBatch, textureBatches, url.slice(0, url.lastIndexOf('/')));
         }).catch(() => null).then(complete));
         const chestJob = load(CHEST_ASSET).then(gltf => this._installChest(gltf)).catch(() => null).then(complete);
         await Promise.allSettled([...characterJobs, ...propJobs, chestJob]);
@@ -1252,6 +1351,7 @@ export class SocialLobby {
             if (mesh) { mesh.name = 'volle-city-kit-props'; this.plazaWorld.add(mesh); }
         }
         this._installMannequins();
+        for (const visitor of this.visitors.values()) this._dress(visitor);
         return this;
     }
 
@@ -1271,11 +1371,7 @@ export class SocialLobby {
 
     _installCharacter(gltf, index) {
         if (this._disposed) return;
-        const model = gltf.scene;
-        model.scale.setScalar(1.15);
-        model.rotation.y = index % 2 ? Math.PI : 0;
-        setMeshShadows(model);
-        this.characterTemplates[index] = { scene: model, animations: gltf.animations || [] };
+        this.characterTemplates[index] = { scene: gltf.scene, body: createCharacterTemplate(gltf) };
     }
 
     // Locker window mannequins: each character merged into one mesh.
@@ -1310,7 +1406,7 @@ export class SocialLobby {
             action.setLoop(THREE.LoopOnce, 1);
             action.clampWhenFinished = true;
             this.mixers.push(mixer);
-            this._chest = { action };
+            this._chest = { action, model: chest };
         }
     }
 
@@ -1328,13 +1424,14 @@ export class SocialLobby {
             this.player.verticalVel = 0;
             this.player.onGround = true;
             this.player.alive = true;
-            if (this.player.euler) { this.player.euler.x = -.04; this.player.euler.y = 0; }
+            if (this.player.euler) { this.player.euler.x = .05; this.player.euler.y = 0; }
             this.player.camera?.position.copy(this.player.position);
         }
         this._huntDay = null;
         this._spot = null;
         this._hudKey = '';
         this._presenceDirty = true;
+        this.setVisitor('coach', { name: 'Coach Volli', skin: 1, p: [...COACH_HOME, 0] });
         this._emitPresence();
         void this.refreshLeaderboard();
         return true;
@@ -1346,6 +1443,7 @@ export class SocialLobby {
         this.root.visible = false;
         this._gallery = null;
         this._rooftop = null;
+        this.setOnline(null);
         this._galleryBall && (this._galleryBall.active = this._galleryBall.mesh.visible = false);
         this.onHud(null);
         if (this.player && this._savedArena) this.player.arena = this._savedArena;
@@ -1371,14 +1469,16 @@ export class SocialLobby {
             water.position.y = (water.userData.waterBaseY ?? 0) + Math.sin(this._elapsed * 1.4 + i) * .025;
         }
         if (this._crystal) {
-            this._crystal.crystal.rotation.y = this._elapsed * .6;
-            this._crystal.crystal.position.y = 14.2 + Math.sin(this._elapsed * 1.1) * .4;
-            this._crystal.halo.rotation.z = this._elapsed * .35;
+            this._crystal.rotation.y = this._elapsed * .6;
+            this._crystal.position.y = 14.2 + Math.sin(this._elapsed * 1.1) * .4;
         }
         this._refreshHunt();
         if (position) {
             this._updateHunt(position);
             this._updateRooftop(position, step);
+            this._updateRally(position, step);
+            this._updateVisitors(position, step);
+            if (this._chest) this._chest.model.visible = position.y > 10; // two draws, only seen from the deck
         }
         this._updateGallery(step, position);
         this._layoutHunt(this._elapsed);
@@ -1409,9 +1509,13 @@ export class SocialLobby {
             activity = `TARGET GALLERY  ${Math.ceil(this._gallery.timeLeft)}s  ·  ${this._gallery.score} pts${this._gallery.streak > 1 ? `  ·  x${this._gallery.streak} streak` : ''}`;
         } else if (this._spot) {
             prompt = { label: this._spot.label, hint: this._spot.hint, button: this._spot.button, key: 'E' };
+            if (this._spot.action === 'rally') Object.assign(prompt, this._rallyPrompt());
+            else if (this._spot.action === 'play' && this._call) Object.assign(prompt, { hint: `${this._call.name} is waiting`, button: 'Join' });
+            else if (this._spot.action === 'play' && this.visitors.size > 1) Object.assign(prompt, { hint: 'Everyone here gets an invite', button: 'Host' });
         }
         if (this._rooftop) activity = `ROOFTOP RUN  ${this._rooftop.time.toFixed(1)}s  ·  reach the Sky Deck`;
-        const key = `${prompt?.label || ''}|${prompt?.button || ''}|${activity || ''}`;
+        if (this._rally && this._spot?.action === 'rally') activity = `RALLY  ${this._rally.n}${this._cityBests.rally ? `  ·  city best ${this._cityBests.rally.v}` : ''}`;
+        const key = `${prompt?.label || ''}|${prompt?.hint || ''}|${prompt?.button || ''}|${activity || ''}`;
         if (key === this._hudKey) return;
         this._hudKey = key;
         this.onHud(prompt || activity ? { prompt, activity } : null);
@@ -1425,6 +1529,7 @@ export class SocialLobby {
         if (!spot) return false;
         if (spot.action === 'gallery') return this._startGallery();
         if (spot.action === 'rooftop') return this._startRooftop();
+        if (spot.action === 'rally') return this._pressRally();
         if (spot.action === 'hunt-info') {
             const found = this._hunt.found.size;
             const streak = this._readRecords().hunt?.streak || 0;
@@ -1524,6 +1629,7 @@ export class SocialLobby {
             this.onToast('Target Gallery cancelled — you left the yard.');
         } else {
             const { before } = this._recordEvent({ type: 'gallery', score: gallery.score });
+            if (gallery.score) this.onScore('gallery', gallery.score);
             const best = gallery.score > (Number(before.galleryBest) || 0);
             this.onToast(`Target Gallery: ${gallery.score} pts, ${gallery.hits}/${gallery.throws} hits.${best ? ' NEW PERSONAL BEST!' : ` Best: ${before.galleryBest || 0}`}`);
         }
@@ -1551,6 +1657,7 @@ export class SocialLobby {
         if (onRoof) {
             this._rooftop = null;
             const { before, after } = this._recordEvent({ type: 'rooftop', time: run.time });
+            this.onScore('rooftop', run.time);
             const pb = !Number.isFinite(before.rooftopBest) || run.time < before.rooftopBest;
             const star = (after.stars || 0) > (before.stars || 0);
             this._chest?.action?.reset().play();
@@ -1594,54 +1701,152 @@ export class SocialLobby {
         };
     }
 
-    setRemoteVisitor(id, state = {}) {
-        if (!id) return null;
-        const key = `remote-${id}`;
-        let visitor = this.visitors.get(key);
+    // --- Rally Court ---------------------------------------------------------
+    setRally(message) {
+        this._rally = message.over ? null : { ...message, k: 0, at: performance.now() };
+        this._rallyWant = 0;
+        const { ball, marker } = this._rallyMesh;
+        ball.visible = marker.visible = Boolean(this._rally);
+        if (!this._rally) return;
+        marker.position.x = message.to[0];
+        marker.position.z = message.to[1];
+        marker.material.color.set(message.w === this._selfId ? PALETTE.gold : message.w === 'coach' ? PALETTE.magenta : PALETTE.teal);
+        this.visitors.get(message.by)?.body?.gesture('attack-melee-right', .5);
+        if (message.w === 'coach') this._moveVisitor(this.visitors.get('coach'), [message.to[0], 1.7, message.to[1]], message.ms * .85);
+    }
+
+    isOnCourt() {
+        const position = this.player?.position;
+        return Boolean(position) && Math.hypot(position.x - RALLY_COURT.x, position.z - RALLY_COURT.z) < RALLY_COURT.r + 1;
+    }
+
+    _rallyPrompt() {
+        if (!this._selfId) return { hint: 'Needs a connection to the city', button: 'Offline' };
+        if (!this._rally) return { hint: this.visitors.size > 1 ? 'Pass it around' : 'Play with Coach Volli', button: 'Serve' };
+        if (this._rally.w === this._selfId) return { hint: 'Yours! Reach the gold ring', button: 'HIT!' };
+        return { hint: `Ball to ${this.visitors.get(this._rally.w)?.group.userData.displayName || 'a teammate'}`, button: 'Hit' };
+    }
+
+    // A press up to .35 s early still counts: it fires when the hit window opens.
+    _pressRally() {
+        if (this._selfId) {
+            if (this._rally) this._rallyWant = .35;
+            else this.onRallyHit(this.player?.euler?.y || 0);
+        }
+        return true;
+    }
+
+    _updateRally(position, step) {
+        const rally = this._rally;
+        if (!rally) return;
+        rally.k = (performance.now() - rally.at) / rally.ms; // wall clock: the server's flight does not wait for slow frames
+        const { ball, marker } = this._rallyMesh;
+        const at = rallyBallAt(rally, rally.k);
+        ball.position.set(at.x, Math.max(.4, at.y), at.z);
+        ball.rotation.x += step * 6;
+        marker.scale.setScalar(.8 + Math.max(0, 1 - rally.k) * 2.4);
+        this._rallyWant -= step;
+        if (this._rallyWant > 0 && rally.k >= RALLY_COURT.open + .03 && rally.by !== this._selfId
+            && Math.hypot(position.x - rally.to[0], position.z - rally.to[1]) < RALLY_COURT.reach) {
+            this._rallyWant = 0;
+            this.onRallyHit(this.player?.euler?.y || 0);
+        }
+    }
+
+    // --- Other people in the city ------------------------------------------------
+    // selfId: this client's id in the online room, null while solo.
+    setOnline(selfId, { call = null, bests = {} } = {}) {
+        this._selfId = selfId;
+        this.setCall(call);
+        this.setCityBests(bests);
+        this.setRally({ over: true });
+        for (const id of [...this.visitors.keys()]) if (id !== 'coach') this.removeVisitor(id);
+    }
+
+    setCall(call) { this._call = call; }
+
+    setCityBests(bests) {
+        this._cityBests = bests;
+        this._drawBoard();
+    }
+
+    // state: { name, skin, p: [x, eyeY, z, yaw] | null }. Unplaced visitors stay hidden.
+    setVisitor(id, state) {
+        let visitor = this.visitors.get(id);
         if (!visitor) {
             const group = new THREE.Group();
-            group.name = key;
-            const template = this.characterTemplates[Math.abs(Number(state.modelIndex) || 0) % Math.max(1, this.characterTemplates.length)];
-            if (template?.scene) {
-                const sharedModel = template.scene.clone(true);
-                group.add(sharedModel);
-                visitor = { group, mixer: null, local: false, sharedModel };
-            } else {
-                const material = this._hubMaterials.solid.clone();
-                group.add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.8, .8), material));
-                group.children[0].position.y = 1.4;
-                visitor = { group, mixer: null, local: false, sharedModel: null };
-            }
-            group.userData.displayName = String(state.name || id).slice(0, 24);
-            const nameplate = createNameplate(group.userData.displayName);
+            group.name = `visitor-${id}`;
+            group.visible = false;
+            group.userData.displayName = String(state.name || 'Player').slice(0, 24);
+            const nameplate = createNameplate(group.userData.displayName, id === 'coach');
             if (nameplate) group.add(nameplate);
+            visitor = { group, nameplate, body: null, skin: Number(state.skin) || 0, from: null, to: null, t: 0, ms: PRESENCE_MS, speed: 0 };
             this.root.add(group);
-            this.visitors.set(key, visitor);
+            this.visitors.set(id, visitor);
+            this._dress(visitor);
             this._presenceDirty = true;
         }
-        const position = state.position || state;
-        if (Number.isFinite(position.x)) visitor.group.position.x = position.x;
-        if (Number.isFinite(position.y)) visitor.group.position.y = position.y - (this.player?.height || 1.7);
-        if (Number.isFinite(position.z)) visitor.group.position.z = position.z;
-        if (Number.isFinite(state.rotationY)) visitor.group.rotation.y = state.rotationY;
+        if (state.p) this._moveVisitor(visitor, state.p);
         return visitor.group;
     }
 
-    removeRemoteVisitor(id) {
-        const key = `remote-${id}`;
-        const visitor = this.visitors.get(key);
+    _dress(visitor) {
+        const template = this.characterTemplates[visitor.skin % CHARACTER_ASSETS.length]?.body;
+        if (visitor.body || !template) return;
+        visitor.body = new HubCharacter(template);
+        visitor.body.addTo(visitor.group);
+    }
+
+    // Glide from wherever the visitor is drawn now to the new pose.
+    _moveVisitor(visitor, [x, y, z, yaw = visitor.to?.yaw || 0], ms = PRESENCE_MS * 1.2) {
+        const { position, rotation } = visitor.group;
+        const to = { x, y: y - (this.player?.height || 1.7), z, yaw };
+        const jump = !visitor.to || Math.hypot(to.x - position.x, to.z - position.z) > 14;
+        visitor.from = jump ? to : { x: position.x, y: position.y, z: position.z, yaw: rotation.y };
+        Object.assign(visitor, { to, t: 0, ms });
+        visitor.group.visible = true;
+    }
+
+    _updateVisitors(position, step) {
+        for (const visitor of this.visitors.values()) {
+            const { from, to, group, nameplate, body } = visitor;
+            if (!to) continue;
+            const old = { x: group.position.x, z: group.position.z };
+            visitor.t = Math.min(1, visitor.t + step * 1000 / visitor.ms);
+            const k = visitor.t;
+            group.position.set(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k, from.z + (to.z - from.z) * k);
+            const turn = Math.atan2(Math.sin(to.yaw - from.yaw), Math.cos(to.yaw - from.yaw));
+            group.rotation.y = from.yaw + turn * k;
+            const speed = step > 0 ? Math.hypot(group.position.x - old.x, group.position.z - old.z) / step : 0;
+            visitor.speed += (Math.min(speed, 20) - visitor.speed) * Math.min(1, step * 8);
+            const distance = Math.hypot(group.position.x - position.x, group.position.z - position.z);
+            if (nameplate) nameplate.visible = distance < NAMEPLATE_RANGE;
+            body?.update(step, visitor.speed);
+        }
+    }
+
+    playEmote(id, emoteId) {
+        const visitor = this.visitors.get(id);
+        visitor?.body?.gesture(emoteClip(emoteId), 1.6);
+        return visitor?.group || null;
+    }
+
+    removeVisitor(id) {
+        const visitor = this.visitors.get(id);
         if (!visitor) return false;
         this.root.remove(visitor.group);
-        if (visitor.sharedModel) visitor.group.remove(visitor.sharedModel);
-        disposeObjectResources(visitor.group);
-        this.visitors.delete(key);
+        visitor.body?.dispose(); // geometry and material belong to the shared template
+        visitor.nameplate?.material.map.dispose();
+        visitor.nameplate?.material.dispose();
+        this.visitors.delete(id);
         this._presenceDirty = true;
         return true;
     }
 
+    // Real players only: the coach is part of the city, not of its population.
     getPresence() {
-        return [...this.visitors.entries()].map(([id, visitor]) => ({
-            id: id.replace(/^remote-/, ''), local: visitor.local, name: visitor.group.userData.displayName || null,
+        return [...this.visitors].filter(([id, visitor]) => id !== 'coach' && visitor.to).map(([id, visitor]) => ({
+            id, local: false, name: visitor.group.userData.displayName,
             position: { x: visitor.group.position.x, y: visitor.group.position.y, z: visitor.group.position.z }
         }));
     }
@@ -1659,6 +1864,7 @@ export class SocialLobby {
         this._disposed = true;
         this.scene?.remove(this.root);
         disposeObjectResources(this.root, ...this.characterTemplates.map(template => template?.scene));
+        for (const template of this.characterTemplates) template?.body.geometry.dispose();
         this.root.clear();
         this.visitors.clear();
         this.mixers.length = 0;

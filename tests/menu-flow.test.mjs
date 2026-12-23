@@ -129,7 +129,7 @@ test('index.html has the FTUE welcome overlay markup with tip cards, guided-dril
     const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
     const start = html.indexOf('<div id="ftue-welcome"');
     assert.ok(start >= 0, 'expected #ftue-welcome overlay in index.html');
-    const end = html.indexOf('<section id="social-hub-browser"', start);
+    const end = html.indexOf('<div id="social-lobby-hud"', start);
     assert.ok(end > start, 'could not bound the #ftue-welcome block');
     const block = html.slice(start, end);
     assert.match(block, /id="ftue-welcome-title"/);
@@ -146,7 +146,7 @@ test('index.html has the FTUE welcome overlay markup with tip cards, guided-dril
 test('FTUE uses the shared SVG icon sprite and the drill HUD/actions respect mobile safe layout', async () => {
     const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
     const start = html.indexOf('<div id="ftue-welcome"');
-    const end = html.indexOf('<section id="social-hub-browser"', start);
+    const end = html.indexOf('<div id="social-lobby-hud"', start);
     const ftue = html.slice(start, end);
     assert.equal(/[🏃🏐🔪]/u.test(ftue), false, 'structural FTUE icons must not be emoji');
     for (const icon of ['#i-arrow-right', '#i-ball', '#i-target']) {
@@ -163,7 +163,7 @@ test('FTUE uses the shared SVG icon sprite and the drill HUD/actions respect mob
 test('welcome overlay tip text matches the real bindings from js/player.js (WASD/Space/Ctrl move, L-Click deflect, R-Click stab)', async () => {
     const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
     const start = html.indexOf('<div id="ftue-welcome"');
-    const end = html.indexOf('<section id="social-hub-browser"', start);
+    const end = html.indexOf('<div id="social-lobby-hud"', start);
     const block = html.slice(start, end);
     assert.match(block, /WASD to move, Space to jump, Ctrl to dash/);
     assert.match(block, /Hold Left-Click near the ball to deflect it/);

@@ -15,7 +15,11 @@ const moduleSource = source
     .replace(/^import \{ GLTFLoader \} from 'three\/addons\/loaders\/GLTFLoader\.js';$/m, 'class GLTFLoader {}')
     .replace(/^import \{ MeshoptDecoder \} from 'three\/addons\/libs\/meshopt_decoder\.module\.js';$/m, 'const MeshoptDecoder = {};')
     .replace(/^import \{[^}]*\} from '\.\/map-art\/kit\.js';$/m, 'class GeoBatch {} const animate = m => m; const canvasTexture = () => null; const facadeBox = () => null; const paintSign = () => {}; const signAtlas = () => ({}); const wallWithOpening = () => null; const addBunting = () => {};');
+const moduleBody = moduleSource
+    .replace(/^import \{[^}]*\} from '\.\/hub-character\.js';$/m, "class HubCharacter {} const createCharacterTemplate = () => null; const emoteClip = () => '';");
 const {
+    RALLY_COURT,
+    rallyBallAt,
     SOCIAL_LOBBY_PROP_COLLIDERS,
     SOCIAL_HUB_MAPS,
     SOCIAL_HUB_MAP_ID,
@@ -31,7 +35,7 @@ const {
     createSocialColliderGrid,
     createSocialLobbyArena,
     getSocialLobbyMapState
-} = await import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`);
+} = await import(`data:text/javascript;base64,${Buffer.from(moduleBody).toString('base64')}`);
 
 const CITY_BOUNDS = { minX: -76, maxX: 76, minY: -8, maxY: 32, minZ: -68, maxZ: 68 };
 const arenaBlocks = arena => arena.collidables.filter(collider => Number.isFinite(collider.minX) && !collider.invisibleBoundary);
@@ -83,7 +87,7 @@ test('every district has collision and every interactive spot is reachable on fo
         assert.ok(blocks.some(block => block.zone === zone), `${zone} is missing`);
     }
     const actions = new Set(SOCIAL_HUB_SPOTS.map(spot => spot.action));
-    for (const action of ['play', 'shop', 'locker', 'battlepass', 'leaderboard', 'arcade', 'gallery', 'rooftop', 'hunt-info']) {
+    for (const action of ['play', 'shop', 'locker', 'battlepass', 'leaderboard', 'arcade', 'gallery', 'rooftop', 'rally', 'hunt-info']) {
         assert.ok(actions.has(action), `${action} spot missing`);
     }
     for (const spot of SOCIAL_HUB_SPOTS) {
@@ -229,14 +233,54 @@ test('runtime builds one batched local world from licensed CC0 props and preserv
     }
 });
 
-test('guests can enter the city and failed P2P rooms fall back to a solo hub', async () => {
+test('rally ball leaves the hitter, peaks high and comes down on the marker', () => {
+    const flight = { f: [18, 30], to: [24, 36], ms: 2000 };
+    assert.deepEqual(rallyBallAt(flight, 0), { x: 18, y: 2, z: 30 });
+    const top = rallyBallAt(flight, .5);
+    assert.ok(top.y > 6 && top.y < 12);
+    assert.deepEqual(rallyBallAt(flight, 1), { x: 24, y: 2, z: 36 });
+    assert.ok(rallyBallAt(flight, 1.15).y < 1, 'a missed ball reaches the floor inside the server grace');
+    const blocks = arenaBlocks(createSocialLobbyArena());
+    assert.equal(blocks.some(block => RALLY_COURT.x + RALLY_COURT.r > block.minX && RALLY_COURT.x - RALLY_COURT.r < block.maxX
+        && RALLY_COURT.z + RALLY_COURT.r > block.minZ && RALLY_COURT.z - RALLY_COURT.r < block.maxZ), false, 'nothing solid on the court');
+    assert.equal(SOCIAL_LOBBY_PROP_COLLIDERS.some(({ position, radius }) => Math.hypot(position.x - RALLY_COURT.x, position.z - RALLY_COURT.z) < RALLY_COURT.r + radius), false, 'no prop on the court');
+});
+
+test('an early press waits for the hit window and fires once from inside the ring', () => {
+    const hits = [];
+    const lobby = Object.assign(Object.create(SocialLobby.prototype), {
+        player: { euler: { y: .5 } }, onRallyHit: ry => hits.push(ry), _selfId: 'me',
+        _rallyMesh: { ball: { position: { set() {} }, rotation: { x: 0 } }, marker: { scale: { setScalar() {} } } },
+        _rally: { f: [20, 34], to: [22, 34], ms: 2000, by: 'coach', w: 'me', at: performance.now() - 1050 }
+    });
+    lobby._pressRally();
+    lobby._updateRally({ x: 22, z: 35 }, .016);
+    assert.equal(hits.length, 0, 'window still closed');
+    lobby._rally.at -= 200;
+    lobby._updateRally({ x: 30, z: 35 }, .016);
+    assert.equal(hits.length, 0, 'too far from the ring');
+    lobby._updateRally({ x: 22, z: 35 }, .016);
+    lobby._updateRally({ x: 22, z: 35 }, .016);
+    assert.deepEqual(hits, [.5]);
+    lobby._rally = null;
+    lobby._pressRally();
+    assert.equal(hits.length, 2, 'no live ball: the press serves');
+});
+
+test('everyone, guests included, walks into the shared city and it survives being offline', async () => {
     const main = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
     const selector = main.slice(main.indexOf('const GUEST_GATED_SELECTOR'), main.indexOf("].join(', ')"));
     assert.doesNotMatch(selector, /#btn-social-lobby/);
-    const join = main.slice(main.indexOf('    async _joinSocialHubRoom('), main.indexOf('    _enterSocialLobby('));
-    assert.match(join, /let online = !this\._guest/);
-    assert.match(join, /online = false;/);
-    assert.match(join, /this\._enterSocialLobby\(mapId, \{ solo: !online \}\)/);
+    const join = main.slice(main.indexOf('    async _joinSocialHubRoom('), main.indexOf('    _renderHubStatus('));
+    assert.match(join, /getToken: \(\) => this\._lobbyAuthToken\(\)/, 'the guest lobby session is enough');
+    assert.ok(join.indexOf('this._enterSocialLobby(mapId)') < join.indexOf('await link.connect()'), 'the city never waits for the network');
+    assert.doesNotMatch(join, /hostGame|joinGame/, 'no player hosts the city');
     assert.match(main, /e\.code === 'KeyE'[^\n]*this\.socialLobby\.interact\(\)/);
     assert.match(main, /bind\('social-lobby-interact', \(\) => this\.socialLobby\.interact\(\)\)/);
+    // Phones have no Y/G keys: chat, emotes and friends need buttons.
+    const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+    for (const id of ['social-lobby-chat-open', 'social-lobby-emote', 'social-lobby-friend', 'social-lobby-call']) {
+        assert.match(html, new RegExp(`id="${id}"`));
+        assert.match(main, new RegExp(`bind\\('${id}'`));
+    }
 });

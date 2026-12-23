@@ -442,26 +442,6 @@
         </div>
     </div>
 
-    <section id="social-hub-browser" class="social-hub-browser hidden" role="dialog" aria-modal="true" aria-labelledby="social-hub-browser-title">
-        <div class="social-hub-browser-card">
-            <header class="social-hub-browser-header">
-                <div>
-                    <span class="social-hub-browser-kicker">VOLLE WORLD</span>
-                    <h2 id="social-hub-browser-title">SOCIAL HUBS</h2>
-                    <p>Choose a world. Empty worlds open a new public room.</p>
-                </div>
-                <button id="social-hub-browser-close" class="social-hub-browser-close" type="button" aria-label="Close Social Hub browser">
-                    <svg class="ui-icon" aria-hidden="true"><use href="#i-close"></use></svg>
-                </button>
-            </header>
-            <div id="social-hub-room-list" class="social-hub-room-list" aria-live="polite"></div>
-            <footer class="social-hub-browser-footer">
-                <span><i></i> Public P2P rooms refresh automatically</span>
-                <button id="social-hub-browser-refresh" type="button" class="btn btn-small">Refresh</button>
-            </footer>
-        </div>
-    </section>
-
     <!-- ===== 3D SOCIAL LOBBY HUD ===== -->
     <div id="social-lobby-hud" class="hidden" aria-label="Social Hub">
         <header class="social-lobby-status-card">
@@ -481,7 +461,7 @@
 
         <section class="social-lobby-map-card" aria-label="Social Hub map">
             <div class="social-lobby-map-heading">
-                <span id="social-lobby-map-title"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"></use></svg> AURORA GRAND PLAZA MAP</span>
+                <span id="social-lobby-map-title"><svg class="ui-icon" aria-hidden="true"><use href="#i-map"></use></svg> VOLLE CITY MAP</span>
                 <small id="social-lobby-map-credit">VOLLE City · Kenney CC0 props</small>
             </div>
             <canvas id="social-lobby-map" width="260" height="180"></canvas>
@@ -492,6 +472,8 @@
             </div>
         </section>
 
+        <div id="social-lobby-feed" class="social-lobby-feed" aria-hidden="true"></div>
+        <button id="social-lobby-call" class="social-lobby-call hidden" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-play"></use></svg><span></span><kbd>J</kbd></button>
         <div id="social-lobby-activity" class="social-lobby-activity hidden" role="status" aria-live="polite"></div>
         <section id="social-lobby-portal" class="social-lobby-portal-card hidden" aria-live="polite">
             <span id="social-lobby-portal-label" class="social-lobby-portal-label">VOLLE CITY</span>
@@ -503,11 +485,17 @@
             <section class="social-lobby-controls" aria-label="Social Hub controls">
                 <div class="social-lobby-controls-copy">
                     <span class="social-lobby-kicker">CONTROLS</span>
-                    <p><kbd>WASD</kbd> Move <kbd>Space</kbd> Jump <kbd>E</kbd> Use <kbd>Y</kbd> Chat</p>
+                    <p><kbd>WASD</kbd> Move <kbd>Space</kbd> Jump <kbd>E</kbd> Use <kbd>Y</kbd> Chat <kbd>G</kbd> Emote</p>
                 </div>
                 <div class="social-lobby-actions">
-                    <button id="social-lobby-inspect" type="button" aria-label="Inspect nearest player" title="Inspect nearest player">
-                        <svg class="ui-icon" aria-hidden="true"><use href="#i-user"></use></svg>
+                    <button id="social-lobby-chat-open" type="button" aria-label="Chat" title="Chat">
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-message"></use></svg>
+                    </button>
+                    <button id="social-lobby-emote" type="button" aria-label="Emote" title="Emote">
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-laugh"></use></svg>
+                    </button>
+                    <button id="social-lobby-friend" type="button" aria-label="Add the nearest player as a friend" title="Add the nearest player as a friend">
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-user-plus"></use></svg>
                     </button>
                     <button id="social-lobby-photo" type="button" aria-label="Photo mode" title="Photo mode">
                         <svg class="ui-icon" aria-hidden="true"><use href="#i-monitor"></use></svg>
@@ -522,15 +510,15 @@
                 <header>
                     <span>
                         <svg class="ui-icon" aria-hidden="true"><use href="#i-link"></use></svg>
-                        LOBBY CHAT
+                        CITY CHAT
                     </span>
-                    <small>Local / P2P</small>
+                    <small>Everyone in the city</small>
                 </header>
                 <div id="social-lobby-chat-log" role="log" aria-live="polite" aria-relevant="additions">
                     <div class="social-lobby-chat-empty">No messages yet. Say hello.</div>
                 </div>
                 <div class="social-lobby-chat-compose">
-                    <input id="social-lobby-chat-input" type="text" maxlength="120" autocomplete="off" placeholder="Message the lobby..." aria-label="Lobby message">
+                    <input id="social-lobby-chat-input" type="text" maxlength="120" autocomplete="off" placeholder="Say something to the city..." aria-label="City message">
                     <button id="social-lobby-chat-send" type="button" aria-label="Send lobby message">
                         <svg class="ui-icon" aria-hidden="true"><use href="#i-play"></use></svg>
                     </button>
