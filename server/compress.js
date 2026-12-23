@@ -6,9 +6,13 @@
 // (trophy 443 -> 99 KB, gym props 742 -> 62 KB).
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const { promisify } = require('node:util');
+const brotli = promisify(zlib.brotliCompress);
+const gzip = promisify(zlib.gzip);
 
 const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.map', '.webmanifest', '.txt', '.md', '.glb']);
-// Brotli 9 on a multi-MB model blocks the event loop for seconds; 5 is ~0.25 s/8 MB
+// Runs on the zlib thread pool: a cold cache after a deploy must not stall relayed
+// matches. Brotli 9 on a multi-MB model takes seconds; 5 is ~0.25 s/8 MB
 // and within ~2% of the size. Runs once per file per deploy (cached below).
 const LARGE_BYTES = 1024 * 1024;
 const MIN_BYTES = 1024;
@@ -36,10 +40,11 @@ class CompressionCache {
         this.limitBytes = limitBytes;
         this.bytes = 0;
         this.entries = new Map();
+        this.pending = new Map(); // key -> compression in progress
     }
 
     // Returns { body, encoding } — encoding null means send `data` unchanged.
-    encode(data, ext, acceptEncoding) {
+    async encode(data, ext, acceptEncoding) {
         const encoding = negotiateEncoding(acceptEncoding);
         if (!encoding || !shouldCompress(ext, data.length)) return { body: data, encoding: null };
         const key = `${encoding}:${crypto.createHash('sha1').update(data).digest('base64')}`;
@@ -49,10 +54,20 @@ class CompressionCache {
             this.entries.set(key, cached);
             return { body: cached, encoding };
         }
-        const body = encoding === 'br'
-            ? zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: data.length > LARGE_BYTES ? 5 : 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } })
-            : zlib.gzipSync(data, { level: data.length > LARGE_BYTES ? 6 : 9 });
-        if (body.length >= data.length) return { body: data, encoding: null };
+        let job = this.pending.get(key);
+        if (!job) {
+            job = this._compress(key, data, encoding).finally(() => this.pending.delete(key));
+            this.pending.set(key, job);
+        }
+        const body = await job;
+        return body ? { body, encoding } : { body: data, encoding: null };
+    }
+
+    async _compress(key, data, encoding) {
+        const body = await (encoding === 'br'
+            ? brotli(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: data.length > LARGE_BYTES ? 5 : 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } })
+            : gzip(data, { level: data.length > LARGE_BYTES ? 6 : 9 }));
+        if (body.length >= data.length) return null;
         this.entries.set(key, body);
         this.bytes += body.length;
         while (this.bytes > this.limitBytes && this.entries.size) {
@@ -60,7 +75,7 @@ class CompressionCache {
             this.entries.delete(oldestKey);
             this.bytes -= oldest.length;
         }
-        return { body, encoding };
+        return body;
     }
 }
 

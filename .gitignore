@@ -1,6 +1,7 @@
 data/profiles.json
 data/profiles.json.tmp
 data/accounts.db
+data/lobby-handoff.json
 .opencode/
 .serena/
 graphify-out/

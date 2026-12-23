@@ -10,7 +10,15 @@ const { EventEmitter } = require('events');
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const OPCODES = Object.freeze({ CONTINUATION: 0x0, TEXT: 0x1, BINARY: 0x2, CLOSE: 0x8, PING: 0x9, PONG: 0xA });
 const DEFAULT_MAX_MESSAGE_BYTES = 1024 * 1024;
-const DEFAULT_PING_INTERVAL_MS = 25000;
+// A vanished phone is noticed after one unanswered ping: 15-30 s.
+const DEFAULT_PING_INTERVAL_MS = 15000;
+// Congestion (see `congested`). The kernel hides several seconds of small game
+// packets, so an unanswered ping is the signal that catches a stalled link.
+const PROBE_INTERVAL_MS = 500;
+const STALLED_AFTER_MS = 1500;
+const CONGESTED_BYTES = 64 * 1024;
+const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
+const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 function acceptKey(key) {
     return crypto.createHash('sha1').update(String(key) + WS_GUID).digest('base64');
@@ -57,7 +65,11 @@ class WebSocketConnection extends EventEmitter {
         this.maxMessageBytes = maxMessageBytes;
         this.requireMask = requireMask;
         this.readyState = 1; // OPEN
-        this._buffer = Buffer.alloc(0);
+        this._chunks = [];
+        this._chunkBytes = 0;
+        this._needBytes = 2;
+        this._probeAt = 0;     // when the oldest unanswered ping was sent, 0 = none
+        this._nextProbeAt = 0;
         this._fragments = null;
         this._fragmentOpcode = 0;
         this._fragmentBytes = 0;
@@ -72,7 +84,7 @@ class WebSocketConnection extends EventEmitter {
             this._pingTimer = setInterval(() => {
                 if (!this._alive) { this.terminate(); return; }
                 this._alive = false;
-                this._write(OPCODES.PING, Buffer.alloc(0));
+                this._ping(Date.now());
             }, pingIntervalMs);
             this._pingTimer.unref?.();
         }
@@ -82,10 +94,29 @@ class WebSocketConnection extends EventEmitter {
         return this.socket.writableLength || 0;
     }
 
+    // The peer is not keeping up: droppable data should not be queued for it.
+    get congested() {
+        return this.bufferedAmount > CONGESTED_BYTES
+            || (this._probeAt > 0 && Date.now() - this._probeAt > STALLED_AFTER_MS);
+    }
+
+    _ping(now) {
+        if (!this._probeAt) this._probeAt = now;
+        this._nextProbeAt = now + PROBE_INTERVAL_MS;
+        this._write(OPCODES.PING, Buffer.alloc(0));
+    }
+
     _write(opcode, payload) {
         if (this.readyState !== 1 && opcode !== OPCODES.CLOSE) return false;
         if (this.socket.destroyed) return false;
+        // A peer that stopped reading must not grow this process without bound.
+        if (this.bufferedAmount > MAX_BUFFERED_BYTES) { this.terminate(); return false; }
         try {
+            // One event-loop turn usually carries a burst of frames: one syscall for all.
+            if (!this.socket.writableCorked) {
+                this.socket.cork();
+                process.nextTick(() => this.socket.uncork());
+            }
             this.socket.write(encodeFrame(opcode, payload));
             return true;
         } catch {
@@ -95,8 +126,12 @@ class WebSocketConnection extends EventEmitter {
 
     send(data) {
         if (this.readyState !== 1) return false;
-        if (typeof data === 'string') return this._write(OPCODES.TEXT, Buffer.from(data, 'utf8'));
-        return this._write(OPCODES.BINARY, Buffer.isBuffer(data) ? data : Buffer.from(data));
+        const sent = typeof data === 'string'
+            ? this._write(OPCODES.TEXT, Buffer.from(data, 'utf8'))
+            : this._write(OPCODES.BINARY, Buffer.isBuffer(data) ? data : Buffer.from(data));
+        const now = Date.now();
+        if (sent && !this._probeAt && now >= this._nextProbeAt) this._ping(now);
+        return sent;
     }
 
     close(code = 1000, reason = '') {
@@ -122,7 +157,8 @@ class WebSocketConnection extends EventEmitter {
         if (this.readyState === 3) return;
         this.readyState = 3; // CLOSED
         clearInterval(this._pingTimer);
-        this._buffer = Buffer.alloc(0);
+        this._chunks = [];
+        this._chunkBytes = 0;
         this._fragments = null;
         this.emit('close', code, reason);
     }
@@ -135,7 +171,20 @@ class WebSocketConnection extends EventEmitter {
 
     _onData(chunk) {
         if (this.readyState === 3) return;
-        this._buffer = this._buffer.length ? Buffer.concat([this._buffer, chunk]) : chunk;
+        // Joining only once the pending frame is complete keeps a large message that
+        // drips in tiny chunks linear instead of quadratic.
+        this._chunks.push(chunk);
+        this._chunkBytes += chunk.length;
+        if (this._chunkBytes < this._needBytes) return;
+        this._buffer = this._chunks.length === 1 ? chunk : Buffer.concat(this._chunks);
+        this._parse();
+        if (this.readyState === 3) return;
+        this._chunks = this._buffer.length ? [this._buffer] : [];
+        this._chunkBytes = this._buffer.length;
+    }
+
+    _parse() {
+        this._needBytes = 2;
         while (this._buffer.length >= 2 && this.readyState !== 3) {
             const first = this._buffer[0];
             const second = this._buffer[1];
@@ -147,11 +196,11 @@ class WebSocketConnection extends EventEmitter {
             let length = second & 0x7f;
             let offset = 2;
             if (length === 126) {
-                if (this._buffer.length < 4) return;
+                if (this._buffer.length < 4) { this._needBytes = 4; return; }
                 length = this._buffer.readUInt16BE(2);
                 offset = 4;
             } else if (length === 127) {
-                if (this._buffer.length < 10) return;
+                if (this._buffer.length < 10) { this._needBytes = 10; return; }
                 const big = this._buffer.readBigUInt64BE(2);
                 if (big > BigInt(this.maxMessageBytes)) { this._fail(1009, 'message too big'); return; }
                 length = Number(big);
@@ -162,7 +211,7 @@ class WebSocketConnection extends EventEmitter {
             if (control && (length > 125 || !fin)) { this._fail(1002, 'bad control frame'); return; }
             const maskOffset = offset;
             if (masked) offset += 4;
-            if (this._buffer.length < offset + length) return;
+            if (this._buffer.length < offset + length) { this._needBytes = offset + length; return; }
             let payload = this._buffer.subarray(offset, offset + length);
             if (masked) {
                 const key = this._buffer.subarray(maskOffset, maskOffset + 4);
@@ -184,6 +233,7 @@ class WebSocketConnection extends EventEmitter {
                 this._write(OPCODES.PONG, payload);
                 return;
             case OPCODES.PONG:
+                this._probeAt = 0;
                 return;
             case OPCODES.CLOSE: {
                 const code = payload.length >= 2 ? payload.readUInt16BE(0) : 1005;
@@ -221,9 +271,10 @@ class WebSocketConnection extends EventEmitter {
     }
 
     _deliver(opcode, payload) {
+        if (this.readyState !== 1) return; // rejected: ignore whatever else it sends
         if (opcode === OPCODES.TEXT) {
             let text;
-            try { text = new TextDecoder('utf-8', { fatal: true }).decode(payload); } catch { this._fail(1007, 'invalid utf-8'); return; }
+            try { text = utf8.decode(payload); } catch { this._fail(1007, 'invalid utf-8'); return; }
             this.emit('message', text, false);
         } else {
             this.emit('message', payload, true);

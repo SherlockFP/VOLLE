@@ -47,6 +47,10 @@ function writeJsonAtomic(filePath, data, space) {
         fs.rmSync(temp, { force: true });
         throw error;
     }
+    replaceKeepingBackup(temp, filePath);
+}
+
+function replaceKeepingBackup(temp, filePath) {
     const backup = `${filePath}.bak`;
     try {
         fs.rmSync(backup, { force: true });
@@ -94,4 +98,4 @@ function saveRecords(filePath, records, space = 2) {
 
 const isPlainObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
 
-module.exports = { readJsonFile, writeJsonAtomic, rollbackRecords, saveRecords, isPlainObject };
+module.exports = { readJsonFile, writeJsonAtomic, replaceKeepingBackup, rollbackRecords, saveRecords, isPlainObject };

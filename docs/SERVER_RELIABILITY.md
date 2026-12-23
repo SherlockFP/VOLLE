@@ -1,7 +1,8 @@
 # Server reliability
 
 How the Node server keeps persisted player data safe, and the known remaining risks.
-Regression tests: `tests/server-reliability.test.cjs`.
+Regression tests: `tests/server-reliability.test.cjs` (storage) and
+`tests/server-multiplayer-load.test.mjs` (relay, lobbies, limits, deploys).
 
 ## What the server guarantees
 
@@ -55,7 +56,59 @@ process, the server logs `unhandledRejection` instead of crashing.
   Yesterday's receipt never blocks today's claim.
 - Party invite cooldown entries are evicted once the cooldown has passed.
 
+## Multiplayer under load
+
+`node scripts/load-relay.mjs --rooms 50 --players 8` starts a throwaway server and
+plays the worst case (every client relayed) at real packet rates. It reports CPU,
+memory, added latency, dropped and lost messages, and what is left after abrupt
+disconnects. When `loadGeneratorLoopDelayP99Ms` is close to the latency, the
+generator is the bottleneck and the latency is an upper bound.
+
+**Who a rate limit counts.** On Render the socket address is the platform's proxy, so
+it is the same for all players. `server/client-address.js` uses `CF-Connecting-IP`
+when `RENDER` is set, the last `X-Forwarded-For` entry when `TRUST_PROXY=1` (set it
+behind any other reverse proxy), and the socket address otherwise. IPv6 counts per /64.
+Limits apply per account or guest session. One address may spend 20 times the limit
+in total, so players behind one NAT do not block each other. Login, registration,
+guest sessions and payment webhooks stay limited per address only.
+
+**Slow clients.** The server pings each relay socket while it sends. If a ping is
+unanswered for 1.5 s, or 64 KiB are queued, superseded packets (movement, ball and bot
+updates without identity, life or target changes) are skipped until the peer catches
+up. Everything else is delivered in order. A peer with 4 MiB queued is disconnected.
+A host over its message budget loses movement packets, not the room.
+
+**Dead sockets and stale lobbies.** Idle relay sockets are pinged every 15 s, so a vanished
+phone is noticed within 30 s. When a host's relay socket closes, its lobby leaves the public
+list at once; it returns when the host re-registers (12 s keep-alive) or re-attaches.
+
+**Abuse limits.** An unauthenticated relay socket may send 8 KiB and has 5 s. One identity
+holds 6 relay sockets (a seventh closes the oldest) and one address 128. One owner
+holds 3 lobbies (the oldest goes) and one address 40. Lobby codes, names, map and mode texts
+are type-checked and bounded. A social hub code belongs to the account that registered it.
+
+**Deploys.** On SIGTERM the server saves the lobby registry to
+`DATA_DIR/lobby-handoff.json`, closes relay sockets with code 1012 and reason
+`server_shutdown`, finishes running requests and exits. The next process reads the file
+once if it is under 5 minutes old. Hosts keep their admission token and admitted
+members, so the lobby can still start rewarded matches. Guest-hosted lobbies are only
+carried over when `LOBBY_GUEST_SECRET` is set. Start the server with `node server.js`:
+`npm start` does not pass SIGTERM on.
+
+**Event-loop stalls.** Relayed games freeze whenever the process does synchronous
+work. Static files are compressed on the thread pool. Product analytics are saved in
+the background every 30 s (payments at once), so a crash can lose up to 30 s of
+non-payment analytics events.
+
 ## Known risks, not fixed (with recommended design)
+
+### Match state is lost on restart
+`MatchAuthority` keeps running matches in memory. A match that started before a deploy
+is not rewarded; the next one is.
+
+### Profile saves block the event loop
+`profiles.json` is rewritten as a whole, synchronously, on each economy change, so the
+stall grows with the number of accounts. The SQLite move below also solves this.
 
 ### Payment fulfillment spans two files (review finding #4)
 `PaymentLedger.apply` saves the profile grant first and the ledger entry second.

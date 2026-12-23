@@ -1,5 +1,11 @@
 const crypto = require('crypto');
-const { readJsonFile, writeJsonAtomic } = require('./json-file');
+const fs = require('fs');
+const { readJsonFile, writeJsonAtomic, replaceKeepingBackup } = require('./json-file');
+
+// Clients post after every screen change and the file grows to 100,000 events (25 MB).
+// Rewriting it inside the request froze every relayed match for ~160 ms each time.
+const SAVE_DELAY_MS = 30000;
+const SAVE_CHUNK_EVENTS = 1000;
 
 const CLIENT_PRODUCT_EVENT_NAMES = new Set([
     'session_start', 'session_end', 'session_heartbeat',
@@ -70,6 +76,9 @@ class ProductAnalyticsStore {
         this.maxEvents = Math.max(1, Math.floor(maxEvents));
         this.retentionMs = Math.max(24 * 60 * 60 * 1000, Math.floor(retentionMs));
         this.now = now;
+        this.savePending = false;
+        this._saveTimer = null;
+        this._saves = 0;
         this.events = this._read();
         this._prune(this.now());
     }
@@ -86,8 +95,46 @@ class ProductAnalyticsStore {
         this.events = this.events.filter(event => Number.isFinite(event.serverTimestamp) && event.serverTimestamp >= cutoff).slice(-this.maxEvents);
     }
 
-    _save() {
+    // Writes everything now: payments and shutdown.
+    flush() {
+        clearTimeout(this._saveTimer);
+        this._saveTimer = null;
+        this._saves++; // a background save still running is now stale
         writeJsonAtomic(this.filePath, this.events);
+        this.savePending = false;
+    }
+
+    // A crash loses at most the last SAVE_DELAY_MS of non-payment analytics.
+    _saveLater() {
+        this.savePending = true;
+        if (this._saveTimer) return;
+        this._saveTimer = setTimeout(() => {
+            this._saveTimer = null;
+            this._saveInBackground().catch(error => {
+                console.error(`[storage] save of ${this.filePath} failed: ${error.message}`);
+                this._saveLater();
+            });
+        }, SAVE_DELAY_MS);
+        this._saveTimer.unref();
+    }
+
+    async _saveInBackground() {
+        const save = ++this._saves;
+        const events = this.events.slice();
+        const temp = `${this.filePath}.${process.pid}.${save}.tmp`;
+        try {
+            const file = await fs.promises.open(temp, 'w');
+            try {
+                for (let i = 0; i < events.length; i += SAVE_CHUNK_EVENTS) {
+                    const chunk = JSON.stringify(events.slice(i, i + SAVE_CHUNK_EVENTS)).slice(1, -1);
+                    await file.appendFile((i ? ',' : '[') + chunk);
+                }
+                await file.appendFile(events.length ? ']' : '[]');
+            } finally { await file.close(); }
+            if (save !== this._saves) return;
+            replaceKeepingBackup(temp, this.filePath);
+            this.savePending = this._saveTimer !== null;
+        } finally { fs.rmSync(temp, { force: true }); }
     }
 
     ingest(profileId, input) {
@@ -95,9 +142,12 @@ class ProductAnalyticsStore {
         if (!list.length || list.length > 25) return { status: 400, error: 'invalid product event batch' };
         const now = this.now();
         this._prune(now);
-        const seen = new Set(this.events.map(event => event.eventId));
+        const ids = new Set(list.map(candidate => candidate?.eventId));
+        const matchIds = new Set(list.map(candidate => candidate?.dimensions?.matchId));
+        const seen = new Set();
+        for (const event of this.events) if (ids.has(event.eventId)) seen.add(event.eventId);
         const lifecycleSeen = new Set(this.events
-            .filter(event => (event.name === 'match_start' || event.name === 'match_complete') && event.dimensions?.matchId)
+            .filter(event => matchIds.has(event.dimensions?.matchId) && (event.name === 'match_start' || event.name === 'match_complete') && event.dimensions?.matchId)
             .map(event => `${event.profileKey}:${event.name}:${event.dimensions.matchId}`));
         let accepted = 0;
         let replayed = 0;
@@ -114,8 +164,7 @@ class ProductAnalyticsStore {
             if (lifecycleKey) lifecycleSeen.add(lifecycleKey);
             accepted += 1;
         }
-        if (accepted) this._prune(now);
-        if (accepted || replayed) this._save();
+        if (accepted) { this._prune(now); this._saveLater(); }
         return { status: accepted ? 202 : rejected ? 400 : 200, accepted, replayed, rejected };
     }
 
@@ -146,7 +195,7 @@ class ProductAnalyticsStore {
         }
         this.events.push(event);
         this._prune(this.now());
-        this._save();
+        this.flush();
         return { status: 202, applied: true, replayed: false };
     }
 }
