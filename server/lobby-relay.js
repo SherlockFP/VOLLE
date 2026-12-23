@@ -25,11 +25,17 @@ const crypto = require('crypto');
 const HELLO_TIMEOUT_MS = 5000;
 const MAX_ROOMS = 1000;
 const MAX_CLIENTS_PER_ROOM = 40;
-const MAX_SOCKETS_PER_IP = 12;
+// Carrier-grade NAT and schools put many players behind one address, and those are
+// the players who need the relay. The per-identity cap is the tight one.
+const MAX_SOCKETS_PER_IP = 128;
+const MAX_SOCKETS_PER_IDENTITY = 6;
+const HELLO_MAX_BYTES = 8 * 1024;
+const MAX_MESSAGE_BYTES = 1024 * 1024;
 const SWEEP_INTERVAL_MS = 30000;
 const LIMITS = Object.freeze({
     client: { messagesPerSecond: 240, burstMessages: 480, bytesPerSecond: 1024 * 1024, burstBytes: 2 * 1024 * 1024 },
-    host: { messagesPerSecond: 3000, burstMessages: 6000, bytesPerSecond: 8 * 1024 * 1024, burstBytes: 16 * 1024 * 1024 }
+    // A full lobby on the relay costs its host ~1,700 msg/s, ~3,200 while everyone sprints.
+    host: { messagesPerSecond: 6000, burstMessages: 12000, bytesPerSecond: 8 * 1024 * 1024, burstBytes: 16 * 1024 * 1024 }
 });
 const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const RELAY_ID_PATTERN = /^relay-[a-f0-9]{16}$/;
@@ -54,6 +60,27 @@ class TokenBucket {
         this.messages -= 1;
         this.bytes -= size;
         return true;
+    }
+}
+
+// Continuous state the next packet replaces, so it may be dropped on a congested
+// link: movement and ball updates that carry no identity, life or target change.
+// Mirrors the wire formats in js/net-codec.js and the JSON movement packet of
+// js/network.js _forwardPositionForRelay. Anything unknown counts as reliable.
+const POS_IDENTITY_FLAGS = 0x3fe; // HAS_ALIVE .. KNIFE; VEL, TIME and AIM are continuous
+const JSON_POSITION = /"type":"position"/;
+const JSON_POSITION_STATE = /"(?:name|team|charId|knifeId|alive|hp)":/;
+function isSuperseded(kind, payload) {
+    if (kind === 0) {
+        if (payload.length > 1024) return false;
+        const text = payload.toString('latin1');
+        return JSON_POSITION.test(text) && !JSON_POSITION_STATE.test(text);
+    }
+    switch (payload[0]) {
+        case 4: return payload.length >= 13 && (payload.readUInt16BE(1) & POS_IDENTITY_FLAGS) === 0;
+        case 5: return (payload[1] & ~0x20) === 1; // ACTIVE, TIME: no target/affix/skin block
+        case 6: case 7: return true; // spectator batch, bot snapshot
+        default: return false;
     }
 }
 
@@ -106,6 +133,8 @@ class LobbyRelay {
         this.log = log;
         this.rooms = new Map(); // code -> { host, ownerId, clients: Map<id, ws> }
         this.socketsByIp = new Map();
+        this.socketsByIdentity = new Map(); // account / guest id -> Set<ws>, oldest first
+        this.dropped = 0; // superseded frames not queued for congested peers
         this._sweep = setInterval(() => this.sweep(), SWEEP_INTERVAL_MS);
         this._sweep.unref?.();
     }
@@ -113,7 +142,7 @@ class LobbyRelay {
     stats() {
         let clients = 0;
         for (const room of this.rooms.values()) clients += room.clients.size;
-        return { rooms: this.rooms.size, clients };
+        return { rooms: this.rooms.size, clients, dropped: this.dropped };
     }
 
     // Drops rooms whose lobby is gone or changed owner (pruned, closed, expired).
@@ -126,7 +155,7 @@ class LobbyRelay {
 
     close() {
         clearInterval(this._sweep);
-        for (const code of [...this.rooms.keys()]) this._closeRoom(code, 'server_shutdown');
+        for (const code of [...this.rooms.keys()]) this._closeRoom(code, 'server_shutdown', 1012);
     }
 
     // Takes an accepted WebSocketConnection (server/ws.js) and the peer address.
@@ -143,6 +172,7 @@ class LobbyRelay {
             else this.socketsByIp.set(ip, next);
         });
         const state = { role: null, code: '', id: '', bucket: null };
+        ws.maxMessageBytes = HELLO_MAX_BYTES; // raised once the socket is authenticated
         const helloTimer = setTimeout(() => {
             if (!state.role) this._reject(ws, 'hello_timeout');
         }, HELLO_TIMEOUT_MS);
@@ -155,18 +185,31 @@ class LobbyRelay {
                 return;
             }
             const size = isBinary ? data.length : Buffer.byteLength(data);
-            if (!state.bucket.take(size, this.now())) {
-                this._reject(ws, 'rate');
+            const within = state.bucket.take(size, this.now());
+            const frame = isBinary ? decodeRelayFrame(data) : null;
+            if (!within) {
+                // Over budget: movement is shed; only a reliable flood ends the session,
+                // because closing a host's socket ends the match for the whole room.
+                if (state.bucket.bytes >= size && frame && isSuperseded(frame.kind, frame.payload)) {
+                    state.bucket.bytes -= size;
+                    this.dropped++;
+                } else this._reject(ws, 'rate');
                 return;
             }
-            if (state.role === 'host') this._fromHost(state, data, isBinary);
-            else this._fromClient(state, data, isBinary);
+            if (state.role === 'host') this._fromHost(state, data, frame);
+            else this._fromClient(state, data, frame);
         });
         ws.once('close', () => {
             clearTimeout(helloTimer);
             if (state.role === 'host') {
                 const room = this.rooms.get(state.code);
-                if (room?.host === ws) this._closeRoom(state.code, 'host_left');
+                if (room?.host === ws) {
+                    this._closeRoom(state.code, 'host_left');
+                    // Most likely a closed tab: the public list hides the lobby until the
+                    // host re-registers or re-attaches (its keep-alive runs every 12 s).
+                    const lobby = this.getLobby(state.code);
+                    if (lobby) lobby.hostLost = true;
+                }
             } else if (state.role === 'client') {
                 const room = this.rooms.get(state.code);
                 if (room?.clients.get(state.id) === ws) {
@@ -204,6 +247,8 @@ class LobbyRelay {
             }
             room = { host: ws, ownerId: auth.account.id, clients: new Map() };
             this.rooms.set(code, room);
+            lobby.hostLost = false;
+            this._admit(ws, auth.account.id);
             Object.assign(state, { role: 'host', code, bucket: new TokenBucket(LIMITS.host, this.now()) });
             this._sendControl(ws, { t: 'ready', role: 'host', code });
             return;
@@ -215,31 +260,51 @@ class LobbyRelay {
         if (room.clients.size >= MAX_CLIENTS_PER_ROOM) { this._reject(ws, 'full'); return; }
         const id = `relay-${crypto.randomBytes(8).toString('hex')}`;
         room.clients.set(id, ws);
+        this._admit(ws, auth.account.id);
         Object.assign(state, { role: 'client', code, id, bucket: new TokenBucket(LIMITS.client, this.now()) });
         this._sendControl(ws, { t: 'ready', role: 'client', id, host: code });
         this._sendControl(room.host, { t: 'open', id, meta: sanitizeMeta(hello.meta) });
     }
 
-    _fromClient(state, data, isBinary) {
+    // One identity needs one socket, or two while an old connection times out. Closing
+    // the oldest instead of refusing the newest never locks out a reconnecting player.
+    _admit(ws, identity) {
+        ws.maxMessageBytes = MAX_MESSAGE_BYTES;
+        let sockets = this.socketsByIdentity.get(identity);
+        if (!sockets) this.socketsByIdentity.set(identity, sockets = new Set());
+        sockets.add(ws);
+        ws.once('close', () => {
+            sockets.delete(ws);
+            if (!sockets.size && this.socketsByIdentity.get(identity) === sockets) this.socketsByIdentity.delete(identity);
+        });
+        if (sockets.size > MAX_SOCKETS_PER_IDENTITY) this._reject(sockets.values().next().value, 'replaced');
+    }
+
+    _forward(ws, id, frame) {
+        if (!ws) return;
+        if (ws.congested && isSuperseded(frame.kind, frame.payload)) { this.dropped++; return; }
+        ws.send(encodeRelayFrame(frame.kind, id, frame.payload));
+    }
+
+    _fromClient(state, data, frame) {
         const room = this.rooms.get(state.code);
         if (!room) return;
-        if (!isBinary) {
+        if (typeof data === 'string') {
             let message;
-            try { message = JSON.parse(String(data)); } catch { return; }
+            try { message = JSON.parse(data); } catch { return; }
             if (message?.t === 'bye') room.clients.get(state.id)?.close(1000, 'bye');
             return;
         }
-        const frame = decodeRelayFrame(data);
         if (!frame || frame.id) return;
-        room.host.send(encodeRelayFrame(frame.kind, state.id, frame.payload));
+        this._forward(room.host, state.id, frame);
     }
 
-    _fromHost(state, data, isBinary) {
+    _fromHost(state, data, frame) {
         const room = this.rooms.get(state.code);
         if (!room) return;
-        if (!isBinary) {
+        if (typeof data === 'string') {
             let message;
-            try { message = JSON.parse(String(data)); } catch { return; }
+            try { message = JSON.parse(data); } catch { return; }
             if (message?.t === 'close' && RELAY_ID_PATTERN.test(String(message.id || ''))) {
                 const client = room.clients.get(message.id);
                 if (client) {
@@ -250,23 +315,21 @@ class LobbyRelay {
             }
             return;
         }
-        const frame = decodeRelayFrame(data);
-        if (!frame || !RELAY_ID_PATTERN.test(frame.id)) return;
-        room.clients.get(frame.id)?.send(encodeRelayFrame(frame.kind, '', frame.payload));
+        if (frame) this._forward(room.clients.get(frame.id), '', frame); // ids are server-issued map keys
     }
 
-    _closeRoom(code, reason) {
+    _closeRoom(code, reason, closeCode = 1000) {
         const room = this.rooms.get(code);
         if (!room) return;
         this.rooms.delete(code);
         for (const client of room.clients.values()) {
             this._sendControl(client, { t: 'closed', reason });
-            client.close(1000, reason);
+            client.close(closeCode, reason);
         }
         room.clients.clear();
         if (room.host?.readyState === 1) {
             this._sendControl(room.host, { t: 'closed', reason });
-            room.host.close(1000, reason);
+            room.host.close(closeCode, reason);
         }
     }
 
@@ -280,4 +343,4 @@ class LobbyRelay {
     }
 }
 
-module.exports = { LobbyRelay, TokenBucket, encodeRelayFrame, decodeRelayFrame, sanitizeMeta, LIMITS, MAX_CLIENTS_PER_ROOM };
+module.exports = { LobbyRelay, TokenBucket, encodeRelayFrame, decodeRelayFrame, sanitizeMeta, isSuperseded, CODE_PATTERN, LIMITS, MAX_CLIENTS_PER_ROOM };

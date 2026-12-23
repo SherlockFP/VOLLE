@@ -20,7 +20,7 @@ test('account and social endpoint contract stays session-authenticated', () => {
     assert.match(source, /const auth = requireAuth\(req, res, b\);/);
     assert.match(source, /lobby\.ownerAccountId !== auth\.account\.id/);
     assert.match(source, /ownerAccountId: auth\.account\.id/);
-    assert.match(source, /\[\.\.\.lobbies\.values\(\)\]\.map\(publicLobby\)/);
+    assert.match(source, /\[\.\.\.lobbies\.values\(\)\]\.filter\(lobby => lobby\.hostLost !== true\)\.map\(publicLobby\)/);
 });
 
 test('social messaging has isolated rate buckets and no analytics sink', () => {

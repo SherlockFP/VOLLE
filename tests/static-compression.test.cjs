@@ -19,21 +19,22 @@ test('only text assets and GLB models above 1 KiB are compressed; media passes t
     assert.equal(shouldCompress('.glb', 500000), true);
 });
 
-test('compressed output round-trips and is cached by content', () => {
+test('compressed output round-trips and is cached by content', async () => {
     const cache = new CompressionCache();
     const data = Buffer.from('const volle = "dodgeball";\n'.repeat(400));
-    const first = cache.encode(data, '.js', 'br, gzip');
+    const [first, concurrent] = await Promise.all([cache.encode(data, '.js', 'br, gzip'), cache.encode(data, '.js', 'br')]);
+    assert.equal(concurrent.body, first.body, 'simultaneous first requests share one compression');
     assert.equal(first.encoding, 'br');
     assert.ok(first.body.length < data.length / 5);
     assert.deepEqual(zlib.brotliDecompressSync(first.body), data);
-    const second = cache.encode(data, '.js', 'br');
+    const second = await cache.encode(data, '.js', 'br');
     assert.equal(second.body, first.body, 'second request hits the cache');
-    const gz = cache.encode(data, '.js', 'gzip');
+    const gz = await cache.encode(data, '.js', 'gzip');
     assert.deepEqual(zlib.gunzipSync(gz.body), data);
 });
 
-test('cache stays within its byte limit', () => {
+test('cache stays within its byte limit', async () => {
     const cache = new CompressionCache(4096);
-    for (let i = 0; i < 50; i++) cache.encode(Buffer.from(`// file ${i}\n` + 'x'.repeat(20000 + i)), '.js', 'gzip');
+    for (let i = 0; i < 50; i++) await cache.encode(Buffer.from(`// file ${i}\n` + 'x'.repeat(20000 + i)), '.js', 'gzip');
     assert.ok(cache.bytes <= 4096 + 2048);
 });

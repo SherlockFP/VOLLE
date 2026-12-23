@@ -14,4 +14,6 @@ COPY . .
 RUN npm run build && npm prune --omit=dev
 
 EXPOSE 10000
-CMD ["npm", "start"]
+# Not `npm start`: npm does not pass SIGTERM on, so a deploy would kill the server
+# mid-write instead of letting it close (docs/SERVER_RELIABILITY.md).
+CMD ["node", "server.js"]

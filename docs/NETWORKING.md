@@ -79,6 +79,7 @@ Other switches:
 | --- | --- | --- |
 | `STUN_URLS` | Google ×2, Cloudflare, Twilio | Replace the STUN list |
 | `LOBBY_RELAY` | on | `0` disables `/api/relay` |
+| `TRUST_PROXY` | off | `1` behind your own reverse proxy: rate limits use the last `X-Forwarded-For` address. Not needed on Render |
 | `LOBBY_GUEST_SESSIONS` | on | `0` disables guest online play |
 | `PEER_HOST` / `PEER_PORT` / `PEER_PATH` / `PEER_SECURE` | PeerJS cloud | Self-hosted PeerJS broker |
 
@@ -115,8 +116,9 @@ out when somebody leaves, and no broker, WebRTC or TURN is involved.
   (`relay-<hex>`), sanitizes the connect metadata (resume tokens never pass
   through it), and forwards messages.
 * Limits: 1 MiB per message; per-socket token buckets (client 240 msg/s and
-  1 MiB/s, host 3000 msg/s and 8 MiB/s); 12 relay sockets per IP; 40 clients
-  per room; 1000 rooms. A room closes when its lobby is closed or expires.
+  1 MiB/s, host 6000 msg/s and 8 MiB/s); 6 relay sockets per identity and 128
+  per address; 40 clients per room; 1000 rooms. A room closes when its lobby is
+  closed or expires. Slow clients, deploys and proxies: `docs/SERVER_RELIABILITY.md`.
 * Relay clients do not join the WebRTC mesh. The host forwards movement
   between relay clients and everyone else. Relay clients are not host-migration
   candidates.

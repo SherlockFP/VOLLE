@@ -13,8 +13,8 @@ const { CreatorMapStore } = require('./server/creator-map-store');
 const { RequestLimiter } = require('./server/request-limiter');
 const { buildRtcConfigWithProviders } = require('./server/rtc-config');
 const { LobbyGuestSessions, isGuestToken } = require('./server/lobby-guest');
-const { LobbyRelay } = require('./server/lobby-relay');
 const { HubServer } = require('./server/hub-room');
+const { LobbyRelay, CODE_PATTERN } = require('./server/lobby-relay');
 const { acceptUpgrade } = require('./server/ws');
 const { GEM_PRICES, PaymentLedger, publicPackCatalog, verifyPaymentEvent } = require('./server/payment-ledger');
 const { createCheckoutSession, paymentEventFromStripe, readRawBody, stripeConfig, verifyStripeSignature } = require('./server/stripe');
@@ -23,6 +23,8 @@ const { ProductAnalyticsStore } = require('./server/product-analytics');
 const { MatchAuthority } = require('./server/match-authority');
 const { resolvePublicPath, resolveEntryHtml, cacheControlFor, etagFor } = require('./server/static-policy');
 const { CompressionCache } = require('./server/compress');
+const { clientAddress } = require('./server/client-address');
+const { saveLobbyHandoff, takeLobbyHandoff } = require('./server/lobby-handoff');
 const staticCompression = new CompressionCache();
 const { createLiveMarket, findLiveOffer } = require('./server/live-market');
 const {
@@ -70,7 +72,9 @@ if (process.env.NODE_ENV === 'production') {
         if (!value || value.length < 32) console.warn(`[server] ${name} is unset or shorter than 32 chars; the dependent feature is disabled or non-persistent.`);
     }
 }
-const requestLimiter = new RequestLimiter();
+const requestLimiter = new RequestLimiter({ maxKeys: 20000 });
+// Limits are per signed-in account or guest session, and per address without one
+// (see allowRequest). One idle menu already spends ~50 `social` requests a minute.
 const RATE_LIMITS = {
     session: [10, 60000],
     purchase: [20, 60000],
@@ -83,8 +87,7 @@ const RATE_LIMITS = {
     mapRead: [90, 60000],
     mapWrite: [10, 60000],
     mapVote: [30, 60000],
-    // Bucketed per source IP, so every tab/browser on one machine (localhost dev) and
-    // everyone behind one NAT shares it. One host alone spends ~5/min on keep-alive plus
+    // Every tab of one account shares it. One host alone spends ~5/min on keep-alive plus
     // a write per join/leave/name-edit; at 30 two or three local clients exhausted the
     // bucket, and _lobbyApi swallows the 429 — lobbies then vanished and could not be
     // re-created until the window rolled over.
@@ -94,6 +97,7 @@ const RATE_LIMITS = {
     // starve guests of an online session.
     lobbyGuest: [30, 60000],
     account: [10, 60000],
+    accountSession: [30, 60000],
     social: [60, 60000],
     directMessage: [30, 60000],
     lobbyInvite: [20, 60000],
@@ -205,6 +209,9 @@ const LOBBY_SPORTS = Object.freeze({
     })
 });
 const HOSTABLE_LOBBY_SPORTS = new Set(['dodgeball']);
+const MAX_LOBBIES = 1000;
+const MAX_LOBBIES_PER_OWNER = 3;
+const MAX_LOBBIES_PER_ADDRESS = 40;
 matchAuthority = new MatchAuthority(profiles, { getLobby: code => lobbies.get(code) || null });
 const partyStore = new PartyStore({
     isAccountAvailable: accountId => presence.isAccountAvailable(accountId),
@@ -228,6 +235,29 @@ function pruneLobbies() {
             partyStore.clearLobbyTargetByCode(code);
         }
     }
+}
+
+// Room for one more lobby? A host that opens a new one has left the lobbies it stopped
+// refreshing (crashed tab), so those go at once; past the cap its oldest goes.
+function makeRoomForLobby(ownerAccountId, ownerAddress) {
+    const now = Date.now();
+    const own = [...lobbies.values()].filter(lobby => lobby.ownerAccountId === ownerAccountId)
+        .sort((a, b) => b.lastSeen - a.lastSeen);
+    own.forEach((lobby, index) => {
+        if (index < MAX_LOBBIES_PER_OWNER - 1 && lobby.hostLost !== true && now - lobby.lastSeen <= 30000) return;
+        lobbies.delete(lobby.code);
+        partyStore.clearLobbyTargetByCode(lobby.code);
+    });
+    if (lobbies.size >= MAX_LOBBIES) return false;
+    let sameAddress = 0;
+    for (const lobby of lobbies.values()) if (lobby.ownerAddress === ownerAddress) sameAddress++;
+    return sameAddress < MAX_LOBBIES_PER_ADDRESS;
+}
+
+// Host-supplied text shown to every player who opens the lobby list.
+function lobbyText(value, fallback, max = 40) {
+    const text = typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : '';
+    return text || fallback;
 }
 
 function normalizeLobbyRecord(record, timestamp) {
@@ -335,16 +365,34 @@ function publicLobby(record) {
     const { ownerAccountId, memberProfileIds, admissionToken, ...visible } = record;
     delete visible.spectatorProfileIds; // private, like memberProfileIds
     delete visible.guestMemberIds;
+    delete visible.ownerAddress;
+    delete visible.hostLost;
     return visible;
 }
 
+// Render terminates TLS in front of this process, so the socket address there is a
+// proxy shared by every player. TRUST_PROXY=1 for any other reverse proxy.
+const PROXY_MODE = process.env.RENDER ? 'render' : process.env.TRUST_PROXY === '1' ? 'forwarded' : 'direct';
 function requestIdentity(req) {
-    return String(req.socket?.remoteAddress || 'unknown').slice(0, 80);
+    return clientAddress(req, PROXY_MODE);
 }
+
+// Password guessing and anonymous endpoints stay limited per address, whatever
+// session the caller presents.
+const ADDRESS_ONLY_LIMITS = new Set(['account', 'lobbyGuest', 'paymentWebhook', 'stripeWebhook']);
+// Players behind one NAT each get their own limit; this caps what one address can
+// spend in total by rotating sessions.
+const SHARED_ADDRESS_FACTOR = 20;
 
 function allowRequest(req, res, bucketName) {
     const [limit, windowMs] = RATE_LIMITS[bucketName] || [30, 60000];
-    const result = requestLimiter.consume(`${bucketName}:${requestIdentity(req)}`, limit, windowMs);
+    const address = requestIdentity(req);
+    const identity = ADDRESS_ONLY_LIMITS.has(bucketName) ? null : resolveLobbyToken(bearer(req))?.account.id;
+    let result = requestLimiter.consume(`${bucketName}:${identity || address}`, limit, windowMs);
+    if (identity && result.allowed) {
+        const shared = requestLimiter.consume(`${bucketName}:shared:${address}`, limit * SHARED_ADDRESS_FACTOR, windowMs);
+        if (!shared.allowed) result = shared;
+    }
     res.setHeader('X-RateLimit-Limit', String(limit));
     res.setHeader('X-RateLimit-Remaining', String(result.remaining));
     if (result.allowed) return true;
@@ -358,7 +406,7 @@ async function handleRequest(req, res) {
     const urlPath = req.url.split('?')[0];
 
     if (urlPath === '/healthz' && req.method === 'GET') {
-        sendJson(res, { ok: true, storage: process.env.DATA_DIR ? 'configured' : 'local-default' });
+        sendJson(res, { ok: true, storage: process.env.DATA_DIR ? 'configured' : 'local-default', relay: lobbyRelay?.stats() ?? null });
         return;
     }
 
@@ -405,13 +453,13 @@ async function handleRequest(req, res) {
     }
 
     if (urlPath === '/api/account/me' && req.method === 'GET') {
-        if (!allowRequest(req, res, 'account')) return;
+        if (!allowRequest(req, res, 'accountSession')) return;
         const auth = requireAuth(req, res);
         if (auth) sendJson(res, { account: auth.account, profile: profiles._public(auth.profile), expiresAt: auth.expiresAt });
         return;
     }
     if (urlPath === '/api/account/logout' && req.method === 'POST') {
-        if (!allowRequest(req, res, 'account')) return;
+        if (!allowRequest(req, res, 'accountSession')) return;
         const b = await readBody(req, 512);
         const auth = requireAuth(req, res, b);
         if (auth) {
@@ -1157,7 +1205,7 @@ async function handleRequest(req, res) {
     // --- Lobby API ---
     if (urlPath === '/api/lobbies' && req.method === 'GET') {
         pruneLobbies();
-        sendJson(res, [...lobbies.values()].map(publicLobby));
+        sendJson(res, [...lobbies.values()].filter(lobby => lobby.hostLost !== true).map(publicLobby));
         return;
     }
     // Anonymous guest identity for online lobbies only (see requireLobbyAuth).
@@ -1174,6 +1222,7 @@ async function handleRequest(req, res) {
         const auth = requireLobbyAuth(req, res, b);
         if (!auth) return;
         if (!b.code) { sendJson(res, { error: 'code required' }, 400); return; }
+        if (typeof b.code !== 'string' || !CODE_PATTERN.test(b.code)) { sendJson(res, { error: 'invalid code' }, 400); return; }
         if (auth.guest === true && b.ranked === true) {
             sendJson(res, { error: 'ranked lobbies need an account', code: 'account_required' }, 403);
             return;
@@ -1190,6 +1239,12 @@ async function handleRequest(req, res) {
             sendJson(res, { error: 'lobby sport is locked' }, 409);
             return;
         }
+        const ownerAddress = requestIdentity(req);
+        if (!prior && !makeRoomForLobby(auth.account.id, ownerAddress)) {
+            res.setHeader('Retry-After', '30');
+            sendJson(res, { error: 'too many lobbies', code: 'rate' }, 429);
+            return;
+        }
         // Account members feed match authority (rewards); guests are counted for
         // capacity only and never become reward-eligible match members.
         const memberProfileIds = prior?.memberProfileIds instanceof Set ? new Set(prior.memberProfileIds) : new Set();
@@ -1199,18 +1254,19 @@ async function handleRequest(req, res) {
         const admissionToken = typeof prior?.admissionToken === 'string' ? prior.admissionToken : crypto.randomBytes(32).toString('base64url');
         lobbies.set(b.code, normalizeLobbyRecord({
             code: b.code,
-            name: b.name || 'Lobby',
+            name: lobbyText(b.name, 'Lobby'),
             hostName: auth.account.username,
             ownerAccountId: auth.account.id,
+            ownerAddress,
             memberProfileIds,
             guestMemberIds,
             guestHost: auth.guest === true,
             admissionToken,
-            players: b.players || 1,
+            players: Math.max(1, Math.min(sportRoute.maxPlayers, Math.floor(Number(b.players)) || 1)),
             spectators: Math.max(0, Math.min(MAX_LOBBY_SPECTATORS, Math.floor(Number(b.spectators) || 0))),
             spectatorProfileIds: prior?.spectatorProfileIds instanceof Set ? new Set(prior.spectatorProfileIds) : new Set(),
-            map: b.map || 'Unknown',
-            mode: b.mode || 'Classic',
+            map: lobbyText(b.map, 'Unknown'),
+            mode: lobbyText(b.mode, 'Classic'),
             ranked: b.ranked === true,
             averageElo: Math.max(0, Math.min(5000, Number(b.averageElo) || 1000)),
             sportId: sportRoute.sportId,
@@ -1327,7 +1383,7 @@ async function handleRequest(req, res) {
         res.end('404 Not Found: ' + filePath);
         return;
     }
-    const { body, encoding } = staticCompression.encode(data, ext, req.headers['accept-encoding']);
+    const { body, encoding } = await staticCompression.encode(data, ext, req.headers['accept-encoding']);
     if (encoding) headers['Content-Encoding'] = encoding;
     headers['Content-Length'] = body.length;
     res.writeHead(200, headers);
@@ -1387,10 +1443,12 @@ server.on('close', () => {
     storesClosed = true;
     try { lobbyRelay?.close(); } catch {}
     try { hubServer?.close(); } catch {}
+    try { if (productAnalytics.savePending) productAnalytics.flush(); } catch (error) { console.error('[server] analytics not saved:', error.message); }
     try { social.close(); } catch {}
     try { accounts.close(); } catch {}
 });
 
+const LOBBY_HANDOFF_FILE = path.join(DATA_DIR, 'lobby-handoff.json');
 let shuttingDown = false;
 function shutdown(signal) {
     if (shuttingDown) return;
@@ -1398,6 +1456,15 @@ function shutdown(signal) {
     console.log(`[server] ${signal}: closing connections and embedded stores`);
     const forceExit = setTimeout(() => process.exit(1), 5000);
     forceExit.unref();
+    // Without a fixed secret guest identities end with this process, and a restored
+    // lobby would lock its own guest host out.
+    const guestsPersist = process.env.LOBBY_GUEST_SECRET?.length >= 32;
+    saveLobbyHandoff(LOBBY_HANDOFF_FILE, [...lobbies.values()].filter(lobby => guestsPersist || lobby.guestHost !== true));
+    // Relay sockets never end by themselves, so server.close() would wait for them
+    // until the forced exit. Players are told why and reconnect.
+    lobbyRelay?.close();
+    hubServer?.close();
+    setTimeout(() => server.closeAllConnections(), 3000).unref();
     server.close(() => {
         clearTimeout(forceExit);
         process.exit(0);
@@ -1405,11 +1472,12 @@ function shutdown(signal) {
 }
 
 if (require.main === module) {
+    for (const lobby of takeLobbyHandoff(LOBBY_HANDOFF_FILE)) lobbies.set(lobby.code, lobby);
     process.on('unhandledRejection', error => console.error('[server] unhandled promise rejection:', error));
     process.once('SIGTERM', () => shutdown('SIGTERM'));
     process.once('SIGINT', () => shutdown('SIGINT'));
     server.listen(PORT, () => {
-        console.log(`\n  WARRBALL running on port ${PORT}\n  Local: http://localhost:${PORT}\n`);
+        console.log(`\n  WARRBALL running on port ${server.address().port}\n  Local: http://localhost:${server.address().port}\n`);
     });
 }
 

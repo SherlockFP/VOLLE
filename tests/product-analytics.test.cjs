@@ -296,3 +296,27 @@ test('payment-only activity never inflates session-start payer conversion or ARP
     assert.deepEqual(report.ARPDAU.USD, { numerator: 199, denominator: 0, rate: null });
     assert.deepEqual(report.ARPPU.USD, { numerator: 199, denominator: 1, rate: 199 });
 });
+
+test('client events are saved in the background in the same file format; a payment is saved at once', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'warrball-product-save-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'events.json');
+    const store = new ProductAnalyticsStore(file, { secret, now: () => now });
+    store.ingest('profile_123456', base());
+    assert.equal(fs.existsSync(file), false, 'the request does not wait for the disk');
+    assert.equal(store.savePending, true);
+    const seed = store.events[0];
+    store.events.push(...Array.from({ length: 2500 }, (_, i) => ({ ...seed, eventId: `product_seed_${i}` })));
+    clearTimeout(store._saveTimer);
+    store._saveTimer = null;
+    await store._saveInBackground();
+    assert.equal(store.savePending, false);
+    assert.deepEqual(new ProductAnalyticsStore(file, { secret, now: () => now }).events, store.events);
+
+    // A background save overtaken by a payment must not put the older file back.
+    const stale = store._saveInBackground();
+    store.recordPaymentCompleted('profile_123456', { transactionId: 'txn_12345678', provider: 'testpay', sku: 'gems_100', currency: 'USD', amountMinor: 199 });
+    await stale;
+    assert.equal(new ProductAnalyticsStore(file, { secret, now: () => now }).events.at(-1).name, 'payment_completed');
+    assert.deepEqual(fs.readdirSync(dir).filter(name => name.endsWith('.tmp')), []);
+});
