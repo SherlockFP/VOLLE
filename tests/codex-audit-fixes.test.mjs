@@ -178,6 +178,7 @@ test('#7 local player auto-respawns mid-round only in Goal Rush, not in eliminat
         [{ state: 'PLAYING' }, 0],
         [{ state: 'PLAYING', _ffa: true }, 0],
         [{ state: 'PLAYING', _goalRush: true }, 1],
+        [{ state: 'PLAYING', _goalRush: true, network: { connected: true, isHost: false } }, 0], // the host decides
         [{ state: 'PAUSED', _goalRush: true }, 0]
     ]) {
         let respawns = 0;

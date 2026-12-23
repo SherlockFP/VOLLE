@@ -1069,7 +1069,9 @@ export class Player {
             this.deathTimer -= dt;
             // Mid-round auto-respawn only where the mode respawns (Goal Rush). Elimination
             // rounds revive at round start / host revive, like bots and remotes.
-            if (this.deathTimer <= 0 && this.game?.state === 'PLAYING' && this.game?._goalRush === true) {
+            // An online guest comes back when the host's vitals say so.
+            if (this.deathTimer <= 0 && this.game?.state === 'PLAYING' && this.game?._goalRush === true
+                && (!this.game.network?.connected || this.game.network.isHost)) {
                 this.respawn();
             }
             return;

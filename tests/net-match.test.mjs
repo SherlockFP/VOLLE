@@ -51,7 +51,7 @@ for (const mode of ['classic', 'tanky', 'instagib']) {
         const host = match.host.game;
         const stand = x => () => {
             ghostBall(match)();
-            for (const peer of match.world.members) peer.player.position.x = x;
+            for (const body of [...match.world.members.map(peer => peer.player), ...host.bots]) body.position.x = x;
         };
         const outside = stand(18);
         await match.run(2, outside);
@@ -74,6 +74,36 @@ for (const mode of ['classic', 'tanky', 'instagib']) {
         assertAgreement(match, 'next round');
     }));
 }
+
+test('guests see the bots during the countdown', () => withMatch({
+    bots: 2, clients: [{ name: 'A', ...FAIR }]
+}, async match => {
+    match.host.game.startGame();
+    match.host.network.broadcastGameStart(match.host.game.snapshotState());
+    await match.run(1.5);
+    const [a] = match.clients;
+    assert.equal(a.game.state, 'COUNTDOWN');
+    for (const bot of match.host.game.bots) {
+        const seen = match.view(a, bot.name);
+        assert.equal(seen?.group.visible, true);
+        assert.equal(seen.group.position.y, 0, 'standing on the floor');
+    }
+    await match.run(3);
+    assertAgreement(match, 'round start');
+}));
+
+test('Goal Rush: a guest who dies comes back for everyone', () => withMatch({
+    mode: 'goal_rush', clients: [{ name: 'A', ...FAIR }, { name: 'B', ...FAIR }]
+}, async match => {
+    await match.start();
+    match.view(match.host, 'B').hp = 0;
+    await match.run(1, ghostBall(match));
+    assert.equal(match.clients[1].player.alive, false);
+    assertAgreement(match, 'dead');
+    await match.run(2, ghostBall(match));
+    assert.equal(match.clients[1].player.alive, true);
+    assertAgreement(match, 'back');
+}));
 
 test('late joiner sees the running round: clock, zone, dead and alive players', () => withMatch({
     clients: [{ name: 'A', ...FAIR }, { name: 'B', ...FAIR }]

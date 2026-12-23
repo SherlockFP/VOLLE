@@ -1089,8 +1089,11 @@ startGame(skipPreGame = false, matchId = null) {
     }
         this.setState(STATES.COUNTDOWN);
         // Lobby'de gösterilen bot dummy'leri oyun başlamadan temizle
-        for (const [peerId, p] of this.remotePlayers) {
-            if (p.isBotEntity) this.removeRemotePlayer(peerId);
+        // (a guest keeps them: they are the host's bots, and vanished until GO otherwise)
+        if (!this.network?.connected || this.network.isHost) {
+            for (const [peerId, p] of this.remotePlayers) {
+                if (p.isBotEntity) this.removeRemotePlayer(peerId);
+            }
         }
         const { timeLimit, maxRounds } = this.scoreboard;
         this.scoreboard = new Scoreboard();
@@ -1104,12 +1107,13 @@ startGame(skipPreGame = false, matchId = null) {
         this.player._spawnIndex = spawnIdx[this.player.team]++;
         this.bots.forEach(b => { b._spawnIndex = spawnIdx[b.team]++; });
         this.remotePlayers.forEach(p => {
-            this.scoreboard.addPlayer(p.name, p.team, { peerId: p.peerId });
+            this.scoreboard.addPlayer(p.name, p.team, { peerId: p.peerId, ...(p.isBotEntity ? { isBot: true } : {}) });
             p.skillCooldowns = {};
             p._spawnIndex = spawnIdx[p.team]++;
             const spawn = this.arena.getPlayerSpawn(p.team, p._spawnIndex);
             p.position.copy(spawn);
-            p.group.position.copy(p.position).add(new THREE.Vector3(0, -1.2, 0));
+            if (p.isBotEntity) p.position.y = 0; // feet, not eyes
+            p.group.position.copy(p.position).add(new THREE.Vector3(0, p.isBotEntity ? 0 : -1.2, 0));
             p.group.rotation.y = p.team === 'red' ? 0 : Math.PI;
             p.alive = true;
             p.group.visible = true;
@@ -2455,7 +2459,15 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
     // Guardian shield) — a remote human's body is simulated here only as a proxy.
     _tickRemoteStatus(dt) {
         for (const p of this.remotePlayers.values()) {
-            if (!p.alive || p.isBotEntity) continue;
+            if (p.isBotEntity || p.queuedForNextRound) continue;
+            if (!p.alive) {
+                // Goal Rush brings people back mid-round (Player.update does it for the host's
+                // own player); a guest stayed dead here while playing on at home.
+                p._deadFor = (p._deadFor || 0) + dt;
+                if (this._goalRush && p._deadFor >= 2) p.revive();
+                continue;
+            }
+            p._deadFor = 0;
             if (p.passive === 'shield_regen') {
                 p._shieldRegenTimer = (p._shieldRegenTimer || 0) + dt;
                 if (p._shieldRegenTimer >= 3) {

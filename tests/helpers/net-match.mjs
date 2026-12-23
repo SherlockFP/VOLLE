@@ -75,11 +75,25 @@ const linkRandom = () => {
     return value;
 };
 
-const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(r => realTimers.setImmediate(r)); };
+// Identity proofs hash on a real thread. Virtual time must stand still meanwhile, or a
+// busy machine would change who joins when.
+let hashing = 0;
+const settle = async () => {
+    for (let i = 0; i < 6 || hashing > 0; i++) await new Promise(r => realTimers.setImmediate(r));
+};
+function trackHashing() {
+    const { subtle } = globalThis.crypto;
+    const digest = subtle.digest.bind(subtle);
+    subtle.digest = async (...args) => {
+        hashing++;
+        try { return await digest(...args); } finally { hashing--; }
+    };
+}
 
 let modules = null;
 async function loadModules() {
     if (modules) return modules;
+    trackHashing();
     registerHooks({
         resolve(specifier, context, next) {
             if (specifier === 'three') return { url: new URL('three.module.js', VENDOR).href, shortCircuit: true };
@@ -310,7 +324,7 @@ export async function createNetMatch({
     const saved = {
         setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout,
         setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval,
-        performance: globalThis.performance, random: Math.random, warn: console.warn
+        performance: globalThis.performance, random: Math.random, now: Date.now, warn: console.warn
     };
     globalThis.setTimeout = (fn, ms, ...args) => clock.set(fn, ms, args);
     globalThis.clearTimeout = h => clock.clear(h);
@@ -318,6 +332,7 @@ export async function createNetMatch({
     globalThis.clearInterval = h => clock.clear(h);
     Object.defineProperty(globalThis, 'performance', { configurable: true, writable: true, value: { now: () => clock.t } });
     Math.random = seededRandom;
+    Date.now = () => 1.7e12 + clock.t; // rate limits and uptimes, too
     console.warn = () => {};
     seed = randomSeed; linkSeed = randomSeed * 31 + 7;
     clock.queue.clear();
@@ -335,7 +350,7 @@ export async function createNetMatch({
             for (const peer of world.members) if (peer.alive) stepPeer(peer, m, FRAME / 1000);
             world.time += FRAME / 1000;
             if (onFrame && onFrame() === true) return true;
-            if (i % 30 === 0) await settle();
+            if (hashing > 0 || i % 30 === 0) await settle();
         }
         await settle();
         return false;
@@ -416,7 +431,7 @@ export async function createNetMatch({
                 setInterval: saved.setInterval, clearInterval: saved.clearInterval
             });
             Object.defineProperty(globalThis, 'performance', { configurable: true, writable: true, value: saved.performance });
-            Math.random = saved.random; console.warn = saved.warn;
+            Math.random = saved.random; Date.now = saved.now; console.warn = saved.warn;
         }
     };
     return match;
