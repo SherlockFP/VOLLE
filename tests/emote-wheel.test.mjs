@@ -274,7 +274,7 @@ test('App wiring: toggle gate, per-frame auto-close, host relay and client handl
     assert.match(main, /this\.game\.emotes\.onWheelCancel = \(\) => this\.closeEmoteWheel\(\);/);
     assert.match(main, /this\.network\.onEmote = \(playerId, emote\) => \{\s*if \(!this\.game\.showNetworkEmote\(playerId, emote\)\) return;\s*this\.network\.broadcast\(\{ type: 'emote', playerId, emote \}\);/);
     assert.match(main, /this\.network\.onEmote = \(playerId, emote\) => this\.game\.showNetworkEmote\(playerId, emote\);/);
-    assert.match(main, /else if \(this\.game\.sendPlayerEmote\(emoteId\)\) this\.game\.showEmote\(this\.player, emoteId\);/);
+    assert.match(main, /else if \(this\.game\.sendPlayerEmote\(emoteId\)\) \{\s*this\.game\.showEmote\(this\.player, emoteId\);\s*this\._hubLink\?\.send\(\{ t: 'e', e: emoteId \}\);/);
     const game = await readFile(new URL('../js/game.js', import.meta.url), 'utf8');
     assert.match(game, /this\.emotes\.update\(dt\);/, 'emote sprites are ticked every frame');
 });

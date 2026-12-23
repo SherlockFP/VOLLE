@@ -46,7 +46,10 @@ test('social polling pauses outside menu and lobby surfaces', () => {
 });
 
 test('lobby and social hub writes receive a bearer header without token URLs', () => {
-    assert.match(mainSource, /headers\.Authorization = `Bearer \$\{account\.getToken\(\)\}`/);
+    assert.match(mainSource, /headers\.Authorization = `Bearer \$\{token\}`/);
+    const hubLink = readFileSync(new URL('../js/hub-link.js', import.meta.url), 'utf8');
+    assert.match(hubLink, /ws\.send\(JSON\.stringify\(\{ t: 'hello', token,/, 'the city token travels in the first message');
+    assert.doesNotMatch(hubLink, /\/api\/hub[^`]*token/);
     assert.match(mainSource, /method: 'DELETE',\s*keepalive: true/);
     assert.doesNotMatch(mainSource, /[?&](?:token|sessionToken)=/);
 });

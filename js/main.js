@@ -1515,7 +1515,19 @@ class App {
         if (renderScaleOutput) renderScaleOutput.textContent = `${Math.round(renderScale * 100)}%`;
     }
 
+    // How many people are in VOLLE City right now, on the menu's hub button.
+    async _refreshHubPopulation() {
+        const badge = document.getElementById('hub-population');
+        if (!badge || Date.now() - (this._hubPopulationAt || 0) < 15000) return;
+        this._hubPopulationAt = Date.now();
+        const rooms = await fetch('/api/social-hubs').then(r => r.json()).catch(() => []);
+        const players = Number(rooms?.[0]?.players) || 0;
+        badge.hidden = !players;
+        badge.textContent = players;
+    }
+
     refreshMetaStats() {
+        void this._refreshHubPopulation();
         this.ui.updateMetaStats?.(this.store);
         renderMenuProgressChip(this.store, () => this._openProgress());
         paintMenuFlair(this.store);
@@ -4595,7 +4607,8 @@ updateCSLobbyInfo();
                 return;
             case 'c': {
                 const group = city.visitors.get(m.id)?.group;
-                if (group) this.game.showSpeechBubble({ name: m.id, position: group.position }, m.m);
+                // Above the name plate, wherever the speaker walks meanwhile.
+                if (group) this.game.showSpeechBubble({ name: m.id, getPosition: () => ({ x: group.position.x, y: group.position.y + .75, z: group.position.z }) }, m.m);
                 this.audio.playChat?.();
                 this._appendSocialLobbyChat(m.name, m.m);
                 return;
@@ -4698,8 +4711,6 @@ updateCSLobbyInfo();
         if (status) status.textContent = `Loading ${map.name}...`;
         const mapTitle = document.getElementById('social-lobby-map-title');
         if (mapTitle) mapTitle.innerHTML = `<svg class="ui-icon" aria-hidden="true"><use href="#i-map"></use></svg> ${map.name.toUpperCase()} MAP`;
-        const mapCredit = document.getElementById('social-lobby-map-credit');
-        if (mapCredit) mapCredit.textContent = map.credit;
         void this.socialLobby.loadAssets().then(() => this._renderHubStatus());
         if (autoLock) this.player.lock();
     }
@@ -9811,11 +9822,12 @@ updateCarousel() {
             || this.game.state === STATES.COSMETIC_PRACTICE
             || this.game.state === STATES.SOCIAL_HUB)
             && !pauseOpen && !settingsOpen && !this.chatOpen && !socialChatFocused && !teamPopup
+            && !this.game.emotes?.wheelOpen // re-locking the pointer made the wheel unclickable
             && !this.game._postGameOpenedEarly;
         const canRequestPointerLock = this.game.state !== STATES.COSMETIC_PRACTICE
             || this._activeSportSession?.pointerLockRetry === true;
         // Touch hook 3/4: overlay live only in match input states (no emote wheel / spectator UI underneath).
-        this.touchControls?.update(canLock && !this.game.emotes?.wheelOpen && !Spectator.active);
+        this.touchControls?.update(canLock && !Spectator.active);
         // Source-style spectating: no viewmodel while watching (POV follow, free cam, stands) or dead.
         this.player.viewmodelSuppressed = Spectator.active || this.game.localSpectator === true || this.player.alive === false;
         // Touch hook 4/4: touch play never requests pointer lock.

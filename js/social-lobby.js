@@ -39,8 +39,7 @@ export const SOCIAL_HUB_MAPS = Object.freeze({
             Object.freeze({ id: 'rooftop', name: 'Rooftop Run', x: 46, z: -46 }),
             Object.freeze({ id: 'pool', name: 'Pool Terrace', x: -47, z: 52 }),
             Object.freeze({ id: 'stage', name: 'Live Stage', x: 50, z: 50 })
-        ]),
-        credit: 'Original VOLLE layout · Kenney CC0 props'
+        ])
     })
 });
 
@@ -92,7 +91,7 @@ export const RALLY_COURT = Object.freeze({ x: 20.5, z: 34, r: 8.5, reach: 3.4, o
 
 // Ball position k = 0..1 along an exchange { f: [x, z], to: [x, z], ms }.
 export function rallyBallAt({ f, to, ms }, k) {
-    return { x: f[0] + (to[0] - f[0]) * k, y: 2 + (3 + ms / 700) * 4 * k * (1 - k) - Math.max(0, k - 1) * 4, z: f[1] + (to[1] - f[1]) * k };
+    return { x: f[0] + (to[0] - f[0]) * k, y: 2 + (1.6 + ms / 1000) * 4 * k * (1 - k) - Math.max(0, k - 1) * 4, z: f[1] + (to[1] - f[1]) * k };
 }
 
 const PLAZA_LAYOUT = Object.freeze({
@@ -798,10 +797,10 @@ function addWelcomeArch(batches, atlas) {
 function addRallyCourt(batches, atlas) {
     const { solid, glow, signs } = batches;
     const { x, z, r } = RALLY_COURT;
-    // Six light masts with a string of bulbs between them; open to the avenue.
+    // Eight light masts with a string of bulbs between them; open to the avenue.
     const masts = [];
-    for (let i = 0; i < 6; i++) {
-        const a = (i + .5) / 6 * Math.PI * 2;
+    for (let i = 0; i < 8; i++) {
+        const a = (i + .5) / 8 * Math.PI * 2;
         const mast = [x + Math.cos(a) * (r + 1.2), 6.4, z + Math.sin(a) * (r + 1.2)];
         masts.push(mast);
         cyl(solid, .1, .16, 6.4, mast[0], 3.2, mast[2], PALETTE.trim, 6);
@@ -809,8 +808,8 @@ function addRallyCourt(batches, atlas) {
     }
     masts.forEach((from, i) => {
         const to = masts[(i + 1) % masts.length];
-        for (let k = 1; k < 9; k++) {
-            const t = k / 9;
+        for (let k = 1; k < 7; k++) {
+            const t = k / 7;
             glow.add(new THREE.OctahedronGeometry(.13, 0), from[0] + (to[0] - from[0]) * t, 6.4 - Math.sin(Math.PI * t) * .9, from[2] + (to[2] - from[2]) * t, { color: PALETTE.warm });
         }
     });
@@ -1820,7 +1819,11 @@ export class SocialLobby {
             const speed = step > 0 ? Math.hypot(group.position.x - old.x, group.position.z - old.z) / step : 0;
             visitor.speed += (Math.min(speed, 20) - visitor.speed) * Math.min(1, step * 8);
             const distance = Math.hypot(group.position.x - position.x, group.position.z - position.z);
-            if (nameplate) nameplate.visible = distance < NAMEPLATE_RANGE;
+            if (nameplate) {
+                nameplate.visible = distance < NAMEPLATE_RANGE;
+                const size = Math.min(2.6, Math.max(1, distance * .11)); // stays readable across the plaza
+                nameplate.scale.set(2.9 * size, .54 * size, 1);
+            }
             body?.update(step, visitor.speed);
         }
     }

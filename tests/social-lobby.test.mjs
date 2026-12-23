@@ -237,7 +237,7 @@ test('rally ball leaves the hitter, peaks high and comes down on the marker', ()
     const flight = { f: [18, 30], to: [24, 36], ms: 2000 };
     assert.deepEqual(rallyBallAt(flight, 0), { x: 18, y: 2, z: 30 });
     const top = rallyBallAt(flight, .5);
-    assert.ok(top.y > 6 && top.y < 12);
+    assert.ok(top.y > 5 && top.y < 7, 'high enough to run under, low enough for a phone screen');
     assert.deepEqual(rallyBallAt(flight, 1), { x: 24, y: 2, z: 36 });
     assert.ok(rallyBallAt(flight, 1.15).y < 1, 'a missed ball reaches the floor inside the server grace');
     const blocks = arenaBlocks(createSocialLobbyArena());

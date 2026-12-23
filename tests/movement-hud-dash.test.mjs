@@ -63,7 +63,7 @@ test('actual movement HUD gives DASH its own visible, mutually-exclusive state c
 
 test('movement polish prioritizes LONGJUMP over DASH and DASH over bhop/sprint', () => {
     const start = main.indexOf('    _updateMovementPolish(social = false) {');
-    const end = main.indexOf('\n    _receiveSocialPresence(data)', start);
+    const end = main.indexOf('\n    _appendSocialLobbyChat(', start);
     assert.ok(start >= 0 && end > start);
     const polish = main.slice(start, end);
 

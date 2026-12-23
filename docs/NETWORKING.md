@@ -85,6 +85,27 @@ Other switches:
 After a deploy, players do not need a hard refresh. JS / HTML / CSS are served
 `no-store`, and the service worker is network-first.
 
+## VOLLE City (social hub)
+
+The city is not a P2P room. `server/hub-room.js` runs it over `wss://<site>/api/hub`
+with the same account or guest lobby token, so guests can meet, nobody is thrown
+out when somebody leaves, and no broker, WebRTC or TURN is involved.
+
+- One room holds 24 players; a full room opens the next one. Rooms live in the
+  memory of one server process. Before running several instances, make the
+  WebSocket sticky or move the rooms.
+- The client (`js/hub-link.js`) sends its pose at 10 Hz only while moving; the
+  server answers with one batch per 100 ms. Chat and emotes share a limit of
+  about one per 1.25 s with a burst of 4, a flood closes the socket.
+- The server owns names, the Rally Court ball and the daily bests (kept in
+  memory, reset at 00:00 UTC or on restart). Gallery and rooftop scores are
+  reported by the client and only range-checked: they are bragging rights and
+  must never pay out rewards.
+- Hosting at the Arena Gate sends a match call with the lobby code. The server
+  accepts it only from that lobby's owner and drops it after 2 minutes or when
+  the lobby closes.
+- `LOBBY_RELAY=0` turns the city's WebSocket off too; it then runs as a solo city.
+
 ## Relay limits and security
 
 * The host must be the lobby's registered owner and must present the lobby

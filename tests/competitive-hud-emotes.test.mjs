@@ -27,7 +27,7 @@ test('quick-chat wheel uses a shared SVG family and supports pointer plus keyboa
 
 test('choosing an emote closes the exclusive overlay through the one close path', () => {
     const block = main.slice(main.indexOf('    openEmoteWheel()'), main.indexOf('    closeEmoteWheel()'));
-    assert.match(block, /this\.game\.showEmote\(this\.player, emoteId\);\s*this\.closeEmoteWheel\(\);/);
+    assert.match(block, /this\.game\.showEmote\(this\.player, emoteId\);[\s\S]*?\}\s*this\.closeEmoteWheel\(\);/);
     assert.doesNotMatch(block, /this\.player\.lock\(\)/);
 });
 
