@@ -18,6 +18,7 @@
 // the shared toon shader files.
 import * as THREE from 'three';
 import { ObjectPool } from './objectPool.js';
+import { particleLayerFor } from './particle-layer.js';
 
 // ---------------------------------------------------------------------------
 // Pure helpers — no THREE, no DOM. Deterministic for a given seed.
@@ -358,7 +359,7 @@ function getSharedImpactGeometries() {
 
 export class BallImpactFX {
     constructor(scene, maxActive = IMPACT_FX_MAX_ACTIVE) {
-        this.scene = scene;
+        this.scene = particleLayerFor(scene); // instanced: one draw for rings, one for sparks
         this.maxActive = maxActive;
         this.geometries = getSharedImpactGeometries();
         this.pool = new ObjectPool(

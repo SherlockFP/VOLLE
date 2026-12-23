@@ -9,11 +9,21 @@ uniform float uRimPower;
 varying vec3 vNormal;
 varying vec3 vWorldPos;
 varying vec2 vUv;
+#ifdef USE_COLOR
+varying vec3 vTint;
+#endif
 
 void main() {
+    #ifdef USE_COLOR
+        // Batched character (js/mesh-batch.js): colour per vertex, uv.x == -2 is the outline hull.
+        if (vUv.x < -1.5 && vUv.x > -2.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    #endif
     vec3 normal = normalize(vNormal);
     // Optional texture modulation — multiply into base color BEFORE quantization
     vec3 finalColor = uColor;
+    #ifdef USE_COLOR
+        finalColor *= vTint;
+    #endif
     if (uTextureEnabled) {
         vec4 texColor = texture2D(uTexture, vUv);
         finalColor = uColor * texColor.rgb;

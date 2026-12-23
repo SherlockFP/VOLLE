@@ -161,18 +161,17 @@ test('userData.dispose() releases every material exactly once and detaches every
     for (const material of materials) assert.equal(material.disposeCalls, 1, 'second dispose() must not double-free');
 });
 
-test('Bot consumes the renderer target-outline API, snapshots rig parts before the knife attaches, and pulses every returned material', async () => {
+test('Bot consumes the renderer target-outline API, traces the batched body, and pulses every returned material', async () => {
     const source = await readFile(new URL('../js/bot.js', import.meta.url), 'utf8');
-    assert.match(source, /this\.renderer\.createTargetOutline\(this\._outlineParts \|\| \[\]\)/);
-    assert.match(source, /this\.rig\.root\.traverse\(o => \{ if \(o\.isMesh\) this\._outlineParts\.push\(o\); \}\)/);
+    // Knife and cosmetics share the batch but are flagged out of the outline by the shader (tests/mesh-batch.test.mjs).
+    assert.match(source, /this\.renderer\.createTargetOutline\(\[this\.rig\.enableBatch\(this\.group\)\.body\]\)/);
     assert.match(source, /for \(const material of this\.targetOutline\?\.userData\.materials \|\| \[\]\)/);
     assert.doesNotMatch(source, /new THREE\.BoxGeometry\(0\.9, 1\.8, 0\.7\)/, 'crude fixed-size box outline must be gone');
 });
 
-test('remote players (js/game.js) use the same rig-sourced silhouette outline instead of a bounding box, and pulse every returned material', async () => {
+test('remote players (js/game.js) use the same batched-body silhouette outline instead of a bounding box, and pulse every returned material', async () => {
     const source = await readFile(new URL('../js/game.js', import.meta.url), 'utf8');
-    assert.match(source, /this\.renderer\.createTargetOutline\(outlineParts\)/);
-    assert.match(source, /rig\.root\.traverse\(o => \{ if \(o\.isMesh\) outlineParts\.push\(o\); \}\)/);
+    assert.match(source, /this\.renderer\.createTargetOutline\(\[rig\.enableBatch\(group\)\.body\]\)/);
     assert.match(source, /for \(const material of p\.targetOutline\?\.userData\.materials \|\| \[\]\)/);
     assert.doesNotMatch(source, /new THREE\.BoxGeometry\(0\.9, 2\.0, 0\.7\)/, 'crude fixed-size box outline must be gone');
 });

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { JOINTS } from './character-pose.js';
 import { AVATAR_SKINS, getAvatarArmScale, getAvatarAtlasBoxes } from './avatar.js';
+import { createCharacterBatch } from './mesh-batch.js';
 import { getShowcaseMaterialPalette, getShowcaseCharacterShape, normalizeShowcaseState } from './shop-showcase.js';
 
 export const RIG_SOCKETS = Object.freeze([
@@ -246,6 +247,8 @@ export function createCharacterRig(options = {}) {
         mesh.position.set(...position);
         mesh.castShadow = castShadow;
         mesh.receiveShadow = castShadow;
+        // Body, not a held/worn accessory; only limbs shape the target outline (js/mesh-batch.js).
+        mesh.userData.rigPart = outline ? 'limb' : 'trim';
         parent.add(mesh);
         if (outline && outlineFactory) {
             const outlineMesh = outlineFactory(geometry);
@@ -470,6 +473,25 @@ export function createCharacterRig(options = {}) {
 
     // --- public API ---
     let disposed = false;
+    let batch = null;
+
+    // Live characters: draw everything under `container` (body, knife, cosmetics) as one or two
+    // merged skinned meshes. Previews that never call this keep one mesh per part.
+    function enableBatch(container) {
+        batch ||= createCharacterBatch(container, handle, { castShadow });
+        return batch;
+    }
+
+    // Anything that changes a part's colour, shape, visibility or attachments ends here.
+    function invalidateBatch() {
+        batch?.invalidate();
+    }
+
+    const rebaking = change => (...args) => {
+        const result = change(...args);
+        invalidateBatch();
+        return result;
+    };
 
     function applyPose(pose) {
         if (!pose) return;
@@ -595,6 +617,7 @@ export function createCharacterRig(options = {}) {
     function dispose() {
         if (disposed) return;
         disposed = true;
+        batch?.dispose();
         avatarAtlasTexture = null;
         for (const geometry of geometries) geometry.dispose?.();
         const allMaterials = new Set([...Object.values(materials), ...outlineMaterials]);
@@ -614,8 +637,13 @@ export function createCharacterRig(options = {}) {
 
     const handle = {
         root, joints, sockets,
-        applyPose, setSkin, setCharacter, setTeam, setVisible,
-        setHeadTexture, setAvatarAtlasTexture, setPartColors, dispose
+        applyPose, setVisible, dispose, enableBatch, invalidateBatch,
+        setSkin: rebaking(setSkin),
+        setCharacter: rebaking(setCharacter),
+        setTeam: rebaking(setTeam),
+        setHeadTexture: rebaking(setHeadTexture),
+        setAvatarAtlasTexture: rebaking(setAvatarAtlasTexture),
+        setPartColors: rebaking(setPartColors)
     };
     Object.defineProperty(handle, 'state', {
         enumerable: true,

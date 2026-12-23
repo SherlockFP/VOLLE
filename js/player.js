@@ -7,6 +7,7 @@ import { applyRunes, tickSkillCooldowns, useSkill, DEFAULT_LOADOUT, ULTIMATES } 
 import { createKnifeModel, createRocketLauncherModel, disposeObject3D } from './weapon-models.js';
 import { advanceViewmodelGait, advanceViewmodelLanding, createKnifeAnimationState, knifeAnimationActionForAttack, resolveKnifePose, startKnifeAnimation, stepKnifeAnimation, triggerViewmodelLanding, viewmodelFrame } from './knife-animation.js';
 import { resolveEquippedGlove } from './cosmetic-catalog.js';
+import { batchByMaterial } from './mesh-batch.js';
 import { attachViewmodelFx, disposeViewmodelFx, updateViewmodelFx } from './viewmodel-fx.js';
 import { applyGloveLook, buildViewmodelHand, fitGripToModel, updateViewmodelHand } from './viewmodel-hand.js';
 
@@ -628,6 +629,7 @@ export class Player {
         this.knifeStyle = { id: 'training', model: 'classic', finish: 'satin', color: '#d7f3ff', accent: '#4e7d99' };
         this.knifeGroup = createKnifeModel(this.knifeStyle);
         this._applyViewmodelFrame(this.knifeGroup, 'classic');
+        batchByMaterial(this.knifeGroup);
         this.armGroup.add(this.knifeGroup);
         this._viewKick = 0;
 
@@ -721,6 +723,7 @@ export class Player {
             this.knifeAnimation = createKnifeAnimationState(this.knifeGroup.userData.model);
             if (this.viewmodelHand) fitGripToModel(this.viewmodelHand, this.knifeGroup.userData.model);
         }
+        batchByMaterial(this.knifeGroup);
         this.knifeGroup.visible = visible;
         this.armGroup.add(this.knifeGroup);
     }
@@ -931,7 +934,9 @@ export class Player {
         if (this._viewmodelGloveId === id) return;
         this._viewmodelGloveId = id;
         const teamColor = this.team === 'red' ? 0xee5555 : 0x5577dd;
-        if (this.viewmodelHand) applyGloveLook(this.viewmodelHand, glove, teamColor);
+        if (!this.viewmodelHand) return;
+        applyGloveLook(this.viewmodelHand, glove, teamColor);
+        batchByMaterial(this.viewmodelHand.handMesh);
     }
 
     _prefersReducedMotion() {

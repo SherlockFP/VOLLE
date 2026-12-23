@@ -2,12 +2,15 @@
 // ponytail: tek dosya, game.js/renderer.js/player.js'den çağrılır. En yüksek bağımlılık kaynağı.
 import * as THREE from 'three';
 import { TrailRibbon } from './TrailRibbon.js';
+import { particleLayerFor } from './particle-layer.js';
 
 // Hit-stop: impact FX kısa süre donar (freeze-frame); simülasyon/top akmaya devam eder.
 // Screen shake: kamera sallanır.
 // Slow-mo: timeScale düşer, dramatik anlar.
 // Combo: üst üste deflect'ler çarpan artırır, UI'da gösterilir.
 // Particles: hit/spawn/deflect patlamaları.
+
+const _lookTarget = new THREE.Vector3();
 
 export class Juice {
     constructor(camera, renderer) {
@@ -39,7 +42,8 @@ export class Juice {
         this.dashRibbon = new TrailRibbon({ maxPoints: 30, fadeTime: 0.4, color: new THREE.Color(0x44ddff) });
         if (this.scene) this.scene.add(this.dashRibbon.mesh);
 
-        // Particles (pool)
+        // Particles (pool) — pooled meshes drawn as instances, see js/particle-layer.js
+        this.particleLayer = particleLayerFor(this.scene);
         this.particles = [];
         this.maxParticles = 240;
         this._particlePool = [];
@@ -141,7 +145,7 @@ export class Juice {
 
     _releaseParticle(mesh) {
         if (!mesh) return;
-        this.scene?.remove(mesh);
+        this.particleLayer?.remove(mesh);
         mesh.visible = false;
         if (this._particlePool.length < this.maxParticles) {
             this._particlePool.push(mesh);
@@ -174,7 +178,7 @@ export class Juice {
                 Math.sin(elevation) * spd * 0.7 + 3,
                 Math.sin(angle) * Math.cos(elevation) * spd
             );
-            this.scene.add(p);
+            this.particleLayer.add(p);
             this.particles.push({
                 mesh: p,
                 vel,
@@ -215,7 +219,7 @@ export class Juice {
                 Math.random() * 10 + 3,
                 (Math.random() - 0.5) * 14
             );
-            this.scene.add(p);
+            this.particleLayer.add(p);
             this.particles.push({ mesh: p, vel, life: 0.4, maxLife: 0.4, gravity: -8, spark: true });
         }
     }
@@ -228,7 +232,7 @@ export class Juice {
         ring.material.opacity = 0.9;
         ring.position.copy(pos);
         ring.rotation.x = -Math.PI / 2;
-        this.scene.add(ring);
+        this.particleLayer.add(ring);
         this.particles.push({ mesh: ring, vel: new THREE.Vector3(), life: 0.5, maxLife: 0.5, gravity: 0, ring: true, scaleRate: 20 });
         // ponytail: secondary smaller ring for layered effect
         const ring2 = this._acquireParticle('ringInner', 0xffffff, THREE.DoubleSide);
@@ -236,7 +240,7 @@ export class Juice {
         ring2.material.opacity = 0.6;
         ring2.position.copy(pos);
         ring2.rotation.x = -Math.PI / 2;
-        this.scene.add(ring2);
+        this.particleLayer.add(ring2);
         this.particles.push({ mesh: ring2, vel: new THREE.Vector3(), life: 0.35, maxLife: 0.35, gravity: 0, ring: true, scaleRate: 15 });
     }
 
@@ -250,7 +254,7 @@ export class Juice {
         // Hedefe baksın
         if (dir) arc.lookAt(pos.clone().add(dir));
         else arc.rotation.x = -Math.PI / 2;
-        this.scene.add(arc);
+        this.particleLayer.add(arc);
         this.particles.push({ mesh: arc, vel: new THREE.Vector3(), life: 0.35, maxLife: 0.35, gravity: 0, ring: true, scaleRate: 12 });
     }
 
@@ -325,11 +329,11 @@ export class Juice {
                 p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
             } else {
                 p.vel.y += (p.gravity || -12) * dt;
-                p.mesh.position.add(p.vel.clone().multiplyScalar(dt));
+                p.mesh.position.addScaledVector(p.vel, dt);
                 p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
                 if (p.spark) {
                     // spark'lar velocity yönüne dönsün
-                    p.mesh.lookAt(p.mesh.position.clone().add(p.vel));
+                    p.mesh.lookAt(_lookTarget.copy(p.mesh.position).add(p.vel));
                 } else {
                     p.mesh.scale.setScalar((p.baseScale || 1) * Math.max(0.1, p.life / p.maxLife));
                 }

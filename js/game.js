@@ -2005,11 +2005,6 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         const color = team === 'red' ? 0xcc3333 : 0x3355cc;
 
         const rig = createCharacterRig({ characterId: 'rally', team });
-        // Snapshot the rig's own body meshes now, before the knife/cosmetics attach
-        // below (they ride rig sockets and would otherwise get swept up by a later
-        // traversal) — this is what createTargetOutline traces.
-        const outlineParts = [];
-        rig.root.traverse(o => { if (o.isMesh) outlineParts.push(o); });
         group.add(rig.root);
 
         // Avatar texture for head (Minecraft-style) — rig.setHeadTexture owns the head mesh/material.
@@ -2031,7 +2026,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
 
         // Target outline — bright red silhouette traced from the rig's own meshes,
         // pulses when this player is the ball's target. See js/renderer.js#createTargetOutline.
-        const targetOutline = this.renderer.createTargetOutline(outlineParts);
+        const targetOutline = this.renderer.createTargetOutline([rig.enableBatch(group).body]);
 
         this.renderer.scene.add(group);
         const animator = createCharacterAnimator(rig);
@@ -2079,6 +2074,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 disposeObject3D(this.knifeGroup);
                 this.knifeGroup = nextKnife;
                 this.rig.sockets.handR.add(nextKnife);
+                this.rig.invalidateBatch();
             },
             recordDamageDealt(amount) { this.totalDamageDealt += amount; },
             onMissDeflect() { this.consecutiveMisses++; },
@@ -6224,22 +6220,8 @@ spawnPowerUp() {
 
     // Roket patlaması — geniş yarıçaplı partikül patlaması
     _spawnExplosion(pos, color, count = 30) {
-        for (let i = 0; i < count; i++) {
-            const geo = new THREE.BoxGeometry(0.25, 0.25, 0.25);
-            const mat = new THREE.MeshBasicMaterial({
-                color: i % 3 === 0 ? 0xffcc00 : i % 3 === 1 ? color : 0xff4400,
-                transparent: true, opacity: 1
-            });
-            const p = new THREE.Mesh(geo, mat);
-            p.position.copy(pos);
-            const vel = new THREE.Vector3(
-                (Math.random() - 0.5) * 18,
-                Math.random() * 14 + 2,
-                (Math.random() - 0.5) * 18
-            );
-            this.renderer.scene.add(p);
-            this.deathParticles.push({ mesh: p, vel, life: 1.2, gravity: -12 });
-        }
+        // Pooled + instanced (js/juice.js): a rocket used to add 30 meshes and draws.
+        for (const tint of [0xffcc00, color, 0xff4400]) this.juice?.burst?.(pos, tint, Math.ceil(count / 3), 18);
         // Ateş topu
         const ball = new THREE.Mesh(
             new THREE.SphereGeometry(2, 8, 8),

@@ -13,9 +13,6 @@ import { insideRect, speedPadEntry, segmentTouchesRect, speedPadVelocity } from 
 // Bot body radius used against the cross-court midline.
 export const BOT_MIDLINE_MARGIN = 0.6;
 
-// ponytail: depthTest:true — sprites hide behind walls, no punch-through
-const DISABLE_SPRITES = false;
-
 const BOT_HIT_DAMAGE = 22;
 const MAX_DEFENSE_SPEED = 10;
 const DEFENSE_DODGE_LATCH_SECONDS = 0.25;
@@ -278,7 +275,7 @@ export class Bot {
 
         this._initModel();
         this.buildTargetOutline();
-        this.buildHpBar();
+        this.buildNameplate();
     }
 
     _initModel() {
@@ -297,11 +294,6 @@ export class Bot {
             materialFactory: hex => this.renderer.createToonMaterial(hex),
             outlineFactory: geo => this.renderer.createOutlineMesh(geo)
         });
-        // Snapshot the rig's own body meshes now, before the knife/cosmetics attach
-        // below (they ride rig sockets and would otherwise get swept up by a later
-        // traversal) — this is what buildTargetOutline() traces.
-        this._outlineParts = [];
-        this.rig.root.traverse(o => { if (o.isMesh) this._outlineParts.push(o); });
         this.group.add(this.rig.root);
         this.animator = createCharacterAnimator(this.rig);
         // Reused every frame in update() — 0 alloc.
@@ -319,62 +311,45 @@ export class Bot {
         this.knifeGroup.position.set(0, -0.02, -0.1);
         this.knifeGroup.rotation.set(-0.3, 0, -0.15);
         this.rig.sockets.handR.add(this.knifeGroup);
-
-        // Name label + avatar sprites above the head
-        if (!DISABLE_SPRITES) this.buildNameSprite();
-
-        // Avatar sprite above head — shows character emoji so identity is clear
-        if (!DISABLE_SPRITES) this.buildAvatarSprite();
     }
 
-    buildNameSprite() {
+    // Name, role icon and HP bar share one canvas, i.e. one sprite and one draw per bot.
+    buildNameplate() {
         const canvas = document.createElement('canvas');
-        canvas.width = 256;
-        canvas.height = 64;
-        const ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, 256, 64);
+        canvas.width = 256; canvas.height = 142;
+        this.plateCtx = canvas.getContext('2d');
+        this.plateTex = new THREE.CanvasTexture(canvas);
+        // depthTest:true so the label hides behind walls/floor instead of punching
+        // through and floating over the crosshair when you look up or to the sides.
+        this.nameplate = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.plateTex, transparent: true, depthTest: true }));
+        this.nameplate.position.y = 2.61;
+        this.nameplate.scale.set(2.5, 2.5 * 142 / 256, 1);
+        this.group.add(this.nameplate);
+        this.drawHpBar();
+    }
+
+    _drawNameplateHeader(ctx) {
+        // Role icon — identity is clear at range
+        ctx.fillStyle = this.team === 'red' ? 'rgba(200,50,50,0.3)' : 'rgba(50,80,200,0.3)';
+        ctx.beginPath(); ctx.arc(128, 51, 45, 0, Math.PI * 2); ctx.fill();
+        ctx.font = '51px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(CHARACTERS[this.charId]?.emoji || '👤', 128, 54);
+        ctx.textBaseline = 'alphabetic';
         ctx.font = 'bold 24px Outfit, Arial';
         ctx.fillStyle = this.team === 'red' ? '#ff6666' : '#6688ff';
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = 3;
-        ctx.textAlign = 'center';
-        ctx.strokeText(this.name, 128, 40);
-        ctx.fillText(this.name, 128, 40);
-        const texture = new THREE.CanvasTexture(canvas);
-        // depthTest:true so the label hides behind walls/floor instead of punching
-        // through and floating over the crosshair when you look up or to the sides.
-        const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: true });
-        this.nameSprite = new THREE.Sprite(spriteMat);
-        this.nameSprite.position.y = 2.3;
-        this.nameSprite.scale.set(2.5, 0.625, 1);
-        this.group.add(this.nameSprite);
-    }
-
-    buildAvatarSprite() {
-        const ac = document.createElement('canvas');
-        ac.width = 64; ac.height = 64;
-        const acx = ac.getContext('2d');
-        const char = CHARACTERS[this.charId] || { emoji: '👤' };
-        acx.clearRect(0, 0, 64, 64);
-        // Circular background
-        acx.fillStyle = this.team === 'red' ? 'rgba(200,50,50,0.3)' : 'rgba(50,80,200,0.3)';
-        acx.beginPath(); acx.arc(32, 32, 28, 0, Math.PI * 2); acx.fill();
-        acx.font = '32px Arial';
-        acx.textAlign = 'center';
-        acx.textBaseline = 'middle';
-        acx.fillText(char.emoji || '👤', 32, 34);
-        const tex = new THREE.CanvasTexture(ac);
-        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
-        this.avatarSprite = new THREE.Sprite(mat);
-        this.avatarSprite.position.y = 2.8;
-        this.avatarSprite.scale.set(1.0, 1.0, 1);
-        this.group.add(this.avatarSprite);
+        ctx.strokeText(this.name, 128, 110);
+        ctx.fillText(this.name, 128, 110);
     }
 
     // Target outline — bright red silhouette traced from the rig's own meshes,
     // pulses when this bot is the ball's target. See js/renderer.js#createTargetOutline.
     buildTargetOutline() {
-        this.targetOutline = this.renderer.createTargetOutline(this._outlineParts || []);
+        this.targetOutline = this.renderer.createTargetOutline([this.rig.enableBatch(this.group).body]);
     }
 
     setTargetOutline(show) {
@@ -382,25 +357,16 @@ export class Bot {
         this._outlineActive = show;
     }
 
-    // Floating HP bar above the head — canvas texture redrawn on change.
-    buildHpBar() {
-        this.hpCanvas = document.createElement('canvas');
-        this.hpCanvas.width = 128; this.hpCanvas.height = 20;
-        this.hpCtx = this.hpCanvas.getContext('2d');
-        this.hpTex = new THREE.CanvasTexture(this.hpCanvas);
-        const mat = new THREE.SpriteMaterial({ map: this.hpTex, transparent: true, depthTest: true });
-        this.hpBar = new THREE.Sprite(mat);
-        this.hpBar.position.y = 2.05;
-        this.hpBar.scale.set(1.6, 0.25, 1);
-        this.group.add(this.hpBar);
-        this.drawHpBar();
-    }
-
+    // Redraws the plate; called on every HP/shield/team change, never per frame.
     drawHpBar() {
-        const ctx = this.hpCtx;
+        const ctx = this.plateCtx;
         if (!ctx) return;
         const frac = Math.max(0, this.hp / this.maxHp);
-        ctx.clearRect(0, 0, 128, 20);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, 256, 142);
+        this._drawNameplateHeader(ctx);
+        // HP bar keeps its own 128x20 layout, placed under the name.
+        ctx.setTransform(1.28, 0, 0, 1.28, 46, 116);
         // Track
         ctx.fillStyle = 'rgba(0,0,0,0.55)';
         ctx.beginPath(); ctx.roundRect(2, 4, 124, 12, 6); ctx.fill();
@@ -414,7 +380,7 @@ export class Bot {
             const sw = Math.min(120, 120 * (this.shield / this.maxHp));
             ctx.beginPath(); ctx.roundRect(4, 6, sw, 3, 2); ctx.fill();
         }
-        this.hpTex.needsUpdate = true;
+        this.plateTex.needsUpdate = true;
     }
 
     takeDamage(amount) {
@@ -1493,11 +1459,6 @@ export class Bot {
         if (team === this.team) return;
         this.team = team;
         this.rig?.setTeam(team);
-        // Rebuild the head-label + avatar sprites so the team color/tint updates.
-        if (this.nameSprite) { this.group.remove(this.nameSprite); this.nameSprite.material.map?.dispose(); this.nameSprite.material.dispose(); }
-        if (this.avatarSprite) { this.group.remove(this.avatarSprite); this.avatarSprite.material.map?.dispose(); this.avatarSprite.material.dispose(); }
-        this.buildNameSprite?.();
-        this.buildAvatarSprite();
         const spawn = this.arena.getPlayerSpawn(team);
         this.position.copy(spawn);
         this._resetParkour();
@@ -1538,11 +1499,9 @@ export class Bot {
         disposeObject3D(this.knifeGroup);
         this.targetOutline?.userData.dispose?.();
         this.rig?.dispose();
-        // These sprites belong to the outer bot group, not to rig.dispose().
-        for (const sprite of [this.nameSprite, this.avatarSprite, this.hpBar]) {
-            sprite?.material?.map?.dispose();
-            sprite?.material?.dispose();
-        }
+        // The nameplate belongs to the outer bot group, not to rig.dispose().
+        this.nameplate?.material?.map?.dispose();
+        this.nameplate?.material?.dispose();
         this.scene.remove(this.group);
     }
 }

@@ -5,6 +5,7 @@ import {
 } from './character-rig.js';
 import { COSMETICS, normalizeWearableLoadout } from './cosmetic-catalog.js';
 import { disposeObject3D } from './weapon-models.js';
+import { particleLayerFor } from './particle-layer.js';
 
 // Derived cosmetic anchor positions from rig geometry constants, so future head resizes
 // automatically track instead of silently floating gear. All Y values are absolute world positions.
@@ -765,6 +766,7 @@ export function applyEntityCosmetics(entity, value) {
         else entity.cosmeticsRoot.add(model);
     }
     entity.wearableLoadout = loadout;
+    entity.rig?.invalidateBatch?.();
     return loadout;
 }
 
@@ -787,53 +789,12 @@ export function updateEntityCosmetics(entity, timeSeconds) {
     for (const child of rigged) child.userData.update?.(timeSeconds);
 }
 
-export function spawnImpactCosmetic(scene, id, position) {
-    const item = COSMETICS[id];
-    if (!scene || item?.type !== 'impact' || !position) return null;
-    const group = new THREE.Group();
-    group.position.copy(position);
-    for (let index = 0; index < 10; index++) {
-        const geometry = ['pixel', 'glitch', 'confetti'].includes(item.style)
-            ? new THREE.BoxGeometry(0.08, 0.08, 0.08)
-            : item.style === 'ember'
-                ? new THREE.ConeGeometry(0.05, 0.14, 6)
-                : new THREE.OctahedronGeometry(0.07);
-        const particle = new THREE.Mesh(
-            geometry,
-            new THREE.MeshBasicMaterial({ color: item.colors[index % item.colors.length], transparent: true })
-        );
-        const angle = index / 10 * Math.PI * 2;
-        particle.userData.velocity = new THREE.Vector3(Math.cos(angle), 0.35 + (index % 3) * 0.18, Math.sin(angle)).multiplyScalar(2.2);
-        group.add(particle);
-    }
-    if (activeImpacts.size >= 12) {
-        const oldest = activeImpacts.values().next().value;
-        oldest.parent?.remove(oldest);
-        disposeObject3D(oldest);
-        activeImpacts.delete(oldest);
-    }
-    scene.add(group);
-    activeImpacts.add(group);
-    const started = performance.now();
-    const tick = now => {
-        const dt = Math.min(0.04, (now - (group.userData.last || started)) / 1000);
-        group.userData.last = now;
-        const age = (now - started) / 650;
-        for (const particle of group.children) {
-            particle.position.addScaledVector(particle.userData.velocity, dt);
-            particle.userData.velocity.y -= 4 * dt;
-            particle.material.opacity = Math.max(0, 1 - age);
-        }
-        if (age < 1) requestAnimationFrame(tick);
-        else {
-            scene.remove(group);
-            disposeObject3D(group);
-            activeImpacts.delete(group);
-        }
-    };
-    requestAnimationFrame(tick);
-    return group;
-}
+const IMPACT_GEOMETRY = {
+    pixel: () => new THREE.BoxGeometry(0.08, 0.08, 0.08),
+    ember: () => new THREE.ConeGeometry(0.05, 0.14, 6),
+    gem: () => new THREE.OctahedronGeometry(0.07)
+};
+IMPACT_GEOMETRY.glitch = IMPACT_GEOMETRY.confetti = IMPACT_GEOMETRY.pixel;
 
 // Per-style particle shape for the elimination burst below.
 const FINISHER_GEOMETRY = {
@@ -844,47 +805,67 @@ const FINISHER_GEOMETRY = {
     explosion: () => new THREE.ConeGeometry(0.06, 0.18, 6)
 };
 
-// ponytail: same burst engine as spawnImpactCosmetic, just bigger/longer for an elimination moment.
-export function spawnFinisherCosmetic(scene, id, position) {
-    const item = COSMETICS[id];
-    if (!scene || item?.type !== 'finisher' || !position) return null;
-    const group = new THREE.Group();
-    group.position.copy(position);
-    const geometry = (FINISHER_GEOMETRY[item.style] || FINISHER_GEOMETRY.explosion)();
-    for (let index = 0; index < 18; index++) {
+// One geometry per shape for the whole session: js/particle-layer.js draws all particles
+// that share a geometry in a single call.
+const burstGeometries = new Map();
+function burstGeometry(build) {
+    if (!burstGeometries.has(build)) burstGeometries.set(build, build());
+    return burstGeometries.get(build);
+}
+
+function endBurst(burst) {
+    for (const particle of burst.particles) {
+        burst.layer.remove(particle);
+        particle.material.dispose();
+    }
+    activeImpacts.delete(burst);
+}
+
+function spawnBurst(scene, item, position, geometry, { count, lift, liftSteps, liftStep, speed, gravity, duration }) {
+    if (activeImpacts.size >= 12) endBurst(activeImpacts.values().next().value);
+    const burst = { layer: particleLayerFor(scene), particles: [] };
+    for (let index = 0; index < count; index++) {
         const particle = new THREE.Mesh(
             geometry,
             new THREE.MeshBasicMaterial({ color: item.colors[index % item.colors.length], transparent: true })
         );
-        const angle = index / 18 * Math.PI * 2;
-        particle.userData.velocity = new THREE.Vector3(Math.cos(angle), 0.5 + (index % 4) * 0.22, Math.sin(angle)).multiplyScalar(3.4);
-        group.add(particle);
+        const angle = index / count * Math.PI * 2;
+        particle.position.copy(position);
+        particle.userData.velocity = new THREE.Vector3(Math.cos(angle), lift + (index % liftSteps) * liftStep, Math.sin(angle)).multiplyScalar(speed);
+        burst.layer.add(particle);
+        burst.particles.push(particle);
     }
-    if (activeImpacts.size >= 12) {
-        const oldest = activeImpacts.values().next().value;
-        oldest.parent?.remove(oldest);
-        disposeObject3D(oldest);
-        activeImpacts.delete(oldest);
-    }
-    scene.add(group);
-    activeImpacts.add(group);
+    activeImpacts.add(burst);
     const started = performance.now();
+    let last = started;
     const tick = now => {
-        const dt = Math.min(0.04, (now - (group.userData.last || started)) / 1000);
-        group.userData.last = now;
-        const age = (now - started) / 1100;
-        for (const particle of group.children) {
+        if (!activeImpacts.has(burst)) return;
+        const dt = Math.min(0.04, (now - last) / 1000);
+        last = now;
+        const age = (now - started) / duration;
+        for (const particle of burst.particles) {
             particle.position.addScaledVector(particle.userData.velocity, dt);
-            particle.userData.velocity.y -= 3.6 * dt;
+            particle.userData.velocity.y -= gravity * dt;
             particle.material.opacity = Math.max(0, 1 - age);
         }
         if (age < 1) requestAnimationFrame(tick);
-        else {
-            scene.remove(group);
-            disposeObject3D(group);
-            activeImpacts.delete(group);
-        }
+        else endBurst(burst);
     };
     requestAnimationFrame(tick);
-    return group;
+    return burst;
+}
+
+export function spawnImpactCosmetic(scene, id, position) {
+    const item = COSMETICS[id];
+    if (!scene || item?.type !== 'impact' || !position) return null;
+    return spawnBurst(scene, item, position, burstGeometry(IMPACT_GEOMETRY[item.style] || IMPACT_GEOMETRY.gem),
+        { count: 10, lift: 0.35, liftSteps: 3, liftStep: 0.18, speed: 2.2, gravity: 4, duration: 650 });
+}
+
+// Same burst, just bigger/longer for an elimination moment.
+export function spawnFinisherCosmetic(scene, id, position) {
+    const item = COSMETICS[id];
+    if (!scene || item?.type !== 'finisher' || !position) return null;
+    return spawnBurst(scene, item, position, burstGeometry(FINISHER_GEOMETRY[item.style] || FINISHER_GEOMETRY.explosion),
+        { count: 18, lift: 0.5, liftSteps: 4, liftStep: 0.22, speed: 3.4, gravity: 3.6, duration: 1100 });
 }
