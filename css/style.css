@@ -1569,7 +1569,8 @@ body.reduced-motion #combo-edge-glow { display: none; }
     pointer-events: none;
 }
 
-/* Incoming indicator — pulsing red border when ball targets you */
+/* Incoming indicator: edge glow when the ball targets you. Its colour and pulse grow with
+   the threat level (--threat-color, css/polish.css). */
 #incoming-indicator {
     position: fixed;
     inset: 0;
@@ -1581,13 +1582,7 @@ body.reduced-motion #combo-edge-glow { display: none; }
 }
 #incoming-indicator.active {
     opacity: 1;
-    animation: incomingPulse 0.5s ease-in-out infinite;
-    border-color: rgba(255, 0, 0, 0.7);
-    box-shadow: inset 0 0 80px rgba(255, 0, 0, 0.3);
-}
-@keyframes incomingPulse {
-    0%, 100% { border-color: rgba(255, 0, 0, 0.5); box-shadow: inset 0 0 60px rgba(255, 0, 0, 0.2); }
-    50% { border-color: rgba(255, 0, 0, 0.9); box-shadow: inset 0 0 120px rgba(255, 0, 0, 0.5); }
+    border-color: var(--threat-color);
 }
 
 /* ===== PREMIUM LOBBY — Clean Esport Theme ===== */

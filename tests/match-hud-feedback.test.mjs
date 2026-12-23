@@ -76,3 +76,10 @@ test('client: the round-end packet updates the score at once and a malformed one
     applyRoundEnd.call(bad, { winner: 'blue', red: '9', blue: NaN });
     assert.deepEqual(bad.scoreboard, { redScore: 1, blueScore: 0 });
 });
+
+test('incoming glow follows the threat level: no fixed red pulse overrides --threat-color', () => {
+    const css = readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+    const active = css.match(/#incoming-indicator\.active \{([^}]*)\}/)[1];
+    assert.match(active, /var\(--threat-color\)/);
+    assert.doesNotMatch(active, /animation|box-shadow/);
+});

@@ -945,6 +945,8 @@ export default {
         rally: '🏐 Rally {count} — {speed}%',
         ballReturns: '🏐 Ball returns in {n}...',
         nextMap: '🗺️ Next map: {name}',
+        rocket: 'ROCKET',
+        botLines: 'nice one!|gg|so close 😅|my ball!|catch this 🏐|wow|too fast!|get ready|haha|good game team|incoming!|watch out|lets go 🔥|oops',
         winnerRocket: 'WINNER LOADOUT: ROCKET',
     },
     team: {

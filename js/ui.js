@@ -92,6 +92,11 @@ const THREAT_DIRECTIONS = ['front', 'left', 'right', 'rear'];
 // shared with game.js's own OVERDRIVE presentation).
 export const OVERDRIVE_BANNER_MS = 1200;
 
+// Battle pass coins are named in English by the server; say them in the player's language.
+function rewardName(reward) {
+    return reward.kind === 'currency' ? `+${t('shop.credits', { count: reward.amount })}` : reward.name;
+}
+
 // "INCOMING 140 MS · LEFT" in the current language; etaText '' drops the time.
 export function threatLabel(direction, etaText = '') {
     return `${t('hud.incoming')}${etaText && ` ${etaText}`} · ${t(`hud.dir.${direction}`)}`;
@@ -298,11 +303,9 @@ export class UI {
         setSpan('#hud-score-red > span', 'hud.redCaps');
         setSpan('#hud-score-blue > span', 'hud.blueCaps');
         setSpan('#hud-round-timer > span', 'hud.matchCaps');
-        if (this._scoreExtras) {
-            const round = this._scoreExtras.round;
-            this._scoreExtras.round = null;
-            this._updateScoreboardExtras(round, null);
-        }
+        const round = this._scoreExtras?.round ?? 1; // 1: the countdown shows the label before play starts
+        if (this._scoreExtras) this._scoreExtras.round = null;
+        this._updateScoreboardExtras(round, null);
     }
 
     showHUD() {
@@ -1233,7 +1236,7 @@ export class UI {
         const xp = Math.max(0, Number(bp?.xp) || 0);
         const { free } = store.getBattlepassRewards?.() || {};
         const nextReward = Array.isArray(free) ? free.find(r => r.tier > tier) : null;
-        if (nextEl) nextEl.textContent = nextReward ? t('pg.bpNext', { name: nextReward.name }) : t('pg.bpTier', { tier: tier + 1 });
+        if (nextEl) nextEl.textContent = nextReward ? t('pg.bpNext', { name: rewardName(nextReward) }) : t('pg.bpTier', { tier: tier + 1 });
         const pct = Math.max(0, Math.min(100, Math.round((xp / xpNeeded) * 100)));
         if (fillEl) fillEl.style.width = `${pct}%`;
         if (xpTextEl) xpTextEl.textContent = t('pg.bpToTier', { xp, need: xpNeeded, tier: tier + 1 });
@@ -1263,7 +1266,7 @@ export class UI {
         const etaEl = document.getElementById('pg-reward-eta');
         this._paintRewardKindIcon(wrap, nextReward.kind);
         if (tierEl) tierEl.textContent = t('pg.bpTier', { tier: nextReward.tier });
-        if (nameEl) nameEl.textContent = nextReward.name || 'Mystery Reward';
+        if (nameEl) nameEl.textContent = rewardName(nextReward);
         // Calculate matches to unlock: estimate 150 XP per match
         const xpNeeded = Number(store.getBattlepassXpForNextTier?.()) || 0;
         const matchesEta = Math.ceil(xpNeeded / 150);

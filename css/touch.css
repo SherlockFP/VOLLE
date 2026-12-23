@@ -198,6 +198,8 @@ body.touch-controls-on #minimap-wrap {
     height: 72px;
 }
 body.touch-controls-on #minimap-canvas { width: 96px; height: 72px; }
+/* One weapon, nothing to pick: the slot only covered the JUMP button. */
+body.touch-controls-on #celeb-weapon-hud { display: none !important; }
 /* Under the minimap, above the action buttons: clear of the score bar. */
 body.touch-controls-on #kill-feed {
     top: 134px;

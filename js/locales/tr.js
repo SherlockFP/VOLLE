@@ -942,6 +942,8 @@ export default {
         rally: '🏐 Ralli {count} — %{speed}',
         ballReturns: '🏐 Top {n} sn içinde dönüyor...',
         nextMap: '🗺️ Sıradaki harita: {name}',
+        rocket: 'ROKET',
+        botLines: 'güzeldi!|gg|kıl payı 😅|top bende!|tut bakalım 🏐|vay|çok hızlı!|hazır ol|haha|iyi oyundu takım|geliyor!|dikkat et|hadi 🔥|hay aksi',
         winnerRocket: 'KAZANAN EKİPMANI: ROKET',
     },
     team: {

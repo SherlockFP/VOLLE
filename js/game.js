@@ -335,11 +335,6 @@ export class Game {
 
         // Occasional bot chatter for life
         this.botChatTimer = 8 + Math.random() * 8;
-        this.botLines = [
-            'nice one!', 'gg', 'so close 😅', 'my ball!', 'catch this 🏐',
-            'wow', 'too fast!', 'get ready', 'haha', 'good game team',
-            'incoming!', 'watch out', 'lets go 🔥', 'oops'
-        ];
 
         // Chat
         this.chatMessages = [];
@@ -2811,8 +2806,8 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             if (this.botChatTimer <= 0) {
                 this.botChatTimer = 10 + Math.random() * 12;
                 const bot = this.bots[Math.floor(Math.random() * this.bots.length)];
-                const line = this.botLines[Math.floor(Math.random() * this.botLines.length)];
-                this.addChatMessage(bot.name, line);
+                const lines = t('match.botLines').split('|');
+                this.addChatMessage(bot.name, lines[Math.floor(Math.random() * lines.length)]);
             }
         }
 
@@ -5891,7 +5886,7 @@ spawnPowerUp() {
     _showCelebWeaponHUD(weaponId) {
         const el = document.getElementById('celeb-weapon-hud');
         if (!el) return;
-        const weapons = [['rocket', '2', 'ROCKET']];
+        const weapons = [['rocket', '2', t('match.rocket')]];
         el.replaceChildren(...weapons.map(([id, slot, name]) => {
             const item = document.createElement('button');
             item.type = 'button';
