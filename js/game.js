@@ -1070,6 +1070,8 @@ startGame(skipPreGame = false, matchId = null) {
                 || `match-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
         this.cancelPreGame();
         this._rewardsClaimed = false;
+        this._openSeats = []; // a seat left in the last round is not owed to the next match
+        this._playerLeft = false;
         this._gameplayEndNotified = false;
         this.perfectDeflectChain = { count: 0, lastPerfectAt: null };
         this._remotePerfectChains.clear();

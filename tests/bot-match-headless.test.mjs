@@ -239,3 +239,15 @@ test('host: when the last player of a side leaves mid-round the round ends at on
     game.startRound();
     assert.deepEqual(sides(game), [1, 1]);
 });
+
+test('host: a seat left in the last round is not filled in the next match', () => {
+    const game = startBotMatch({ red: 1, blue: 1, seed: 16, network: hostNetwork() });
+    game.addRemotePlayer('p1', 'Ada', 'blue');
+    game.removeRemotePlayer('p1');
+    game.removeBotByName(game.bots.find(bot => bot.team === 'blue').name);
+    game.addBot('red'); // the host now sets up an uneven line-up on purpose
+    const before = sides(game);
+    game.startGame(true);
+    game.startRound();
+    assert.deepEqual(sides(game), before);
+});
