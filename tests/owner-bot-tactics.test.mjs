@@ -24,6 +24,9 @@ function fixture({ collidables = [], ffa = false, team = 'red' } = {}) {
         loadout: { skill: 'slow' }, skillCooldowns: {}, skillChance: 0,
         _gameRef: { _ffa: ffa }, spawnAnim: 1, attackTimer: 0,
         strafeDir: 1, strafeTimer: 100, _defenseIntent: 'none', _defenseDodgeLatch: 0,
+        // A steady walk along +x stands in for the station walk (bot-stations.test.mjs),
+        // so these cases measure only the shared speed, bounds and collision handling.
+        _holdStation(moveSpeed, dt) { this.position.x += moveSpeed * 0.3 * dt; },
         _tendencyApproachMul: 1, _tendencyLateralMul: 1, _tendencyDepthBias: 0
     });
     for (const name of ['_toBall', '_ballDir', '_predOffset', '_interceptTarget',

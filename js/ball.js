@@ -922,6 +922,7 @@ export class Ball {
         this._proximityTimer = 0;
         this._forceHit = false;
         // Reset affix state
+        this._clearSizeAffix();
         this.affix = null;
         this._affixTrailColor = null;
         this._affixGlowColor = null;
@@ -962,6 +963,14 @@ export class Ball {
         this._proximityTimer = 0;
         this._forceHit = false;
         this._affixSplit = false;
+        this._clearSizeAffix();
+    }
+
+    // A Grow/Shrink ball gives its size back with the affix. The radius used to
+    // carry over and add up all match: past ~1.5 the ball touched the body before
+    // it was in deflect range, so nobody could return it.
+    _clearSizeAffix() {
+        if (this._affixShrink || this._affixGrow) this.radius = this._baseRadius;
         this._affixShrink = false;
         this._affixGrow = false;
         this._affixShrinkTimer = 0;
@@ -1683,7 +1692,7 @@ export class Ball {
             : predictLeadTarget(targetPos, this._steeringTargetVelocity, this.position, this.currentSpeed);
         const desired = new THREE.Vector3(target.x, target.y, target.z).sub(this.position);
         const targetDistance = desired.length();
-        if (targetDistance < 0.001) return steeringDt;
+        if (targetDistance < 0.001) return unlockedSteeringDt;
         desired.normalize();
         const velocityLength = this.velocity.length();
         const current = velocityLength > 0.001

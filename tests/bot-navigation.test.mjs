@@ -32,6 +32,9 @@ function fixture(collidables = []) {
         group: { position: new Vector3(), rotation: {}, scale: { setScalar() {} } },
         arena: { bounds: { minX: -20, maxX: 20, minZ: -20, maxZ: 20 }, collidables },
         spawnAnim: 1, attackTimer: 0, strafeTimer: 100, strafeDir: 1,
+        // A steady walk along +x stands in for the station walk (bot-stations.test.mjs),
+        // so these cases measure only the shared speed, bounds and collision handling.
+        _holdStation(moveSpeed, dt) { this.position.x += moveSpeed * 0.3 * dt; },
         _gameRef: {}, _defenseIntent: 'none', _defenseDodgeLatch: 0,
         _tendencyDepthBias: 0, _tendencyApproachMul: 1, _tendencyLateralMul: 1,
         drawHpBar() {}, setTargetOutline() {},

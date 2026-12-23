@@ -102,7 +102,7 @@ test('only the host live gameplay clock advances living remote cooldowns', () =>
     const update = compileGameMethod('updatePlaying');
     f.game._updateRemoteSkillCooldowns = dt => f.tick(dt);
     f.game.scoreboard = { updateTimer() {}, isTimeUp: () => true, redScore: 1, blueScore: 0 };
-    f.game._updateHotPotato = () => false;
+    f.game._updateHotPotato = () => false; f.game._retargetOrphanBall = () => false;
     f.game.endGame = () => {};
     update.call(f.game, 0.5);
     assert.equal(f.remote.skillCooldowns.heal, 51.5);

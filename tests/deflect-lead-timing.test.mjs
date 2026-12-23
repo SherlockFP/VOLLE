@@ -610,7 +610,7 @@ test('bot deflects (normal and mishit) clear a stale ✨PERFECT tag and are neve
         const game = {
             ball,
             rallyCount: 0,
-            getClosestEnemy: () => target,
+            pickBotTarget: () => target,
             _claimOpeningOwner() {},
             _pushDeflectHistory() {},
             _recordShotOrigin() {},
