@@ -8690,11 +8690,11 @@ updateCarousel() {
         document.getElementById('net-dialog')?.classList.add('hidden');
     }
 
-    _showConnecting(title) {
+    _showConnecting(title, text = '') {
         this._connectCancelled = false;
         this._showNetDialog({
             title,
-            text: t('toast.joinConnecting'),
+            text,
             busy: true,
             actions: [{
                 label: 'common.cancel',
@@ -8742,7 +8742,7 @@ updateCarousel() {
         if (!code || this._joiningLobby) return false;
         this._joiningLobby = true;
         this._lastJoinErrorCode = '';
-        this._showConnecting?.('join.connecting');
+        this._showConnecting?.('join.connecting', t('toast.joinConnecting'));
         this.network.relayAuthProvider = () => this._lobbyAuthToken();
         this.network.onJoinProgress = stage => {
             const key = { connecting: 'toast.joinConnecting', relay: 'toast.joinRelay', admitting: 'toast.joinAdmitting' }[stage];
