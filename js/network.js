@@ -696,6 +696,9 @@ export class Network {
         this._migrationTimeout = null;
         this._migrationActive = false;
         this._migrationElection = null;
+        // Votes / promotions from peers who noticed the host's death before we did:
+        // `type:peerId` -> [packet, peerId]. Replayed once our own election starts.
+        this._earlyMigration = new Map();
         this._lastMigrationAttemptEpoch = 0;
         this._nextMigrationOrder = 0;
         this._sessionStartedAt = Date.now();
@@ -835,6 +838,7 @@ export class Network {
         this._ballSend.valid = false;
         this._pings.clear();
         this._peerRtt.clear();
+        this.game?.resetNetSequences?.();
         if (!this.isHost && this.hostConn) this._startPingBurst();
     }
 
@@ -1075,6 +1079,7 @@ export class Network {
         this._hostTransport = 'p2p';
         this.playerName = playerName;
         this.isHost = true;
+        this._manualDisconnect = false;
         this.spectatorMode = false;
         this._manualDisconnect = false; // left over from an earlier lobby, it blocked signalling reconnects
         try {
@@ -1270,6 +1275,11 @@ export class Network {
     _scheduleReconnect() {
         if (this._manualDisconnect || this.isHost || !this.peer
             || this._reconnectTimer || this._reconnectAttempt || this._migrationActive) return;
+        if (this._earlyMigration.size && !this.spectatorMode) {
+            // Others already lost this host and are electing: join them, do not keep dialling.
+            this._beginHostMigration();
+            return;
+        }
         const attempt = ++this._reconnectAttempts;
         if (attempt > 3) {
             this._beginHostMigration();
@@ -1626,6 +1636,9 @@ export class Network {
                 this.peerToPlayerId.delete(conn.peer);
             }
             if (this.playerConnections.get(playerId) !== conn) return;
+            // Our own exit closes everyone: announcing each as a leaver (peerLeft) made the
+            // survivors drop their links to each other right before electing a new host.
+            if (this._manualDisconnect) return;
             this.playerConnections.delete(playerId);
             this._lastPositionSeq.delete(playerId);
             this._removeMigrationPeer(conn.peer, playerId, conn);
@@ -2233,6 +2246,12 @@ export class Network {
             candidate: selected,
             candidates
         });
+        // Votes first, then the promotion they add up to.
+        const early = [...this._earlyMigration.values()]
+            .sort(([a], [b]) => (a.type === 'hostMigrated') - (b.type === 'hostMigrated'));
+        this._earlyMigration.clear();
+        for (const [packet, peerId] of early) this.handleMessage(packet, peerId);
+        if (this._migrationElection !== election) return; // the replay settled it
         this._migrationTimeout = setTimeout(() => {
             if (!this._migrationActive || this._migrationElection !== election) return;
             this._migrationTimeout = null;
@@ -2288,6 +2307,17 @@ export class Network {
     _migrationVotes(election = this._migrationElection) {
         if (election?.votes instanceof Map) return [...election.votes.values()];
         return Array.isArray(election?.votes) ? election.votes.slice() : [];
+    }
+
+    // A real host loss is noticed seconds apart by different peers. Keep what arrives
+    // before our own transport to the host is gone; it is worthless while the host lives.
+    _stashEarlyMigration(data, peerId) {
+        if (this.isHost || this._migrationActive || this.spectatorMode
+            || !(data.epoch > this.migrationEpoch)
+            || this.connections.get(peerId)?.open !== true || peerId === this.hostConn?.peer) return false;
+        this._earlyMigration.set(`${data.type}:${peerId}`, [data, peerId]);
+        if (!this.hostConn?.open) this._beginHostMigration();
+        return true;
     }
 
     _recordMigrationVote(data, peerId) {
@@ -2380,7 +2410,7 @@ export class Network {
             this.peerToPlayerId.set(peerId, playerId);
             this.playerConnections.set(playerId, conn);
             conn.on('close', () => {
-                if (this.playerConnections.get(playerId) !== conn) return;
+                if (this.playerConnections.get(playerId) !== conn || this._manualDisconnect) return;
                 this.playerConnections.delete(playerId);
                 this.connections.delete(peerId);
                 this.peerToPlayerId.delete(peerId);
@@ -2401,6 +2431,7 @@ export class Network {
         this._migrationActive = false;
         this._migrationElection = null;
         this._resetNetTimeline();
+        this.game?.takeOverHost?.(state, new Set(this.playerConnections.keys()));
         this.onReconnectState?.('connected', 0);
         this.onHostMigrated?.({ isHost: true, epoch, roomCode: this.peer.id });
     }
@@ -3033,6 +3064,14 @@ export class Network {
                     && Number.isSafeInteger(entry[0]) && entry[0] >= 1 && entry[0] <= 255
                     && isSafeTargetId(entry[1])
                     && isSafeTargetId(entry[2]));
+        case 'vitals':
+            return [data.seq, data.round].every(Number.isSafeInteger)
+                && Number.isFinite(data.elapsed) && data.elapsed >= 0
+                && Array.isArray(data.players) && data.players.length <= 64
+                && data.players.every(row => Array.isArray(row)
+                    && typeof row[0] === 'string' && row[0].length > 0 && row[0].length <= 128
+                    && [row[1], row[2], row[3]].every(value => Number.isFinite(value) && value >= 0 && value <= 100000)
+                    && typeof row[4] === 'boolean');
         case 'positionBatch':
             return Array.isArray(data.entries) && data.entries.length <= 64;
         case 'botSync':
@@ -3277,10 +3316,10 @@ export class Network {
                 }
                 break;
             case 'hostMigrationVote':
-                this._recordMigrationVote(data, peerId);
+                if (!this._stashEarlyMigration(data, peerId)) this._recordMigrationVote(data, peerId);
                 break;
             case 'hostMigrated':
-                this._acceptHostMigration(data, peerId);
+                if (!this._stashEarlyMigration(data, peerId)) this._acceptHostMigration(data, peerId);
                 break;
             case 'migrationJoin':
                 if (this.isHost && data.epoch === this.migrationEpoch) {
@@ -3363,6 +3402,9 @@ export class Network {
                 if (!this.isHost && peerId === this.hostConn?.peer) {
                     this.game.updateScoresFromNetwork(data);
                 }
+                break;
+            case 'vitals':
+                if (!this.isHost && peerId === this.hostConn?.peer) this.game.applyVitals?.(data);
                 break;
             case 'roundStart':
                 if (!this.isHost && peerId === this.hostConn?.peer) {
@@ -3616,7 +3658,6 @@ case 'modeChange':
             if (!packet) {
                 packet = { ...data, type: 'position', playerId, peerId: sourcePeerId };
                 delete packet.netId;
-                delete packet.t; // receivers stamp relayed samples on arrival
                 if (!isValidPositionPacket(packet)) return;
             }
             try { conn.send(packet); } catch (_) {}
@@ -3841,6 +3882,8 @@ case 'modeChange':
     }
 
     getPing() { return this._lastPing || 0; }
+    // Host: measured round trip to one peer (ms), 0 before the first pong.
+    getPeerRtt(peerId) { return this._peerRtt.get(peerId) || 0; }
     getDiagnostics() {
         return {
             ping: this.getPing(),
@@ -3910,6 +3953,9 @@ case 'modeChange':
             skinId: ball.skinId || 'classic'
         };
         const now = performance.now();
+        // A dead ball is one packet, then silence until it is served again.
+        const sent = this._ballSend;
+        if (!ball.active && ball.state === 'idle' && sent.valid && !sent.active && sent.state === 'idle') return false;
         const decision = this._ballSendDecision(snapshot, now);
         if (!decision.send) return false;
         let legacy = 0;
@@ -4046,7 +4092,7 @@ case 'modeChange':
 
     broadcastRoundEnd(snapshot = {}) {
         if (!this.isHost) return;
-        this.broadcast({ type: 'roundEnd', ...snapshot });
+        this.broadcast({ type: 'roundEnd', players: this.game?.scoreboard?.getPlayerStats?.(), ...snapshot });
     }
 
     sendRematchReady(sourceMatchId, ready = true) {
@@ -4267,6 +4313,7 @@ case 'modeChange':
         this.latestHostCheckpoint = null;
         this._migrationActive = false;
         this._migrationElection = null;
+        this._earlyMigration.clear();
         this._lastMigrationAttemptEpoch = 0;
         this._socialRate.clear();
         if (this.peer) this.peer.destroy();

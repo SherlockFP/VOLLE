@@ -224,8 +224,8 @@ test('local and P2P lethal routes share one exactly-once readable KO presenter',
 
 test('nonlethal route has zero elimination presentation calls', () => {
     const source = extractGameMethod('_doApplyHit');
-    assert.match(source, /const presentedLethal = isLethal && presentHit\s*\? this\._presentLethalImpact\(/);
-    assert.match(source, /if \(presentHit && !isLethal\) \{\s*this\.juice\.hitBurst/);
+    assert.match(source, /const presentedLethal = isLethal\s*&& this\._presentLethalImpact\(/);
+    assert.match(source, /if \(!isLethal\) \{\s*this\.juice\.hitBurst/);
 });
 
 test('death explosion delegates to the bounded Juice pool with no per-kill geometry allocation', () => {

@@ -1074,7 +1074,9 @@ export class Player {
             this.deathTimer -= dt;
             // Mid-round auto-respawn only where the mode respawns (Goal Rush). Elimination
             // rounds revive at round start / host revive, like bots and remotes.
-            if (this.deathTimer <= 0 && this.game?.state === 'PLAYING' && this.game?._goalRush === true) {
+            // An online guest comes back when the host's vitals say so.
+            if (this.deathTimer <= 0 && this.game?.state === 'PLAYING' && this.game?._goalRush === true
+                && (!this.game.network?.connected || this.game.network.isHost)) {
                 this.respawn();
             }
             return;
@@ -1095,7 +1097,8 @@ export class Player {
         tickSkillCooldowns(this, dt);
 
         // Guardian shield regen pasifi
-        if (this.passive === 'shield_regen') {
+        // (online guests: the host keeps their shield, Game._tickRemoteStatus)
+        if (this.passive === 'shield_regen' && (!this.game?.network?.connected || this.game.network.isHost)) {
             this._shieldRegenTimer = (this._shieldRegenTimer || 0) + dt;
             if (this._shieldRegenTimer >= 3) {
                 this._shieldRegenTimer = 0;

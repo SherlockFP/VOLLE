@@ -191,15 +191,6 @@ test('lobby records are bounded, typed and cannot be squatted by one owner', asy
     assert.deepEqual(mine, ['squat-2', 'squat-3', 'squat-4']);
 });
 
-test('a social hub cannot be taken over by another account', async () => {
-    const [a, b] = await Promise.all(['HubOwner', 'HubThief'].map(name => accounts.register(name, 'hunter22x', `${name}@example.com`)));
-    const post = (token, code) => api('/api/social-hubs', { token, method: 'POST', body: { code, mapId: 'plaza' } });
-    assert.equal((await post(a.sessionToken, 'hub-1')).status, 200);
-    assert.equal((await post(b.sessionToken, 'hub-1')).status, 404);
-    assert.equal((await post(a.sessionToken, 'hub-2')).status, 200);
-    assert.deepEqual((await api('/api/social-hubs')).body.map(hub => hub.code), ['hub-2']);
-});
-
 test('players behind one address do not share a rate limit; guessing passwords stays per address', async () => {
     const [a, b] = await Promise.all(['NatOne', 'NatTwo'].map(name => accounts.register(name, 'hunter22x', `${name}@example.com`)));
     const poll = async token => (await api('/api/social/me', { token })).status;

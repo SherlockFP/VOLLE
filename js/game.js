@@ -5,7 +5,7 @@ import { localizedName, t } from './i18n.js';
 import { Ball, chargeProfile, CHARGE_OVERCHARGE_SECONDS, ballHeatLevel, BALL_HEAT_TIERS, proximityAssistRange } from './ball.js';
 import { Bot, BOT_FALL_GRAVITY } from './bot.js';
 import { Scoreboard } from './scoreboard.js';
-import { calcDamage, missRampDamage } from './characters.js';
+import { applyCharacter, calcDamage, missRampDamage } from './characters.js';
 import { Arena, isFallDeathPosition, resolveMapId } from './arena.js';
 import { nearestCues } from './map-dynamics.js';
 import { Juice } from './juice.js';
@@ -54,13 +54,13 @@ import { shouldEndOvertime, shouldStartOvertime } from './competitive-service.js
 import { ROUND_PRESSURE, PRESSURE_EXCLUDED_MODES, pressurePhase, pressureBallMul, zoneRadius, isOutsideZone, underdogTeam } from './round-pressure.js';
 import { normalizeNetcode, rewindSnapshot } from './experimental-netcode.js';
 import { RemoteInterp, ballPredictAt, ballErrorDecay, BALL_SMOOTHING } from './net-interp.js';
-import { acceptRemoteStep, clampAttackOrigin, claimMatchSkill } from './net-authority.js';
+import { REMOTE_RTT_CAP_MS, acceptRemoteStep, clampAttackOrigin, claimMatchSkill, remoteHitGraceMs } from './net-authority.js';
 import { RuntimeLog } from './runtime-safety.js';
 import { PracticeLabMetrics, predictContactMs, resolvePerfectDeflect, sanitizeRemoteSwingAgeMs, classifyDeflectLead } from './perfect-deflect.js';
 import { getDeflectPresentation } from './deflect-presentation.js';
 import { GuidedDeflectDrill } from './guided-deflect-drill.js';
 import { MatchAnalytics } from './match-analytics.js';
-import { applyCompetitiveRules } from './competitive-rules.js';
+import { applyCompetitiveRules, normalizeCompetitiveEntity } from './competitive-rules.js';
 import {
     RALLY_DUEL_MAPS,
     normalizeRallyDuelMap,
@@ -1086,8 +1086,11 @@ startGame(skipPreGame = false, matchId = null) {
     }
         this.setState(STATES.COUNTDOWN);
         // Lobby'de gösterilen bot dummy'leri oyun başlamadan temizle
-        for (const [peerId, p] of this.remotePlayers) {
-            if (p.isBotEntity) this.removeRemotePlayer(peerId);
+        // (a guest keeps them: they are the host's bots, and vanished until GO otherwise)
+        if (!this.network?.connected || this.network.isHost) {
+            for (const [peerId, p] of this.remotePlayers) {
+                if (p.isBotEntity) this.removeRemotePlayer(peerId);
+            }
         }
         const { timeLimit, maxRounds } = this.scoreboard;
         this.scoreboard = new Scoreboard();
@@ -1101,15 +1104,18 @@ startGame(skipPreGame = false, matchId = null) {
         this.player._spawnIndex = spawnIdx[this.player.team]++;
         this.bots.forEach(b => { b._spawnIndex = spawnIdx[b.team]++; });
         this.remotePlayers.forEach(p => {
-            this.scoreboard.addPlayer(p.name, p.team, { peerId: p.peerId });
+            this.scoreboard.addPlayer(p.name, p.team, { peerId: p.peerId, ...(p.isBotEntity ? { isBot: true } : {}) });
             p.skillCooldowns = {};
             p._spawnIndex = spawnIdx[p.team]++;
             const spawn = this.arena.getPlayerSpawn(p.team, p._spawnIndex);
             p.position.copy(spawn);
-            p.group.position.copy(p.position).add(new THREE.Vector3(0, -1.2, 0));
+            if (p.isBotEntity) p.position.y = 0; // feet, not eyes
+            p.group.position.copy(p.position).add(new THREE.Vector3(0, p.isBotEntity ? 0 : -1.2, 0));
             p.group.rotation.y = p.team === 'red' ? 0 : Math.PI;
             p.alive = true;
             p.group.visible = true;
+            p.shield = 0;
+            this._applyRemoteStats(p);
             p.hp = p.maxHp;
         });
         this.rallyCount = 0;
@@ -1498,6 +1504,10 @@ startGame(skipPreGame = false, matchId = null) {
             }
             if (!p.alive) {
                 p.alive = true;
+                p.shield = 0;
+                p.consecutiveMisses = 0;
+                p._burnTimer = 0;
+                this._applyRemoteStats(p);
                 p.hp = p.maxHp;
                 p.skillCooldowns = {};
                 const spawn = this.arena.getPlayerSpawn(p.team);
@@ -2292,7 +2302,11 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
     }
 
     updateMapHazards(dt) {
-        if (this.network?.connected && !this.network?.isHost) return;
+        if (this.network?.connected && !this.network?.isHost) {
+            // Damage is the host's; the drag on your own movement is yours.
+            this.player._hazardMoveMul = this.arena.getHazardAt?.(this.player.position)?.slow || 1;
+            return;
+        }
         let eliminated = this._playerLeft === true; // a leaver may have been the last one of a side
         this._playerLeft = false;
         for (const player of this.getAllTargets()) {
@@ -2300,16 +2314,15 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             // hp <= 0: secondary damage (burn DOT, thorns) only lowers HP and discards the
             // lethal flag; this host-authoritative sweep resolves those deaths.
             if (player.hp <= 0 || isFallDeathPosition(player.getPosition(), this.arena.config)) {
-                player.die?.();
-                player.alive = false;
-                if (player !== this.player && player.group) player.group.visible = false;
-                this.scoreboard.recordDeath(player.name || this.playerName);
-                this.spawnDeathExplosion(player.getPosition(), player.team);
+                this._killByEnvironment(player);
                 eliminated = true;
                 continue;
             }
             // Map-pack hazards chip and knock back but never eliminate (one-hit modes: knockback only).
-            const dynamicDamage = Math.min(this.arena.dynamics?.hazardDamage(player) || 0, (player.hp || 0) - 1);
+            // A remote body stands where its owner was a moment ago: judge it against the
+            // hazard phase of that moment, or stepping out in time still burns.
+            const poseLag = player._interp?.lastRenderTime ? (this.network.hostNow() - player._interp.lastRenderTime) / 1000 : 0;
+            const dynamicDamage = Math.min(this.arena.dynamics?.hazardDamage(player, poseLag) || 0, (player.hp || 0) - 1);
             if (dynamicDamage > 0 && this._applyHazardDamage(player, dynamicDamage)) {
                 eliminated = true;
                 continue;
@@ -2447,10 +2460,12 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             granted++;
             if (entity === this.player) {
                 this.applyPowerUpEffect(entity, type);
+                if (this.network?.isHost) this._broadcastPowerUpGrant(this.network.playerId, type);
                 continue;
             }
             this._applyAuthoritativeRemotePowerUp(entity, type);
-            const playerId = [...this.remotePlayers].find(([, remote]) => remote === entity)?.[0];
+            const playerId = [...this.remotePlayers].find(([, remote]) => remote === entity)?.[0]
+                || (this.bots.includes(entity) ? `bot:${entity.name}` : null);
             if (playerId) this.network?.broadcast({ type: 'powerUpGranted', playerId, powerUpType: 'shield' });
         }
         if (granted) this.announce(t('match.underdog', { team: t(team === 'blue' ? 'hud.blueCaps' : 'hud.redCaps') }), null, 0, 2200);
@@ -2461,12 +2476,148 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         const lethal = player.takeDamage(damage);
         player.drawHpBar?.();
         if (!lethal) return false;
+        this._killByEnvironment(player);
+        return true;
+    }
+
+    // Host/offline: a death no ball caused (hazard, zone, burn, fall, hot potato).
+    _killByEnvironment(player) {
+        const position = player.getPosition();
         player.die?.();
+        player.hp = 0;
         player.alive = false;
         if (player !== this.player && player.group) player.group.visible = false;
-        this.scoreboard.recordDeath(player.name || this.playerName);
-        this.spawnDeathExplosion(player.getPosition(), player.team);
-        return true;
+        const name = player.name || this.playerName;
+        this.scoreboard.recordDeath(name);
+        this.spawnDeathExplosion(position, player.team);
+        if (!this.network?.isHost) return;
+        // Without this packet guests kept playing a body the host had already buried.
+        const [playerId, peerId] = player === this.player
+            ? [this.network.playerId, this.network.peer?.id]
+            : [player.playerId, player.peerId];
+        this.network.broadcast({
+            type: 'playerHit', victimName: name,
+            ...(playerId ? { victimPlayerId: playerId, victimPeerId: peerId } : {}),
+            hp: 0, alive: false, lethal: true, dmg: 0, environment: true, vs: this._vitalsSeq
+        });
+    }
+
+    // Host: per-second effects the local player and bots tick on themselves (burn, the
+    // Guardian shield) — a remote human's body is simulated here only as a proxy.
+    _tickRemoteStatus(dt) {
+        for (const p of this.remotePlayers.values()) {
+            if (p.isBotEntity || p.queuedForNextRound) continue;
+            if (!p.alive) {
+                // Goal Rush brings people back mid-round (Player.update does it for the host's
+                // own player); a guest stayed dead here while playing on at home.
+                p._deadFor = (p._deadFor || 0) + dt;
+                if (this._goalRush && p._deadFor >= 2) p.revive();
+                continue;
+            }
+            p._deadFor = 0;
+            if (p.passive === 'shield_regen') {
+                p._shieldRegenTimer = (p._shieldRegenTimer || 0) + dt;
+                if (p._shieldRegenTimer >= 3) {
+                    p._shieldRegenTimer = 0;
+                    p.shield = Math.min((p.shield || 0) + 5, p.maxHp * 0.5);
+                }
+            }
+            if (!(p._burnTimer > 0)) continue;
+            p._burnTimer -= dt;
+            p._burnTickTimer = (p._burnTickTimer || 0) + dt;
+            if (p._burnTickTimer >= 1) {
+                p._burnTickTimer = 0;
+                p.takeDamage(5); // a lethal tick is resolved by updateMapHazards
+            }
+        }
+    }
+
+    // --- Vitals: the host's word on hp / max hp / shield / alive and the round clock ---
+    // Sent on change (≤ 20 Hz) and once a second. Hit packets drive the presentation;
+    // this keeps every screen's numbers true whatever changed them.
+    _vitalsSnapshot() {
+        const row = (id, e) => [id, e.hp, e.maxHp, e.shield || 0, e.alive !== false];
+        const players = this.bots.map(bot => row(`bot:${bot.name}`, bot));
+        if (!this.localSpectator) players.unshift(row(this.network?.playerId || 'local', this.player));
+        for (const [id, p] of this.remotePlayers) if (!p.queuedForNextRound) players.push(row(id, p));
+        return { round: this.scoreboard.roundNum, elapsed: this._roundElapsed || 0, players };
+    }
+
+    _publishVitals(dt) {
+        if (!this.network?.connected || !this.network.isHost
+            || (this.state !== STATES.PLAYING && this.state !== STATES.ROUND_END)) return;
+        this._vitalsAge = (this._vitalsAge || 0) + dt;
+        if (this._vitalsAge < 0.05) return;
+        const vitals = this._vitalsSnapshot();
+        const signature = `${vitals.round}${JSON.stringify(vitals.players)}`;
+        if (signature === this._vitalsSignature && this._vitalsAge < 1) return;
+        this._vitalsAge = 0;
+        this._vitalsSignature = signature;
+        this._vitalsSeq = ((this._vitalsSeq || 0) + 1) & 0xffff;
+        this.network.broadcast({ type: 'vitals', seq: this._vitalsSeq, ...vitals });
+    }
+
+    // Client. The channel is unordered: seq drops stale packets, and one that overtook its
+    // own roundStart waits in _vitals for startRoundFromNetwork.
+    applyVitals(data) {
+        if (this.network?.isHost || !data) return;
+        if (data.seq !== undefined) {
+            if (this._vitalsSeq !== undefined && !isNewerSequence(data.seq, this._vitalsSeq)) return;
+            this._vitalsSeq = data.seq;
+        }
+        this._vitals = data;
+        if (data.round !== this.scoreboard.roundNum
+            || (this.state !== STATES.PLAYING && this.state !== STATES.ROUND_END)) return;
+        const elapsed = data.elapsed + (this.network?.getPing?.() || 0) / 2000;
+        if (this.state === STATES.PLAYING && Math.abs(elapsed - (this._roundElapsed || 0)) > 0.15) this._roundElapsed = elapsed;
+        for (const [id, hp, maxHp, shield, alive] of data.players) {
+            const entity = id === this.network?.playerId ? this.player : this.remotePlayers.get(id);
+            if (!entity || entity.queuedForNextRound) continue;
+            entity.maxHp = maxHp;
+            entity.shield = shield;
+            if (!alive) {
+                // The hit packet normally arrives with this one and shows who did it.
+                if (entity.alive !== false) setTimeout(() => this._settleVitalsDeath(id, entity, data.round), 250);
+                continue;
+            }
+            if (entity.alive === false) this._reconcileHostRevive(entity, hp, true);
+            entity.hp = hp;
+        }
+    }
+
+    _settleVitalsDeath(id, entity, round) {
+        const latest = this._vitals?.players.find(row => row[0] === id);
+        if (entity.alive === false || this.scoreboard.roundNum !== round || !latest || latest[4]) return;
+        this.applyPlayerHit({
+            ...(entity === this.player ? {} : { victimPlayerId: id }),
+            victimName: entity === this.player ? this.playerName : entity.name,
+            hp: 0, alive: false, lethal: true, dmg: 0, environment: true
+        });
+    }
+
+    // A new host counts its packets from zero (js/network.js _resetNetTimeline).
+    resetNetSequences() {
+        this._ballSeq = undefined;
+        this._vitalsSeq = undefined;
+        this._vitals = null;
+        this._ballPredictGuardUntil = 0;
+    }
+
+    // Host: remote humans play their own class under the mode's rules, like the local
+    // player and bots do — they used to be a stock 100 HP body in every mode.
+    _applyRemoteStats(p, keepHp = false) {
+        if (p.isBotEntity || (this.network?.connected && !this.network.isHost)) return;
+        const hp = p.hp;
+        if (this.competitiveRules) normalizeCompetitiveEntity(p, this.competitiveRules);
+        else {
+            const { charId } = p;
+            applyCharacter(p, charId);
+            p.charId = charId; // applyCharacter maps unknown ids to rally: keep what the peer sent
+            const rules = this.mode?.mutators || {};
+            if (rules.maxHp) p.maxHp = rules.maxHp;
+            if (rules.hpMul) p.maxHp *= rules.hpMul;
+        }
+        p.hp = keepHp ? Math.min(hp, p.maxHp) : p.maxHp;
     }
 
     // Host/solo: a target that died away from the ball (zone, hazard, rocket, burn)
@@ -2699,6 +2850,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         // Knockout slide/shrink + flinch push on RAW dt for the same reason: the kill's
         // own hit-stop must not freeze the body it is presenting (G6).
         this._updateKnockouts(dt);
+        this._publishVitals(dt);
         // Juice: hit-stop/slow-mo/screen shake uygula, effective dt döndür
         const effectiveDt = this.juice.update(dt);
         if (effectiveDt === 0 && this.state !== STATES.CELEBRATION) return; // hit-stop: dünya donar (ama celebration'da değil)
@@ -2989,7 +3141,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 this._overtimeTimer = 0;
                 this.announce(t('match.overtime'), null, 0, 2000);
                 this.ui.showStreak?.('OVERTIME!', 'ace');
-            } else if (!this._overtime) {
+            } else if (!this._overtime && (!this.network?.connected || this.network.isHost)) {
                 this.endGame();
                 return;
             }
@@ -3031,6 +3183,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             const allPlayers = [this.player, ...this.bots];
             this.affixes.update(dt, allPlayers);
         }
+        this._tickRemoteStatus(dt);
         this.updateMapHazards(dt);
         if (this._chaosModeIds.has(this.mode?.id)) {
             this.chaosManager.update(dt, this);
@@ -4293,27 +4446,42 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             this._hitDirZ = this.ball.velocity?.z || 0;
             this._hitDirVictim = hitTarget;
         }
+        // Damage is the host's decision (playerHit). A client draws the ball one trip
+        // behind the host, so the confirmation lands as the drawn ball does; guessing here
+        // killed players the host had already seen deflect, with nothing to undo it.
+        if (isClient) return;
 
-        // ponytail: host-side lethal hits get a grace window before applying — late
-        // client attacks (remoteAttack) cancel the hit. Base 80ms, scaled up by the
-        // victim's last known ping (remoteAttack stashes p._lastPing) so a laggy
-        // player's legitimate last-second deflect still lands in time; local player
-        // and bots have no _lastPing, so they keep the unscaled 80ms. Non-lethal hits
-        // go through fast.
-        if (!isClient && hitTarget.alive !== false) {
+        // Host-side hits wait out a grace window: a late client attack (remoteAttack)
+        // cancels them. Lethal hits: base 80 ms, scaled by the victim's last known ping.
+        // A remote human gets a full round trip for ANY hit: what they saw at the moment
+        // of contact, and the swing they answered it with, need that long to get here.
+        const rttMs = this._remoteRttMs(hitTarget);
+        const live = hitTarget.alive !== false;
+        const hitBall = splitBall || this.ball;
+        // One ball, one body: this ball's earlier contact is still being settled.
+        if (this._pendingLethalHit && this._pendingLethalVictim !== hitTarget && this._pendingHitBall === hitBall) return;
+        if (live) {
             // Pre-check lethality without mutating state: the same damage pipeline, kill
             // confirm peeked. Resistance is ignored (it only lowers damage), so the check
             // errs toward granting grace.
             const prospective = this._oneHitKill ? Infinity
                 : this._hitDamage(hitTarget, attacker, scorerName, shot, contactPos, true).dmg;
-            if (prospective >= (hitTarget.hp || 0) + (hitTarget.shield || 0)) {
+            const lethal = prospective >= (hitTarget.hp || 0) + (hitTarget.shield || 0);
+            if (lethal || rttMs > 0) {
                 // Collision can remain true for several frames while the ball is
                 // inside the capsule. Re-arming this grace timer every frame made
                 // an Insta/1v1 hit wait forever and left the round unresolved.
                 if (this._pendingLethalHit && this._pendingLethalVictim === hitTarget) return;
                 if (this._pendingLethalHit) clearTimeout(this._pendingLethalHit);
                 this._pendingLethalVictim = hitTarget;
-                const graceMs = scaleLethalGraceMs(80, hitTarget._lastPing);
+                this._pendingHitBall = hitBall;
+                const contact = rttMs > 0 && contactPos && !splitBall && !this.ball._forceHit
+                    ? { ...contactPos, dirX: this._hitDirX, dirZ: this._hitDirZ, dirY: this.ball.velocity?.y || 0, at: performance.now() }
+                    : null;
+                const graceMs = Math.max(
+                    lethal ? scaleLethalGraceMs(80, hitTarget._lastPing) : 0,
+                    rttMs > 0 ? remoteHitGraceMs(rttMs) : 0
+                );
                 this._pendingLethalExpiresAt = performance.now() + graceMs;
                 this._pendingLethalHit = setTimeout(() => {
                     this._pendingLethalHit = null;
@@ -4322,6 +4490,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                     this._ballTarget = null;
                     this._ballTargetTime = 0;
                     this._ballPredicting = false;
+                    if (contact && this._remoteDodged(hitTarget, contact, rttMs)) return;
                     // Re-check: still alive? (client attack may have deflected)
                     if (hitTarget.alive !== false) {
                         this._doApplyHit(hitTarget, name, scorerName, attacker, shot, contactPos, !!splitBall);
@@ -4332,6 +4501,29 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         }
 
         this._doApplyHit(hitTarget, name, scorerName, attacker, shot, contactPos, !!splitBall);
+    }
+
+    // Host: measured round trip to a remote human in ms; 0 for the local player and bots.
+    _remoteRttMs(entity) {
+        if (!entity?._interp || entity.isBotEntity) return 0;
+        return Math.min(REMOTE_RTT_CAP_MS, this.network?.getPeerRtt?.(entity.peerId) || 0);
+    }
+
+    // The host judged this contact against a pose that is a trip old. By now the pose the
+    // victim had while the ball was on THEIR screen has arrived: if the ball's line
+    // misses that body, they dodged it.
+    _remoteDodged(target, contact, rttMs) {
+        const pose = target._interp?.at(contact.at + rttMs / 2);
+        const speed = Math.hypot(contact.dirX, contact.dirY, contact.dirZ);
+        if (!pose || !(speed > 0)) return false;
+        const along = metres => ({
+            x: contact.x + contact.dirX / speed * metres,
+            y: contact.y + contact.dirY / speed * metres,
+            z: contact.z + contact.dirZ / speed * metres
+        });
+        const scale = target._sizeScale || 1;
+        const reach = this.ball.radius + (0.4 + (this.ball.effectiveHitRange || this.ball.hitRange) - this.ball.hitRange) * scale;
+        return segmentCapsuleEntry(along(-1), along(3), pose.y - 1.7, 1.7 * scale, pose.x, pose.z, reach + 0.2) < 0;
     }
 
     _cancelPendingLethalHit(deflector) {
@@ -4723,7 +4915,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             hitX: hitPos.x, hitY: hitPos.y, hitZ: hitPos.z,
             missTag, perfectTag, combo: this.juice.combo,
             killStreak: this.killStreak, rallyCount: this.rallyCount,
-            hitZone: hitZone.label, hitZoneId: hitZone.zone
+            hitZone: hitZone.label, hitZoneId: hitZone.zone, vs: this._vitalsSeq
         };
     }
 
@@ -4760,10 +4952,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
 
     _doApplyHit(hitTarget, name, scorerName, attacker, shot, contactPos = null, splitBall = false) {
         if (hitTarget.alive === false) return;
-        const isClient = this.network?.connected && !this.network?.isHost;
         const { dmg, hitZone } = this._hitDamage(hitTarget, attacker, scorerName, shot, contactPos);
-
-        // Client-side prediction: apply state locally, server may correct later
         const lethal = this._applyAuthoritativeHitDamage(hitTarget, dmg);
         const isLethal = lethal || hitTarget.hp <= 0;
         const analyticsAttacker = {
@@ -4787,7 +4976,6 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 victim: analyticsVictim
             });
         }
-        if (isClient && lethal && hitTarget === this.player) this._predictedLocalDeath = true;
         if (lethal && hitTarget === this.player) {
             this.killStreak = 0;
             if (this.ui) this.ui._comboPinnedUntil = 0;
@@ -4803,19 +4991,13 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         if (attacker?.addUltimateCharge) attacker.addUltimateCharge(dmg * 0.3);
         if (hitTarget?.addUltimateCharge) hitTarget.addUltimateCharge(dmg * 0.5);
         hitTarget.onMissDeflect();
-        // ponytail: thorns host-only — client's attacker is this.player, not remote wrapper.
-        // Host applies thorns to remote wrapper (no visible effect). Client skipping prevents
-        // self-damage since host never broadcasts attacker correction for thorns.
-        if (!isClient && hitTarget.runeBonuses?.thorns && attacker && attacker !== hitTarget) {
+        if (hitTarget.runeBonuses?.thorns && attacker && attacker !== hitTarget) {
             attacker.takeDamage(hitTarget.runeBonuses.thorns);
             if (attacker.drawHpBar) attacker.drawHpBar();
         }
-        if (!isClient) {
-            // Host: scoreboard tracking (authoritative)
-            this.scoreboard.recordHit(name);
-            if (scorerName) this.scoreboard.recordDamageDealt(scorerName, dmg);
-            this.scoreboard.recordDamageTaken(name, dmg);
-        }
+        this.scoreboard.recordHit(name);
+        if (scorerName) this.scoreboard.recordDamageDealt(scorerName, dmg);
+        this.scoreboard.recordDamageTaken(name, dmg);
 
         // P2P: host broadcasts authoritative hit to all clients
         if (this.network?.isHost) {
@@ -4823,23 +5005,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         }
 
         const hitPos = hitTarget.getPosition();
-        // G6: a client predicts this hit, then applyPlayerHit hears the host confirm
-        // it. Whichever arrives first presents; the other only applies state. The
-        // host has a single caller per hit and always presents.
-        const presentHit = !isClient || this._claimHitPresentation(name, this.rallyCount, isLethal);
-        const impactId = attacker === this.player
-            ? window.__store?.get?.('equippedWearables')?.impact
-            : attacker?.wearableLoadout?.impact;
-        if (presentHit) spawnImpactCosmetic(this.renderer.scene, impactId, hitPos);
-        if (isLethal && presentHit) {
-            // Finishers were sold ("A fireworks-grade blast ends the round") but nothing
-            // ever called spawnFinisherCosmetic. Same equipped-wearable lookup as the
-            // impact burst above; the spawn no-ops on a missing or wrong-typed id.
-            const finisherId = attacker === this.player
-                ? window.__store?.get?.('equippedWearables')?.finisher
-                : attacker?.wearableLoadout?.finisher;
-            spawnFinisherCosmetic(this.renderer.scene, finisherId, hitPos);
-        }
+        this._spawnHitCosmetics(attacker, hitPos, isLethal);
         if (attacker === this.player) {
             this.onReplayEvent?.({
                 type: 'hit',
@@ -4847,28 +5013,26 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
             });
         }
 
-        // EFFECTS — play on BOTH host and client for immediate feedback
-        // Floating damage number
+        // Floating damage number. Your own hit projects to a random screen corner; the flash and HP bar show it.
         const isPerfectHit = this._isPerfectHit(attacker);
-        if (presentHit) {
+        if (hitTarget !== this.player) {
             const scrPos = hitPos.clone().project(this.player.camera);
             const sx = (scrPos.x * 0.5 + 0.5) * window.innerWidth;
             const sy = (-scrPos.y * 0.5 + 0.5) * window.innerHeight;
-            // Your own hit projects to a random screen corner; the flash and HP bar show it.
-            if (hitTarget !== this.player) this.ui.spawnDamageNumber(sx, sy, dmg, isLethal, hitZone.label, isPerfectHit);
+            this.ui.spawnDamageNumber(sx, sy, dmg, isLethal, hitZone.label, isPerfectHit);
         }
 
         // Hit marker — show when the local player lands a hit
-        if (presentHit && attacker === this.player) {
+        if (attacker === this.player) {
             this.ui.showHitMarker(isLethal && hitTarget !== this.player ? 'kill' : hitZone.zone === 'head' ? 'head' : 'hit');
         }
 
         // Nonlethal: the victim's body takes the ball (flinch pose comes from takeDamage).
-        if (presentHit && !isLethal && hitTarget !== this.player) {
+        if (!isLethal && hitTarget !== this.player) {
             this._presentFlinch(hitTarget, this._hitDirX, this._hitDirZ);
         }
 
-        if (presentHit && hitTarget === this.player) {
+        if (hitTarget === this.player) {
             // Directional damage indicator — calculate angle from attacker to player
             if (attacker) {
                 const attackerPos = attacker.getPosition();
@@ -4895,16 +5059,15 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         // Kill feed — eliminations only (G6); ordinary hits already have the number.
         const missTag = hitTarget.consecutiveMisses >= 3 ? ' 💢CRITICAL' : hitTarget.consecutiveMisses >= 1 ? ` (x${hitTarget.consecutiveMisses+1} miss)` : '';
         const perfectTag = isPerfectHit ? ' ✨PERFECT' : '';
-        const presentedLethal = isLethal && presentHit
-            ? this._presentLethalImpact(hitPos, hitTarget.team, scorerName, name, this.rallyCount)
-            : false;
+        const presentedLethal = isLethal
+            && this._presentLethalImpact(hitPos, hitTarget.team, scorerName, name, this.rallyCount);
         if (presentedLethal) {
             this._pushKillFeedRow(scorerName, attacker?.team, name, hitTarget.team, dmg,
                 missTag + perfectTag, isPerfectHit, hitZone.zone === 'head');
         }
 
         // Ordinary impact feedback stays distinct from the shared lethal layer.
-        if (presentHit && !isLethal) {
+        if (!isLethal) {
             this.juice.hitBurst(hitPos);
             this.juice.shockwave(hitPos, 0xff8844);
             this.juice.hitStop(35);
@@ -4912,130 +5075,121 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         }
 
         // The local victim's damage grunt is shared by normal and lethal hits.
-        if (presentHit && hitTarget === this.player) this.audio.playSfx('tf2_scout_scream', 0.45);
+        if (hitTarget === this.player) this.audio.playSfx('tf2_scout_scream', 0.45);
 
         if (isLethal && presentedLethal && hitTarget === this.player) {
             this.audio.playSfx('tf2_you_are_dead', 0.5);
         }
         // G7: a lethal hit's impact layer replaces the ordinary hit bonk.
-        if (presentHit && !isLethal) this.audio.playHit(hitPos);
+        if (!isLethal) this.audio.playHit(hitPos);
 
         // Kill flash on screen
         if (isLethal && presentedLethal) this._flashKill();
 
-        // Client-side non-lethal hit message
-        if (presentHit && isClient && !isLethal) {
-            this.ui.showMessage(`💥 ${name} -${dmg} HP${missTag}${perfectTag}`, 1500);
-        }
-
-        // Client-side lethal effects (predicted — host authority may override)
-        if (isClient && isLethal) {
+        if (isLethal) {
+            // G7: the observer notification is a role cue in _presentLethalImpact
+            // (killer and victim no longer hear it on top of their own cue).
+            this._matchKills = (this._matchKills || 0) + 1;
             if (hitTarget === this.player) {
                 this.player.die();
                 this.ui.flashHit();
+                if (attacker) {
+                    const kp = attacker.getPosition();
+                    this._killcamKillerPos = kp instanceof THREE.Vector3 ? kp.clone() : new THREE.Vector3(kp.x, kp.y, kp.z);
+                } else {
+                    this._killcamKillerPos = this.ball.position.clone();
+                }
                 this._killcamDeathPos = this.player.getPosition();
                 this._showKillcam(scorerName || (this.ball.lastShotBy || 'Unknown'));
-                const aliveTargets = this._ffa
-                    ? this.getAllTargets().filter(p => p !== this.player && p.alive)
-                    : this.bots.filter(b => b.alive && b.team === this.player.team);
-                if (aliveTargets.length > 0) this._spectateTarget = aliveTargets[0];
-            }
-        }
-
-        // Host-only state continuation
-        if (!isClient) {
-            if (isLethal) {
-                // G7: the observer notification is a role cue in _presentLethalImpact
-                // (killer and victim no longer hear it on top of their own cue).
-                this._matchKills = (this._matchKills || 0) + 1;
-                if (hitTarget === this.player) {
-                    this.player.die();
-                    this.ui.flashHit();
-                    if (attacker) {
-                        const kp = attacker.getPosition();
-                        this._killcamKillerPos = kp instanceof THREE.Vector3 ? kp.clone() : new THREE.Vector3(kp.x, kp.y, kp.z);
-                    } else {
-                        this._killcamKillerPos = this.ball.position.clone();
-                    }
-                    this._killcamDeathPos = this.player.getPosition();
-                    this._showKillcam(scorerName || (this.ball.lastShotBy || 'Unknown'));
-                    const aliveTargets = this._ffa
-                        ? this.getAllTargets().filter(p => p !== this.player && p.alive)
-                        : this.bots.filter(b => b.alive && b.team === this.player.team);
-                    if (aliveTargets.length > 0) this._spectateTarget = aliveTargets[0];
-                } else {
-                    hitTarget.alive = false;
-                    // G6: the body stays readable for ~0.9 s (dead pose, slide along the
-                    // ball, shrink). alive=false above already removes it from hits.
-                    if (hitTarget.group && !this.presentKnockout(hitTarget, this._hitDirX, this._hitDirZ)) {
-                        hitTarget.group.visible = false;
-                    }
-                }
-                if (!splitBall) this.ball.deactivate();
-                const comboNames = ['', 'FIRST BLOOD', 'DOUBLE KILL', 'TRIPLE KILL', 'QUADRA KILL', 'PENTA KILL', 'ACE'];
-                const comboSounds = ['', 'music/1kill.sfx', 'music/2kill.sfx', 'music/3kill.sfx', 'music/4kill.sfx', 'music/4kill.sfx', 'music/ace.sfx'];
-                const tf2ComboSounds = ['', 'tf2_domination', 'tf2_crit', 'tf2_victory', 'tf2_victory', 'tf2_victory', 'tf2_victory'];
-                const idx = Math.min(this.killStreak, 6);
-                // G7: "FIRST BLOOD" only for the match's first kill (not every life's
-                // first); streak stings only from 2 up, played once here. announce()
-                // carries the sting to clients but does not replay it locally.
-                const firstBlood = idx === 1 && this._matchKills === 1;
-                const comboName = idx >= 2 || firstBlood ? comboNames[idx] || '' : '';
-                if (comboName && attacker === this.player && hitTarget !== this.player) {
-                    const sting = idx >= 2 ? tf2ComboSounds[idx] || null : null;
-                    if (sting) this._playComboSound(comboSounds[idx], comboPitchRate(comboTier(idx)));
-                    this.ui.showCombo(idx, 8.0);
-                    this.announce(`🔥 ${comboName}!`, sting, 0.5, 2500, { localSfx: false });
-                }
-                if (scorerName) this.scoreboard.recordPoint(scorerName, 1);
-                this.scoreboard.recordDeath(name);
-                const assistCandidates = this._deflectHistory.filter(n => n !== scorerName);
-                const seen = new Set();
-                assistCandidates.forEach(a => { if (a && !seen.has(a)) { seen.add(a); this.scoreboard.recordAssist(a); } });
-                this.juice.resetCombo();
-
-                // Kill streak tracking (per-player)
-                if (scorerName) {
-                    const streak = (this._killStreaks.get(scorerName) || 0) + 1;
-                    this._killStreaks.set(scorerName, streak);
-                    this.announceStreak(streak, attacker);
-                    // Reset streak timer (8s timeout)
-                    if (this._killStreakTimers.has(scorerName)) clearTimeout(this._killStreakTimers.get(scorerName));
-                    this._killStreakTimers.set(scorerName, setTimeout(() => {
-                        this._killStreaks.delete(scorerName);
-                        this._killStreakTimers.delete(scorerName);
-                    }, 8000));
-
-                    // Kill-confirm burn window: grant bonus damage window if not in competitive mode
-                    this._grantKillConfirm(scorerName);
-                }
-
-                // Reset victim's streak
-                const victimName = name;
-                if (this._killStreaks.has(victimName)) {
-                    this._killStreaks.delete(victimName);
-                    if (this._killStreakTimers.has(victimName)) {
-                        clearTimeout(this._killStreakTimers.get(victimName));
-                        this._killStreakTimers.delete(victimName);
-                    }
-                }
-
-                if (this._checkTeamElimination()) {
-                    this.setState(STATES.ROUND_END);
-                    this.roundRestartTimer = this.roundRestartDelay;
-                } else if (!splitBall) {
-                    this._respawnBall();
-                }
+                this._spectateAfterDeath();
             } else {
-                if (!splitBall) this.ball.deactivate();
-                if (hitTarget.drawHpBar) hitTarget.drawHpBar();
-                this.ui.updateVitals?.(this.player.hp, this.player.maxHp, this.player.shield,
-                    this.player.stamina, this.player.staminaMax, this.player.exhausted);
-                this.ui.showMessage(`💥 ${name} -${dmg} HP${missTag}${perfectTag}`, 1500);
-                if (scorerName) this.scoreboard.recordPoint(scorerName, 0.5);
-                if (!splitBall) this._respawnBall();
+                hitTarget.alive = false;
+                // G6: the body stays readable for ~0.9 s (dead pose, slide along the
+                // ball, shrink). alive=false above already removes it from hits.
+                if (hitTarget.group && !this.presentKnockout(hitTarget, this._hitDirX, this._hitDirZ)) {
+                    hitTarget.group.visible = false;
+                }
             }
+            if (!splitBall) this.ball.deactivate();
+            const comboNames = ['', 'FIRST BLOOD', 'DOUBLE KILL', 'TRIPLE KILL', 'QUADRA KILL', 'PENTA KILL', 'ACE'];
+            const comboSounds = ['', 'music/1kill.sfx', 'music/2kill.sfx', 'music/3kill.sfx', 'music/4kill.sfx', 'music/4kill.sfx', 'music/ace.sfx'];
+            const tf2ComboSounds = ['', 'tf2_domination', 'tf2_crit', 'tf2_victory', 'tf2_victory', 'tf2_victory', 'tf2_victory'];
+            const idx = Math.min(this.killStreak, 6);
+            // G7: "FIRST BLOOD" only for the match's first kill (not every life's
+            // first); streak stings only from 2 up, played once here. announce()
+            // carries the sting to clients but does not replay it locally.
+            const firstBlood = idx === 1 && this._matchKills === 1;
+            const comboName = idx >= 2 || firstBlood ? comboNames[idx] || '' : '';
+            if (comboName && attacker === this.player && hitTarget !== this.player) {
+                const sting = idx >= 2 ? tf2ComboSounds[idx] || null : null;
+                if (sting) this._playComboSound(comboSounds[idx], comboPitchRate(comboTier(idx)));
+                this.ui.showCombo(idx, 8.0);
+                this.announce(`🔥 ${comboName}!`, sting, 0.5, 2500, { localSfx: false });
+            }
+            if (scorerName) this.scoreboard.recordPoint(scorerName, 1);
+            this.scoreboard.recordDeath(name);
+            const assistCandidates = this._deflectHistory.filter(n => n !== scorerName);
+            const seen = new Set();
+            assistCandidates.forEach(a => { if (a && !seen.has(a)) { seen.add(a); this.scoreboard.recordAssist(a); } });
+            this.juice.resetCombo();
+
+            // Kill streak tracking (per-player)
+            if (scorerName) {
+                const streak = (this._killStreaks.get(scorerName) || 0) + 1;
+                this._killStreaks.set(scorerName, streak);
+                this.announceStreak(streak, attacker);
+                // Reset streak timer (8s timeout)
+                if (this._killStreakTimers.has(scorerName)) clearTimeout(this._killStreakTimers.get(scorerName));
+                this._killStreakTimers.set(scorerName, setTimeout(() => {
+                    this._killStreaks.delete(scorerName);
+                    this._killStreakTimers.delete(scorerName);
+                }, 8000));
+
+                // Kill-confirm burn window: grant bonus damage window if not in competitive mode
+                this._grantKillConfirm(scorerName);
+            }
+
+            // Reset victim's streak
+            const victimName = name;
+            if (this._killStreaks.has(victimName)) {
+                this._killStreaks.delete(victimName);
+                if (this._killStreakTimers.has(victimName)) {
+                    clearTimeout(this._killStreakTimers.get(victimName));
+                    this._killStreakTimers.delete(victimName);
+                }
+            }
+
+            if (this._checkTeamElimination()) {
+                this.setState(STATES.ROUND_END);
+                this.roundRestartTimer = this.roundRestartDelay;
+            } else if (!splitBall) {
+                this._respawnBall();
+            }
+        } else {
+            if (!splitBall) this.ball.deactivate();
+            if (hitTarget.drawHpBar) hitTarget.drawHpBar();
+            this.ui.updateVitals?.(this.player.hp, this.player.maxHp, this.player.shield,
+                this.player.stamina, this.player.staminaMax, this.player.exhausted);
+            this.ui.showMessage(`💥 ${name} -${dmg} HP${missTag}${perfectTag}`, 1500);
+            if (scorerName) this.scoreboard.recordPoint(scorerName, 0.5);
+            if (!splitBall) this._respawnBall();
         }
+    }
+
+    // Equipped impact burst / finisher of whoever landed the hit.
+    _spawnHitCosmetics(attacker, hitPos, lethal) {
+        const worn = attacker === this.player
+            ? window.__store?.get?.('equippedWearables')
+            : attacker?.wearableLoadout;
+        spawnImpactCosmetic(this.renderer.scene, worn?.impact, hitPos);
+        if (lethal) spawnFinisherCosmetic(this.renderer.scene, worn?.finisher, hitPos);
+    }
+
+    // Dead players watch a living teammate (anyone in FFA): bots, or people online.
+    _spectateAfterDeath() {
+        const target = this.getAllTargets().find(p => p !== this.player && p.alive
+            && (this._ffa || p.team === this.player.team));
+        if (target) this._spectateTarget = target;
     }
 
     // Son 2 deflector'ı hatırla (assist credit için)
@@ -5495,6 +5649,7 @@ updatePowerUps(dt) {
         }
 
         // Pickup check
+        if (!this.player.alive) return authoritative ? this._updateBotSeek() : undefined;
         const pp = this.player.getPosition();
         for (let i = this.powerUps.length - 1; i >= 0; i--) {
             const pu = this.powerUps[i];
@@ -5503,8 +5658,9 @@ updatePowerUps(dt) {
                 if (authoritative) {
                     this.pickupPowerUp(this.player, pu);
                     this.powerUps.splice(i, 1);
-                } else if (!pu._pickupRequested) {
-                    pu._pickupRequested = true;
+                } else if (!(performance.now() - pu._pickupRequestedAt < 250)) {
+                    // Asked again while standing on it: the host may not have seen us arrive yet.
+                    pu._pickupRequestedAt = performance.now();
                     this.network.send({
                         type: 'powerUpPickup',
                         powerUpType: pu.type.id,
@@ -5537,6 +5693,7 @@ updatePowerUps(dt) {
             pu.mesh.geometry?.dispose();
             pu.mesh.material?.dispose();
             this._applyAuthoritativeRemotePowerUp(bot, pu.type);
+            if (this.network?.isHost) this._broadcastPowerUpGrant(`bot:${bot.name}`, pu.type);
             this.ui.showMessage?.(t('match.botGrabbed', { name: bot.name, item: localizedName('powerup', pu.type.id, pu.type.label) }), 1200);
         }
         for (const pu of this.powerUps) {
@@ -5562,6 +5719,12 @@ updatePowerUps(dt) {
         powerUp.mesh.geometry.dispose();
         powerUp.mesh.material.dispose();
         this.applyPowerUpEffect(player, type);
+        if (this.network?.isHost) this._broadcastPowerUpGrant(this.network.playerId, type);
+    }
+
+    // Host: who holds what, for every guest — sizes and the mega ball are visible to all.
+    _broadcastPowerUpGrant(playerId, type) {
+        this.network?.broadcast?.({ type: 'powerUpGranted', playerId, powerUpType: type.id });
     }
 
     applyPowerUpEffect(player, type) {
@@ -5585,21 +5748,7 @@ updatePowerUps(dt) {
                 this._playerBuffs.damage = type.duration;
                 break;
         case 'megaball':
-            if (!this._megaballActive) {
-                this.ball.mesh.scale.setScalar(2);
-                this.ball.radius *= 2;
-                this._megaballActive = true;
-            }
-            this._megaballToken = (this._megaballToken || 0) + 1;
-            {
-                const token = this._megaballToken;
-            setTimeout(() => {
-                    if (this._megaballToken !== token || !this._megaballActive) return;
-                this.ball.mesh.scale.setScalar(1);
-                    this.ball.radius = this.ball._baseRadius;
-                    this._megaballActive = false;
-            }, 5000);
-            }
+            this._startMegaball();
             break;
             case 'rapid':
                 player._rapidDeflect = true;
@@ -5616,16 +5765,34 @@ updatePowerUps(dt) {
         }
     }
 
+    _startMegaball() {
+        if (!this._megaballActive) {
+            this.ball.mesh.scale.setScalar(2);
+            this.ball.radius *= 2;
+            this._megaballActive = true;
+        }
+        this._megaballToken = (this._megaballToken || 0) + 1;
+        const token = this._megaballToken;
+        setTimeout(() => {
+            if (this._megaballToken !== token || !this._megaballActive) return;
+            this.ball.mesh.scale.setScalar(1);
+            this.ball.radius = this.ball._baseRadius;
+            this._megaballActive = false;
+        }, 5000);
+    }
+
 handlePowerUpPickup(data, peerId) {
     if (!this.network?.isHost) return false;
     if (this._powerUpsDisabled) return false;
         const playerId = this.network.peerToPlayerId?.get(peerId) || peerId;
         const player = this.remotePlayers.get(playerId);
         if (!player?.alive) return false;
+        // The newest report, not the interpolated body that trails it.
+        const pose = player._interp?.samples.at(-1) || player.position;
         const index = this.powerUps.findIndex(powerUp =>
             powerUp.type.id === data.powerUpType
             && Math.hypot(powerUp.pos.x - data.x, powerUp.pos.z - data.z) < 0.25
-            && Math.hypot(player.position.x - powerUp.pos.x, player.position.z - powerUp.pos.z) < 2.4
+            && Math.hypot(pose.x - powerUp.pos.x, pose.z - powerUp.pos.z) < 2.4
         );
         if (index < 0) return false;
         const powerUp = this.powerUps[index];
@@ -5634,15 +5801,12 @@ handlePowerUpPickup(data, peerId) {
         powerUp.mesh.material?.dispose();
         this.powerUps.splice(index, 1);
         this._applyAuthoritativeRemotePowerUp(player, powerUp.type);
-        this.network.broadcast({
-            type: 'powerUpGranted',
-            playerId,
-            powerUpType: powerUp.type.id
-        });
+        this._broadcastPowerUpGrant(playerId, powerUp.type);
         return true;
     }
 
     _applyAuthoritativeRemotePowerUp(player, type) {
+        if (type.id === 'megaball') this._startMegaball();
         if (type.id === 'shield') player.shield = (player.shield || 0) + 50;
         if (type.id === 'recovery') {
             player.hp = Math.min(player.maxHp, player.hp + 35);
@@ -5675,10 +5839,15 @@ handlePowerUpPickup(data, peerId) {
 
 applyPowerUpGrant(data) {
     if (this._powerUpsDisabled) return false;
-        if (data?.playerId !== this.network?.playerId) return false;
-        const type = POWERUP_TYPES.find(candidate => candidate.id === data.powerUpType);
-        if (!type) return false;
-        this.applyPowerUpEffect(this.player, type);
+        const type = POWERUP_TYPES.find(candidate => candidate.id === data?.powerUpType);
+        const mine = data?.playerId === this.network?.playerId;
+        const holder = mine ? this.player : this.remotePlayers.get(data?.playerId);
+        if (!type || !holder) return false;
+        const { hp, shield } = holder;
+        if (mine) this.applyPowerUpEffect(holder, type);
+        else this._applyAuthoritativeRemotePowerUp(holder, type);
+        // Vitals carry the hp / shield a pickup gives; adding it here too counted it twice.
+        if (this._vitals) Object.assign(holder, { hp, shield });
         return true;
     }
 
@@ -6508,7 +6677,8 @@ spawnPowerUp() {
         if (!this.network?.isHost) p.team = data.team || p.team;
         // Position packets are movement reports, not authority to heal or revive.
         // Guests still reconcile the host's snapshots; the host keeps its own life state.
-        if (!this.network?.isHost) {
+        // Vitals, once the host sends them, outrank what a mesh peer says about itself.
+        if (!this.network?.isHost && !this._vitals) {
             if (typeof data.alive === 'boolean') p.alive = data.alive;
             p.hp = data.hp ?? p.hp;
         }
@@ -6517,6 +6687,7 @@ spawnPowerUp() {
         if (data.charId && data.charId !== p.charId && this._acceptRemoteCharChange(p)) {
             p.charId = data.charId;
             p.rig?.setCharacter(data.charId);
+            this._applyRemoteStats(p, this.state === STATES.PLAYING);
         }
         if (data.charId) p._charIdKnown = true;
         if (data.knifeId && data.knifeId !== p.knifeId && KNIVES[data.knifeId]) {
@@ -6697,7 +6868,10 @@ spawnPowerUp() {
         const samples = p._interp?.samples;
         const hostPose = samples?.length ? samples[samples.length - 1] : p.position;
         let attackPos = new THREE.Vector3();
-        clampAttackOrigin(data, hostPose, data.ping, attackPos);
+        // The host's own measurement when it has one; the client's claim otherwise.
+        const reportedPing = Math.min(REMOTE_RTT_CAP_MS,
+            this.network.getPeerRtt?.(peerId) || Math.max(0, Number(data.ping) || 0));
+        clampAttackOrigin(data, hostPose, reportedPing, attackPos);
         const netcode = normalizeNetcode(this.experimentalNetcode);
         if (netcode.enabled && p._posBuffer?.length > 1) {
             const rewind = rewindSnapshot(p._posBuffer, now, data.ping, netcode.lagCompensationMs);
@@ -6718,7 +6892,6 @@ spawnPowerUp() {
         // close to both the current host ball and the attacking player within a bounded
         // ping/speed allowance. Otherwise resolve from the authoritative host position.
         const hostBallDist = attackPos.distanceTo(this.ball.position);
-        const reportedPing = Math.min(250, Math.max(0, Number(data.ping) || 0));
         p._lastPing = reportedPing; // ponytail: for handleHit's grace-window scaling
         const latencyAllowance = Math.min(
             10,
@@ -7059,6 +7232,7 @@ spawnPowerUp() {
                 this.ui.updateBallAffix(this.currentBallAffix);
             }
             if (data.snapshot?.chaos) this.applyChaosState(data.snapshot.chaos);
+            this._vitals = data.snapshot?.vitals || null;
             // ponytail: host in COUNTDOWN -> show countdown on client too, then go PLAYING
             if (data.state === STATES.COUNTDOWN) {
                 this.setState(STATES.COUNTDOWN);
@@ -7066,6 +7240,9 @@ spawnPowerUp() {
             } else {
                 this.setState(data.state || STATES.PLAYING);
             }
+            // Life state and the round clock (closing zone) of the round already running.
+            this._resetRoundPressure();
+            if (this._vitals) this.applyVitals({ ...this._vitals });
             return queued ? {
                 queued: true,
                 team: this.player.pendingTeam || this.player.team,
@@ -7121,6 +7298,26 @@ spawnPowerUp() {
             && this._claimHitPresentation(data.victimName, data.rallyCount || 0, isLethal);
         if (presentHit) {
             const hitPos = new THREE.Vector3(data.hitX, data.hitY, data.hitZ);
+            const attacker = data.attackerName === this.playerName
+                ? this.player
+                : [...this.remotePlayers.values()].find(entity => entity.name === data.attackerName);
+            this._spawnHitCosmetics(attacker, hitPos, isLethal);
+            // The local player's own counters, which the host cannot keep for them.
+            if (attacker === this.player) {
+                this.player.recordDamageDealt?.(data.dmg || 0);
+                this.player.addUltimateCharge?.((data.dmg || 0) * 0.3);
+                if (isLethal && target !== this.player) this.killStreak++;
+                this.onReplayEvent?.({
+                    type: 'hit',
+                    data: { damage: data.dmg || 0, eliminated: isLethal, victim: data.victimName, zone: data.hitZoneId }
+                });
+            }
+            if (target === this.player) {
+                this.player.addUltimateCharge?.((data.dmg || 0) * 0.5);
+                this.player.onMissDeflect?.();
+                this.player.totalDamageTaken = (this.player.totalDamageTaken || 0) + (data.dmg || 0);
+            }
+            if (!isLethal) this.ui.showMessage?.(`💥 ${data.victimName} -${data.dmg || 0} HP${data.missTag || ''}${data.perfectTag || ''}`, 1500);
 
             // Damage number (project to local player's screen)
             const scrPos = hitPos.clone().project(this.player.camera);
@@ -7203,8 +7400,7 @@ spawnPowerUp() {
                         this._showKillcam(data.attackerName || 'Unknown');
                         this.juice.slowMo(0.25, 0.8);
                         this.juice.burst(hitPos, 0xffee44, 24, 14);
-                        const aliveTeammates = this.bots.filter(b => b.alive && b.team === this.player.team);
-                        if (aliveTeammates.length > 0) this._spectateTarget = aliveTeammates[0];
+                        this._spectateAfterDeath();
                     }
                 }
             }
@@ -7212,8 +7408,12 @@ spawnPowerUp() {
 
         // Reconcile: host is authoritative
         const hostAlive = !isLethal && data.alive !== false;
+        // Newer vitals already include this hit; an older one in flight must not undo it.
+        const vitalsNewer = data.vs !== undefined && this._vitalsSeq !== undefined
+            && isNewerSequence(this._vitalsSeq, data.vs);
+        if (data.vs !== undefined && !vitalsNewer) this._vitalsSeq = data.vs;
         if (hostAlive) {
-            this._reconcileHostRevive(target, data.hp);
+            if (!vitalsNewer) this._reconcileHostRevive(target, data.hp);
         } else {
             // Host says dead
             target.hp = 0;
@@ -7225,12 +7425,15 @@ spawnPowerUp() {
                     this.player.die();
                     this.ui.flashHit();
                     this._killcamDeathPos = this.player.getPosition();
-                    this._showKillcam(data.attackerName || 'Unknown');
+                    if (!data.environment) this._showKillcam(data.attackerName || 'Unknown');
+                    else this.spawnDeathExplosion(this.player.getPosition(), this.player.team);
+                    this._spectateAfterDeath();
                 } // else already dead from prediction — no-op
             } else if (target.group) {
                 // G6: knockout from the host's confirmation along the client's smoothed
                 // ball velocity. A duplicate packet for an already-dead body stays hidden.
                 let presented = target._koActive === true;
+                if (data.environment && wasAlive) this.spawnDeathExplosion(target.getPosition(), target.team);
                 if (!presented && (wasAlive || presentHit)) {
                     this._resolveBodyFxDir(target);
                     presented = this.presentKnockout(target, this._fxDirX, this._fxDirZ);
@@ -7358,14 +7561,8 @@ spawnPowerUp() {
 
         const holder = this._hotPotato.holder;
         if (!holder || !['red', 'blue'].includes(holder.team)) return false;
-        const position = holder.getPosition();
-        holder.die?.();
-        holder.hp = 0;
-        holder.alive = false;
-        if (holder !== this.player && holder.group) holder.group.visible = false;
+        this._killByEnvironment(holder);
         this.ball.deactivate();
-        this.scoreboard.recordDeath(holder.name || this.playerName);
-        this.spawnDeathExplosion(position, holder.team);
 
         const winner = holder.team === 'red' ? 'blue' : 'red';
         this.scoreboard.recordRoundWin(winner);
@@ -7427,6 +7624,7 @@ spawnPowerUp() {
             overtimeTimer: this._overtimeTimer,
             suddenDeathAnnounced: this._suddenDeathAnnounced,
             hotPotato: this.getHotPotatoSnapshot(),
+            vitals: this._vitalsSnapshot(),
             // ponytail: settings/mutator/map-hazard state — late joiners and migrated
             // hosts previously fell back to defaults for these (P2P_HOST_FIXES #3).
             settings: {
@@ -7767,7 +7965,8 @@ spawnPowerUp() {
                     revivedLocal = true;
                     updateHandVisibility = true;
                 } else {
-                    this.player.alive = localPlayer.alive !== false;
+                    // A roster row without `alive` says nothing: it must not raise the dead.
+                    if (localPlayer.alive !== undefined) this.player.alive = localPlayer.alive !== false;
                     if (localPlayer.hp !== undefined) this.player.hp = localPlayer.hp;
                     if (localPlayer.alive === false) updateHandVisibility = true;
                 }
@@ -7814,6 +8013,80 @@ spawnPowerUp() {
             }
         } catch (_) {}
         return true;
+    }
+
+    // This client was just elected host: turn the mirrored match into one that simulates.
+    // connectedIds: the players whose transport is open here (everyone else is gone).
+    takeOverHost(state, connectedIds) {
+        const life = new Map((state?.vitals?.players || []).map(row => [row[0], row]));
+        if (Number.isFinite(state?.vitals?.elapsed)) this._roundElapsed = state.vitals.elapsed;
+        const applyLife = (entity, id) => {
+            const row = life.get(id);
+            if (!row) return;
+            [, entity.hp, entity.maxHp, entity.shield] = row;
+            if (!row[4]) {
+                entity.alive = false;
+                if (entity.group) entity.group.visible = false;
+            }
+        };
+        applyLife(this.player, this.network.playerId);
+        for (const [id, p] of [...this.remotePlayers]) {
+            if (p.isBotEntity) {
+                // Bots lived on the old host; ours were pictures of them.
+                const stats = this.scoreboard.players.get(p.name);
+                this.removeRemotePlayer(id);
+                const name = this.addBot(p.team, { name: p.name });
+                const bot = this.bots.at(-1);
+                if (!name) continue;
+                if (stats) this.scoreboard.players.set(name, stats);
+                bot.position.copy(p.position);
+                applyLife(bot, id);
+            } else if (!connectedIds.has(id)) {
+                this.removeRemotePlayer(id);
+            } else {
+                this._applyRemoteStats(p, true);
+                applyLife(p, id);
+            }
+        }
+        const targets = this.getAllTargets().filter(target => target.alive);
+        if (!targets.includes(this.lastDeflector)) {
+            this.lastDeflector = null;
+            this.lastDeflectorTeam = null;
+        }
+        if (this.state === STATES.COUNTDOWN) {
+            this.cancelPreGame();
+            this._preGameActive = true;
+            this.ui.showCountdown(3, () => {
+                this._preGameActive = false;
+                if (this.state === STATES.COUNTDOWN) this.startRound();
+            });
+        } else if (this.state === STATES.PLAYING) {
+            if (!this.ball.active) this._respawnBall();
+            else if (targets.length) {
+                // This ball was only ever drawn here: serve it for its simulation state
+                // (hit timer, bounce log), then put it back where it was flying.
+                const { currentSpeed } = this.ball;
+                const at = this.ball.position.clone();
+                const velocity = this.ball.velocity.clone();
+                this.ball.spawn();
+                this.ball.position.copy(at);
+                this.ball.mesh.position.copy(at);
+                this.ball.velocity.copy(velocity);
+                this.ball.currentSpeed = currentSpeed;
+                this.affixes.currentBallAffix = AffixManager.BALL_AFFIXES
+                    .find(affix => affix.id === this.currentBallAffix?.id) || null;
+                this._applyBallAffix();
+                // The checkpoint names a target, not the object: aim at the nearest body.
+                this.ball.setTarget(targets.reduce((a, b) => (
+                    at.distanceTo(a.getPosition()) <= at.distanceTo(b.getPosition()) ? a : b)));
+                this.ball.state = 'homing';
+            }
+            // The leaver may have been the last one standing on their side.
+            if (this._checkTeamElimination()) {
+                this.setState(STATES.ROUND_END);
+                this.roundRestartTimer = this.roundRestartDelay;
+            }
+        }
     }
 
     _validateHostMigrationCheckpointState(state) {
@@ -8007,10 +8280,24 @@ spawnPowerUp() {
         // follow-lerp does not add a second, speed-proportional lag.
         this.ball._visualPosition?.copy(this.ball.position);
     }
+    // Client: team score and every player's match numbers, as the host counted them.
+    _applyHostScores(data = {}) {
+        if (Number.isFinite(data.red)) this.scoreboard.redScore = data.red;
+        if (Number.isFinite(data.blue)) this.scoreboard.blueScore = data.blue;
+        if (!Array.isArray(data.players)) return;
+        for (const row of data.players) {
+            const mine = this.scoreboard.players.get(row?.name);
+            if (!mine) continue;
+            for (const key of ['score', 'deflections', 'hits', 'deaths', 'assists', 'damageDealt', 'damageTaken']) {
+                if (Number.isFinite(row[key])) mine[key] = row[key];
+            }
+        }
+    }
     updateScoresFromNetwork(data) {
         if (this.network && !this.network.isHost) {
-            this.scoreboard.redScore = data.red;
-            this.scoreboard.blueScore = data.blue;
+            // Sent only while a round runs: one landing after roundEnd is older than it.
+            if (this.state === STATES.ROUND_END && data.round <= this.scoreboard.roundNum) return;
+            this._applyHostScores(data);
             this.scoreboard.timeRemaining = data.time;
             this.scoreboard.roundNum = data.round;
             if (data.hotPotato) this.applyHotPotatoState(data.hotPotato);
@@ -8024,13 +8311,8 @@ spawnPowerUp() {
     // Client tarafında roundEnd sadece UI/IPC amaçlı: round bitti mesajını göster ve round timer'i başlat.
     applyRoundEnd(data) {
         if (this.network?.isHost) return;
-        // The packet carries the new score: show the point now, not at the next round start.
-        if (Number.isSafeInteger(data?.red) && Number.isSafeInteger(data?.blue)) {
-            this.scoreboard.redScore = data.red;
-            this.scoreboard.blueScore = data.blue;
-        }
         this.ball.deactivate();
-        this._ballSeq = 0; // reset seq, ignore stale ballState
+        this._applyHostScores(data);
         this.setState(STATES.ROUND_END);
         this.roundRestartTimer = this.roundRestartDelay;
         this.clearSplitBalls();
@@ -8061,6 +8343,8 @@ spawnPowerUp() {
             this.player.setTeam(own.team);
         }
         this.cancelPreGame();
+        // startRound counts up by one; a scoreUpdate that overtook this packet already did.
+        if (Number.isSafeInteger(data.round)) this.scoreboard.roundNum = data.round - 1;
         this.startRound({ fromNetwork: true });
         if (movedTeam && !this.localSpectator) {
             this.player.respawn();
@@ -8074,6 +8358,7 @@ spawnPowerUp() {
             this.updateBallFromNetwork(data.ball);
         }
         this._applyOvertimeSnapshot(data);
+        if (this._vitals) this.applyVitals({ ...this._vitals, seq: undefined });
         if (wasQueued && !this.player.queuedForNextRound) {
             this.onLateJoinActivated?.(this.player.team);
         }

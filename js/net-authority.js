@@ -53,6 +53,17 @@ export function clampAttackOrigin(reported, hostPose, pingMs, out) {
     return out;
 }
 
+// Latency a player is compensated for; past it the lag is theirs, not everyone else's.
+export const REMOTE_RTT_CAP_MS = 300;
+
+/**
+ * How long the host holds a hit on a remote human before applying it: the round trip in
+ * which their answer to the ball (a deflect, a dodge) can still arrive, plus jitter room.
+ */
+export function remoteHitGraceMs(rttMs) {
+    return Math.min(REMOTE_RTT_CAP_MS, Math.max(0, rttMs || 0)) + 50;
+}
+
 /**
  * Gameplay loadouts are not synced, so the host locks each remote player to the first
  * skill they use in a match. A declared loadout would be just as client-chosen, so this

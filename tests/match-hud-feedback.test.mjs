@@ -64,7 +64,9 @@ test('chat names are escaped like chat text', () => {
 
 test('client: the round-end packet updates the score at once and a malformed one does not', () => {
     const applyRoundEnd = compileGameMethod('applyRoundEnd', { STATES: { ROUND_END: 'ROUND_END' } });
+    const _applyHostScores = compileGameMethod('_applyHostScores');
     const client = () => ({
+        _applyHostScores,
         network: { isHost: false }, scoreboard: { redScore: 1, blueScore: 0 },
         ball: { deactivate() {} }, ui: { updateIncoming() {} }, setState() {}, clearSplitBalls() {},
         _clearPlayerThreat() {}, _clearLocalDeflectAttempt() {}, _showMatchMessage() {}

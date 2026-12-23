@@ -7395,17 +7395,8 @@ updateCarousel() {
         this.game._spectatorsChanged?.();
         this._installSpectatorHostHandlers?.(code);
         this._lobbyCode = code;
-        // The departed host (and anyone we have no link to) would stay as a ghost player.
-        // Bots were the old host's to run; here they are only stand-ins, so take them over.
-        for (const [playerId, player] of [...(this.game.remotePlayers || [])]) {
-            if (!player.isBotEntity && this.network.playerConnections?.has(playerId)) continue;
-            this.game.removeRemotePlayer(playerId);
-            if (!player.isBotEntity) continue;
-            this.game.addBot(player.team, { name: player.name });
-            if (this.game.ball?.targetPlayer === player) this.game.ball.targetPlayer = this.game.bots.at(-1);
-        }
+        // Game.takeOverHost already dropped the old host and turned bot stand-ins into bots.
         this.game.fillEmptySide?.();
-        this.broadcastLobbyState();
         this._registerLobby(
             code,
             this._lobbyName || 'Migrated Lobby',
@@ -7416,6 +7407,8 @@ updateCarousel() {
         // ponytail: migration promotes a new host mid-match — without a keep-alive
         // handoff the re-registered lobby just expires at the server TTL (P2P_HOST_FIXES #2).
         clearInterval(this._lobbyKeepAlive);
+        // Guests still list the host that left (and its bots under the old ids).
+        this.broadcastLobbyState();
         this._lobbyKeepAlive = setInterval(() => {
             if (this.network.connected && this.network.isHost) {
                 this._registerLobby(this._lobbyCode || code, this._lobbyName || 'Migrated Lobby', (this.network.getPlayerConnectionCount?.() ?? this.network.connections.size) + 1, this.arena?.config?.name || 'Unknown', this.game.mode?.name || 'Classic');
@@ -9877,7 +9870,7 @@ updateCarousel() {
         if (!this.network?.isHost || !document.hidden) return;
         this._bgBallTimer += dt;
         // Ball state: 30Hz binary position/velocity; state/target only when changed.
-        if (this._bgBallTimer >= 1 / 30 && (this.game.ball.active || this.game.ball.state !== 'idle')) {
+        if (this._bgBallTimer >= 1 / 30) {
             this._bgBallTimer %= 1 / 30;
             this._ballSeq = (this._ballSeq || 0) + 1;
             const b = this.game.ball;
@@ -10319,34 +10312,33 @@ updateCarousel() {
         if (this.network?.isHost && this.game.state === STATES.PLAYING) {
             // BallState: selective — skip if ball follows predicted path, send if deviation > threshold
             // Reduces packet count ~50% on straight shots, client extrapolates between updates.
-            if (this.game.ball.active || this.game.ball.state !== 'idle') {
-                this._hostBallTimer = (this._hostBallTimer || 0) - dt;
-                if (this._hostBallTimer <= 0) {
-                    this._hostBallTimer = 1 / 60;
-                    const ball = this.game.ball;
-                    let shouldSend = true;
-                    if (this._lastSentBall) {
-                        const elapsed = (performance.now() - this._lastSentBall.time) / 1000;
-                        const px = this._lastSentBall.x + this._lastSentBall.vx * elapsed;
-                        const py = this._lastSentBall.y + this._lastSentBall.vy * elapsed;
-                        const pz = this._lastSentBall.z + this._lastSentBall.vz * elapsed;
-                        const dx = ball.position.x - px;
-                        const dy = ball.position.y - py;
-                        const dz = ball.position.z - pz;
-                        const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
-                        this._ballSendSkipCount = (this._ballSendSkipCount || 0) + 1;
-                        if (dist < 0.1 && this._ballSendSkipCount < 1) shouldSend = false;
-                        else this._ballSendSkipCount = 0;
-                    }
-                    if (shouldSend) {
-                        this._ballSeq = (this._ballSeq || 0) + 1;
-                        this._lastSentBall = {
-                            x: ball.position.x, y: ball.position.y, z: ball.position.z,
-                            vx: ball.velocity.x, vy: ball.velocity.y, vz: ball.velocity.z,
-                            time: performance.now()
-                        };
-                        this.network.broadcastBallState(ball, this._ballSeq);
-                    }
+            // broadcastBallState announces a dead ball once, so guests drop it too.
+            this._hostBallTimer = (this._hostBallTimer || 0) - dt;
+            if (this._hostBallTimer <= 0) {
+                this._hostBallTimer = 1 / 60;
+                const ball = this.game.ball;
+                let shouldSend = true;
+                if (this._lastSentBall) {
+                    const elapsed = (performance.now() - this._lastSentBall.time) / 1000;
+                    const px = this._lastSentBall.x + this._lastSentBall.vx * elapsed;
+                    const py = this._lastSentBall.y + this._lastSentBall.vy * elapsed;
+                    const pz = this._lastSentBall.z + this._lastSentBall.vz * elapsed;
+                    const dx = ball.position.x - px;
+                    const dy = ball.position.y - py;
+                    const dz = ball.position.z - pz;
+                    const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+                    this._ballSendSkipCount = (this._ballSendSkipCount || 0) + 1;
+                    if (dist < 0.1 && this._ballSendSkipCount < 1) shouldSend = false;
+                    else this._ballSendSkipCount = 0;
+                }
+                if (shouldSend) {
+                    this._ballSeq = (this._ballSeq || 0) + 1;
+                    this._lastSentBall = {
+                        x: ball.position.x, y: ball.position.y, z: ball.position.z,
+                        vx: ball.velocity.x, vy: ball.velocity.y, vz: ball.velocity.z,
+                        time: performance.now()
+                    };
+                    this.network.broadcastBallState(ball, this._ballSeq);
                 }
             }
             // Score: 2Hz

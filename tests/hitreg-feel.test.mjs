@@ -126,7 +126,8 @@ test('repeated capsule contact keeps one lethal grace deadline and resolves once
         _oneHitKill: true,
         _pendingLethalHit: null,
         _pendingLethalVictim: null,
-        _doApplyHit: (...args) => applied.push(args)
+        _doApplyHit: (...args) => applied.push(args),
+        _remoteRttMs: () => 0
     };
 
     handleHit.call(game, victim);

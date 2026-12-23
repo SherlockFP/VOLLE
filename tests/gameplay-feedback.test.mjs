@@ -26,7 +26,9 @@ function hitPresentationMethods(globals) {
         _claimHitPresentation: compileGameMethod('_claimHitPresentation', scoped),
         _resolveBodyFxDir: compileGameMethod('_resolveBodyFxDir', scoped),
         _pushKillFeedRow: compileGameMethod('_pushKillFeedRow', scoped),
-        _flashKill() {}
+        _flashKill() {},
+        _spawnHitCosmetics() {},
+        _spectateAfterDeath() {}
     };
 }
 

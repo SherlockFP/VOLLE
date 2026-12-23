@@ -133,3 +133,34 @@ out when somebody leaves, and no broker, WebRTC or TURN is involved.
   to fail on the joining tab:
   `__volle.network._connectHostP2P = () => Promise.reject(Object.assign(new Error('x'), { code: 'p2p_failed' }))`
   (open the page with `?debug`).
+
+## In the match: who decides what
+
+The data channel is reliable but **unordered** (PeerJS default), so packets that
+belong together can swap places. Anything stateful carries a sequence number or the
+round it belongs to.
+
+* **Host decides:** ball, bots, every hit, hazard and zone damage, pickups, score,
+  round state. A guest predicts only its own deflect; it never takes or deals HP.
+* **`vitals`** (host → guests, on change up to 20 Hz, and once a second): `[id, hp,
+  maxHp, shield, alive]` for everyone plus the round clock the closing zone runs on.
+  Hit packets (`playerHit`, with `environment: true` for deaths no ball caused) drive
+  the presentation; vitals keep the numbers true. Older peers ignore the packet.
+* **Latency fairness:** a hit on a remote human waits one measured round trip
+  (capped at 300 ms, `js/net-authority.js`). A deflect that arrives in that time
+  cancels it; so does a pose showing the ball missed them on their own screen.
+  Hazards are judged against the hazard phase at the time of the body's pose.
+* **Guests' stats:** the host runs a remote player with their own class and the mode's
+  HP rules. Runes and ultimates are still local-only for guests.
+* **Host leaves:** peers elect a new host over their mesh. Votes that arrive before a
+  peer has noticed the loss itself are kept and replayed. `Game.takeOverHost` drops
+  the leaver, turns bot pictures back into bots and restarts the ball or countdown.
+  Players on the server relay have no mesh, so a relay-only lobby closes instead.
+
+### Testing it
+
+`tests/helpers/net-match.mjs` plays a real host and real clients (shipped Game,
+Network, Player, Arena, Ball, Bot) in Node, over fake data channels with latency,
+jitter, loss and reordering, in virtual time. `tests/net-match.test.mjs` holds the
+regressions. `match.diff(peer)` lists everything a peer disagrees with the host about;
+start there when something looks out of sync online.
