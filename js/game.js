@@ -1070,6 +1070,8 @@ startGame(skipPreGame = false, matchId = null) {
                 || `match-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
         this.cancelPreGame();
         this._rewardsClaimed = false;
+        this._openSeats = []; // a seat left in the last round is not owed to the next match
+        this._playerLeft = false;
         this._gameplayEndNotified = false;
         this.perfectDeflectChain = { count: 0, lastPerfectAt: null };
         this._remotePerfectChains.clear();
@@ -1448,7 +1450,10 @@ startGame(skipPreGame = false, matchId = null) {
             blue: this.scoreboard.blueScore
         });
         this.activateQueuedPlayers();
-        if (!fromNetwork && (!this.network?.connected || this.network.isHost)) this._applyNextRoundTeams();
+        if (!fromNetwork && (!this.network?.connected || this.network.isHost)) {
+            this._applyNextRoundTeams();
+            this._fillSeats();
+        }
         // Each bot rolls a fresh round tendency (aggressive/defensive/flanker) that
         // biases its existing decision parameters for the whole round — see bot.js
         // rollTendency/TENDENCY_PROFILES. Difficulty stats are untouched.
@@ -1920,8 +1925,10 @@ getSelectableMaps() {
 
     activateQueuedPlayers() {
         if (!this.network?.isHost) return;
+        this._joinedTeams = [];
         this.remotePlayers.forEach(p => {
             if (!activateQueuedEntity(p)) return;
+            this._joinedTeams.push(p.team);
             const stats = this.scoreboard.players.get(p.name);
             if (stats) Object.assign(stats, {
                 team: p.team,
@@ -1988,6 +1995,11 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         this.renderer.scene.remove(p.group);
         this.scoreboard.removePlayer(p.name);
         this.remotePlayers.delete(playerId);
+        if (this.network?.isHost && !p.isBotEntity && !p.queuedForNextRound && this.shouldQueueLateJoin()) {
+            (this._openSeats ??= []).push(p.team);
+            this._playerLeft = true;
+            p.alive = false; // frees the ball (_retargetOrphanBall)
+        }
         // ponytail: clear per-player streak timer on disconnect to avoid leak
         if (this._killStreakTimers.has(playerId)) {
             clearTimeout(this._killStreakTimers.get(playerId));
@@ -2247,7 +2259,8 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
 
     updateMapHazards(dt) {
         if (this.network?.connected && !this.network?.isHost) return;
-        let eliminated = false;
+        let eliminated = this._playerLeft === true; // a leaver may have been the last one of a side
+        this._playerLeft = false;
         for (const player of this.getAllTargets()) {
             if (!player?.alive) continue;
             // hp <= 0: secondary damage (burn DOT, thorns) only lowers HP and discards the
@@ -2422,6 +2435,20 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         return true;
     }
 
+    // Host/solo: a target that died away from the ball (zone, hazard, rocket, burn)
+    // or left the match kept the ball circling its last spot, and with teammates
+    // still alive the round could never end. Hand it to someone who is still in.
+    _retargetOrphanBall() {
+        const lost = this.ball.active ? this.ball.targetPlayer : null;
+        if (!lost || lost.alive !== false || (this.network?.connected && !this.network.isHost)) return false;
+        const alive = this.getAllTargets().filter(p => p.alive);
+        const mates = this._ffa ? alive.filter(p => p !== this.lastDeflector) : alive.filter(p => p.team === lost.team);
+        const pool = mates.length ? mates : alive;
+        if (!pool.length) return false;
+        this.ball.setTarget(pool[Math.floor(Math.random() * pool.length)]);
+        return true;
+    }
+
     getEnemyTargets(team, self = null) {
         if (this._ffa) return this.getAllTargets().filter(p => p !== self && p.alive);
         return this.getAllTargets().filter(p => p !== self && p.alive && p.team !== team);
@@ -2529,20 +2556,23 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         this._hasShotOrigin = true;
     }
 
-    getClosestEnemy(fromPos, team) {
-        const enemies = this.getEnemyTargets(team);
-        if (!enemies.length) return null;
-        // %35 random target (not always closest) so ball doesn't always go behind you
-        if (Math.random() < 0.35) {
-            return enemies[Math.floor(Math.random() * enemies.length)];
-        }
-        let closest = null, minD = Infinity;
-        enemies.forEach(e => {
-            const pos = e.getPosition();
-            const d = fromPos.distanceTo(pos);
-            if (d < minD) { minD = d; closest = e; }
-        });
-        return closest;
+    // Who a bot returns the ball to. Easy bots do not choose. The others lean toward
+    // near enemies but rarely the one their team served last, so nobody is singled
+    // out for standing forward; hard bots also press whoever is low on health.
+    pickBotTarget(bot, fromPos) {
+        const enemies = this.getEnemyTargets(bot.team, bot);
+        if (enemies.length < 2) return enemies[0] || null;
+        const served = this._lastBotTargets ??= {};
+        const weigh = enemy => {
+            if (bot.difficulty === 'easy') return 1;
+            const near = 20 / (10 + fromPos.distanceTo(enemy.getPosition()));
+            const wounded = bot.difficulty === 'hard' ? 2 - Math.max(0, enemy.hp) / (enemy.maxHp || 100) : 1;
+            return near * wounded * (enemy === served[bot.team] ? 0.35 : 1);
+        };
+        const weights = enemies.map(weigh);
+        let roll = Math.random() * weights.reduce((sum, weight) => sum + weight, 0);
+        const index = weights.findIndex(weight => (roll -= weight) < 0);
+        return served[bot.team] = enemies[index < 0 ? enemies.length - 1 : index];
     }
 
     // Aim-directed target: the enemy whose direction best matches where the player
@@ -2914,6 +2944,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
 
     updatePlaying(dt) {
         if (this._openingServe) this._updateOpeningServe(dt);
+        this._retargetOrphanBall();
         this._updateRemoteSkillCooldowns(dt);
         this.scoreboard.updateTimer(dt);
         if ((!this.network?.connected || this.network?.isHost) && this._updateHotPotato(dt)) return;
@@ -3777,7 +3808,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
 
     handleBotDeflection(bot) {
         const pos = bot.getPosition();
-        const nextTarget = this.getClosestEnemy(pos, bot.team);
+        const nextTarget = this.pickBotTarget(bot, pos);
         if (!nextTarget) return;
         this.ball.lastPerfectBy = null; // bots are never graded; clears any stale ✨PERFECT tag (mishit too)
 
@@ -3978,11 +4009,12 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         // Ball can hit anywhere: head, chest, abdomen, legs.
         // Aimed shots fly straight, so check EVERY enemy of the thrower's team in the
         // ball's path — you damage whoever you actually hit, not just an assigned target.
-        // Ghost affix: skip player collision entirely.
+        // Ghost affix: phases through everyone except its assigned target. (It used
+        // to skip every body, so a missed ghost ball circled its target for ever.)
         let hitS = Infinity;
         let hitTarget = null;
         let candidates = null;
-        if (this.ball.active && !this._practiceMode && !this.ball._affixGhost && !this.ball._warmup && this.ball._noHitTimer <= 0) {
+        if (this.ball.active && !this._practiceMode && !this.ball._warmup && this.ball._noHitTimer <= 0) {
             const throwerTeam = this.lastDeflectorTeam;
             // Candidates: enemies of the thrower (or just the assigned target as fallback).
             candidates = this._ffa
@@ -3990,6 +4022,7 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
                 : (throwerTeam
                     ? this.getAllTargets().filter(p => p.team !== throwerTeam)
                     : (ball.targetPlayer ? [ball.targetPlayer] : []));
+            if (ball._affixGhost) candidates = candidates.filter(target => target === ball.targetPlayer);
             // ponytail: actual per-frame displacement (not speed*assumed-dt) — a dt
             // spike (up to the 50ms clamp in main.js) inflates the swept gap just as
             // much as high ball speed does, so measure the real segment length.
@@ -5322,6 +5355,33 @@ addRemotePlayer(playerId, name = 'Player', team, avatarDataUrl = null, peerId = 
         return moves;
     }
 
+    // Host, at round start: a real player who just joined takes over a bot's seat on
+    // their side, and a seat a player left mid-match goes to a bot. Rule sets with a
+    // fixed line-up (competitive, duel) and FFA are left alone.
+    _fillSeats() {
+        const joined = this._joinedTeams || [];
+        const left = this._openSeats || [];
+        this._joinedTeams = [];
+        this._openSeats = [];
+        if ((!joined.length && !left.length) || !this.network?.isHost
+            || this._ffa || this._rallyDuel || this.competitiveRules) return;
+        const lead = team => this.getAllTargets().reduce((sum, p) =>
+            sum + (p === this.player && this.localSpectator ? 0 : p.team === team ? 1 : -1), 0);
+        for (const team of joined) {
+            const bot = lead(team) > 0 ? [...this.bots].reverse().find(b => b.team === team) : null;
+            if (bot) this.removeBotByName(bot.name);
+        }
+        for (const team of left) {
+            if (lead(team) >= 0) continue;
+            const slot = this.getAllTargets().filter(p => p.team === team).length;
+            if (!this.addBot(team)) break;
+            const bot = this.bots.at(-1);
+            bot._spawnIndex = slot;
+            bot.respawn();
+        }
+        this._rebalanceBots();
+    }
+
     // Host / solo, at round start: apply the queued next-round picks.
     _applyNextRoundTeams() {
         let changed = false;
@@ -5419,14 +5479,15 @@ updatePowerUps(dt) {
     }
 
     // Host/offline: bots grab cores they walk over, the nearest non-easy bot
-    // contests each core, and every bot heads in when the pressure zone closes.
+    // of each team contests each core, and every bot heads in when the pressure zone closes.
     _updateBotSeek() {
         const zone = this._zoneInfo;
         for (const bot of this.bots) {
             bot.seekTarget = null;
             if (!bot.alive) continue;
             const p = bot.position;
-            if (zone && isOutsideZone(p.x, p.z, zone.cx, zone.cz, zone.radius - 1.5)) {
+            // Leaves early: the circle closes at more than half a bot's walking speed.
+            if (zone && isOutsideZone(p.x, p.z, zone.cx, zone.cz, zone.radius * 0.8)) {
                 bot.seekTarget = { x: zone.cx, z: zone.cz, urgent: true };
                 continue;
             }
@@ -5440,17 +5501,19 @@ updatePowerUps(dt) {
             this.ui.showMessage?.(t('match.botGrabbed', { name: bot.name, item: pu.type.label }), 1200);
         }
         for (const pu of this.powerUps) {
-            let best = null;
-            let bestDistance = 30;
-            for (const bot of this.bots) {
-                if (!bot.alive || bot.seekTarget || bot.difficulty === 'easy') continue;
-                const distance = Math.hypot(bot.position.x - pu.pos.x, bot.position.z - pu.pos.z);
-                if (distance < bestDistance) {
-                    bestDistance = distance;
-                    best = bot;
+            for (const team of ['red', 'blue']) {
+                let best = null;
+                let bestDistance = 30;
+                for (const bot of this.bots) {
+                    if (!bot.alive || bot.team !== team || bot.seekTarget || bot.difficulty === 'easy') continue;
+                    const distance = Math.hypot(bot.position.x - pu.pos.x, bot.position.z - pu.pos.z);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = bot;
+                    }
                 }
+                if (best) best.seekTarget = { x: pu.pos.x, z: pu.pos.z, urgent: false };
             }
-            if (best) best.seekTarget = { x: pu.pos.x, z: pu.pos.z, urgent: false };
         }
     }
 

@@ -19,6 +19,10 @@ const DISABLE_SPRITES = false;
 const BOT_HIT_DAMAGE = 22;
 const MAX_DEFENSE_SPEED = 10;
 const DEFENSE_DODGE_LATCH_SECONDS = 0.25;
+// A declined ball still circling the bot after this long is a new opportunity.
+// Longer than any normal approach (easy alert window ~1.2 s), so one incoming
+// ball is still decided once; without it a ball that cannot land froze the bot.
+export const DEFENSE_RETRY_SECONDS = 1.6;
 
 // Parkour (js/arena.js buildParkour tags each top 'step' | 'ledge' | 'perch').
 // A bot may climb a step or a ledge — never the perch — with a scripted hop
@@ -43,6 +47,17 @@ export const BOT_PAD_SEEK_SECONDS = 6;
 export const BOT_PAD_ARC_SECONDS = 0.7;
 export const BOT_PAD_HOLD = 2.5;
 const BOT_PAD_RANGE = 24;
+// Off the ball a bot holds a spot of its own (_pickStation): how many spots it
+// compares, how long it lingers there, how fast it turns (rad/s) and how often a
+// missed ball is a swing at the wrong moment instead of a side-step.
+export const BOT_HABITS = Object.freeze({
+    easy:   Object.freeze({ looks: 2, linger: 1.3, turnRate: 5, whiffChance: 0.6 }),
+    medium: Object.freeze({ looks: 4, linger: 0.8, turnRate: 8, whiffChance: 0.35 }),
+    hard:   Object.freeze({ looks: 7, linger: 0.4, turnRate: 13, whiffChance: 0.15 })
+});
+const BOT_WHIFF_LEAD_SECONDS = 0.22; // how early that swing comes
+const BOT_STATION_GAP = 14;        // u: teammates further apart than this count as spread out
+const BOT_STATION_SECONDS = 4;     // give-up time on the walk to one
 const BOT_MOUNTABLE = Object.freeze({ step: true, ledge: true });
 const PK_NONE = 0;  // on the floor
 const PK_ARC = 1;   // scripted mount hop
@@ -168,6 +183,7 @@ export class Bot {
         this.deflectDecay = crack.decay;
         this.defenseTimeFloor = crack.floor;
         this.defenseSqueezeMargin = DEFENSE_SQUEEZE_MARGIN_SECONDS;
+        this.habits = BOT_HABITS[difficulty] || BOT_HABITS.medium;
 
         // Round tendency (rollTendency, called by game.startRound each round) biases
         // reactionTime/windUpTime plus the movement/shot-selection multipliers below.
@@ -474,6 +490,20 @@ export class Bot {
         if (this._defenseDodgeLatch > 0) {
             this._defenseDodgeLatch = Math.max(0, this._defenseDodgeLatch - Math.max(0, dt));
         }
+        if (this._deflectDecided && !this._willDeflect && ball) {
+            this._declinedFor = (this._declinedFor || 0) + dt;
+            if (this._declinedFor >= DEFENSE_RETRY_SECONDS) {
+                this._resetDefenseIntent();
+                this._defenseSeenOutside = true; // it is circling, not closing in: full reaction time
+            } else if (this._whiffPlanned && !this._whiffed
+                && this._defenseDistance <= ball.attackRange + ball.currentSpeed * BOT_WHIFF_LEAD_SECONDS) {
+                // Presentation only: 'dodge' intent never reaches a contact check.
+                this._whiffed = true;
+                this.attacking = true;
+                this.attackTimer = 0.3;
+                this.animator?.play('deflect');
+            }
+        }
         // Spawn grow-in animation (bouncy ease-out)
         if (this.spawnAnim < 1) {
             this.spawnAnim = Math.min(1, this.spawnAnim + dt * 3.5);
@@ -518,11 +548,9 @@ export class Bot {
             toBall.y = 0;
 
             if (ballDist > 0.1) {
-                const angle = Math.atan2(toBall.x, toBall.z);
-                this.group.rotation.y = angle;
+                this._turnToward(Math.atan2(toBall.x, toBall.z), dt);
             }
 
-            const speed = ball.velocity.length();
             const isTargeted = ball.targetPlayer === this;
             const defenseIntent = isTargeted ? this._defenseIntent : 'none';
             this._defenseStrafe = 0;
@@ -553,34 +581,30 @@ export class Bot {
                 toIntercept.y = 0;
                 const interceptDist = toIntercept.length();
 
-                if (isTargeted && speed > 8 && ballDist < 5 && Math.random() < 0.6) {
-                    this._dodgeDir.set(-toBall.z, 0, toBall.x).normalize();
-                    if (Math.random() > 0.5) this._dodgeDir.negate();
-                    this.position.addScaledVector(this._dodgeDir, moveSpeed * 1.8 * dt);
+                if (isTargeted) {
+                    if (interceptDist > 2.5) {
+                        this.position.addScaledVector(toIntercept.normalize(), moveSpeed * 0.85 * this._tendencyApproachMul * dt);
+                    }
+                    if (ballDist > 1.5) {
+                        this._tickStrafe(dt);
+                        this._perpDir.set(-toBall.z, 0, toBall.x).normalize();
+                        const strafeAmount = moveSpeed * 0.4 * dt * this.strafeDir * this._tendencyLateralMul;
+                        this.position.addScaledVector(this._perpDir, strafeAmount);
+                        this._defenseStrafe = this.strafeDir;
+                    }
+                    if (this.seekTarget?.urgent) this._seekPoint(moveSpeed, dt);
+                } else if (this.seekTarget) {
+                    this._seekPoint(moveSpeed, dt);
+                } else if (!this._seekParkour(moveSpeed, dt)) {
+                    this._holdStation(moveSpeed, dt, ball);
                 }
-                if (isTargeted && interceptDist > 2.5) {
-                    this.position.addScaledVector(toIntercept.normalize(), moveSpeed * 0.85 * this._tendencyApproachMul * dt);
-                } else if (!isTargeted && ballDist < 8 && Math.random() < 0.3) {
-                    this.position.addScaledVector(toBall.normalize(), moveSpeed * 0.3 * dt);
-                }
-                if (ballDist > 1.5) {
-                    this._perpDir.set(-toBall.z, 0, toBall.x).normalize();
-                    const strafeAmount = moveSpeed * 0.4 * dt * this.strafeDir * this._tendencyLateralMul;
-                    this.position.addScaledVector(this._perpDir, strafeAmount);
-                    this._defenseStrafe = this.strafeDir;
-                }
-                if (!isTargeted) this._seekParkour(moveSpeed, dt);
-                if (!isTargeted || this.seekTarget?.urgent) this._seekPoint(moveSpeed, dt);
             }
         } else {
-            // No ball — wander with random strafe
-            this.strafeTimer -= dt;
-            if (this.strafeTimer <= 0) {
-                this.strafeDir *= -1;
-                this.strafeTimer = 1.5 + Math.random() * 2.5;
-            }
-            this.position.x += this.strafeDir * moveSpeed * 0.3 * dt;
-            this._seekPoint(moveSpeed, dt);
+            // No ball in play: regroup into a new shape, eyes on the drop.
+            this._defenseStrafe = 0;
+            if (this.seekTarget) this._seekPoint(moveSpeed, dt);
+            else this._holdStation(moveSpeed, dt, null);
+            this._turnToward(Math.atan2(-this.position.x, -this.position.z), dt);
         }
 
         // The scripted mount hop owns the body (the AI step above is dropped); a
@@ -607,16 +631,23 @@ export class Bot {
         const ballZ = ball?.position?.z ?? 0;
         this._walkMinZ = b.minZ + 1.5;
         this._walkMaxZ = b.maxZ - 1.5;
-        if (!this._gameRef?._ffa && this.team === 'red') {
-            // depthBias<0 (aggressive) shifts pushUp toward 0 = more forward pressure allowed.
-            const pushUp = (ballZ < -5 ? -3 : -1) - this._tendencyDepthBias; // push forward when ball is on blue side
-            this._walkMaxZ = Math.min(this._walkMaxZ, pushUp);
-            if (this.position.z > pushUp && !elevated) this.position.z = pushUp;
-        }
-        if (!this._gameRef?._ffa && this.team === 'blue') {
-            const pushUp = (ballZ > 5 ? 3 : 1) + this._tendencyDepthBias;
-            this._walkMinZ = Math.max(this._walkMinZ, pushUp);
-            if (this.position.z < pushUp && !elevated) this.position.z = pushUp;
+        const half = this._gameRef?._ffa ? 0 : this.team === 'red' ? -1 : this.team === 'blue' ? 1 : 0;
+        if (half) {
+            // Depth into the own half: at least 3 while the ball is in it, 1 while it
+            // is not, shifted by the tendency (aggressive < 0 = more forward pressure).
+            // A bot after a mid-court core or the safe zone may go up to the midline.
+            const line = this.seekTarget ? BOT_MIDLINE_MARGIN
+                : (ballZ * half > 5 ? 3 : 1) + this._tendencyDepthBias;
+            const wall = Math.min(line, 1);
+            const before = previousZ * half;
+            if (!elevated) {
+                // Behind a line that just moved back: step back, do not snap onto it.
+                const depth = Math.max(this.position.z * half, wall, Math.min(line, before + moveSpeed * dt));
+                this.position.z = depth * half;
+            }
+            const limit = Math.min(line, Math.max(wall, before));
+            if (half < 0) this._walkMaxZ = Math.min(this._walkMaxZ, -limit);
+            else this._walkMinZ = Math.max(this._walkMinZ, limit);
         }
         // Cross-court rule (js/court-rules.js): an aggressive depth bias may push the
         // line above past z=0 — while crossing is locked the midline is a hard wall.
@@ -669,6 +700,104 @@ export class Bot {
             facts.strafe = this._defenseStrafe;
             this.animator.update(dt, facts);
         }
+    }
+
+    // Turns at a limited rate the short way round: no instant snap when the ball
+    // passes over the bot's head.
+    _turnToward(angle, dt) {
+        const delta = angle - this.group.rotation.y;
+        const wrapped = delta - Math.round(delta / (Math.PI * 2)) * Math.PI * 2;
+        const step = (this.habits?.turnRate ?? 8) * dt;
+        this.group.rotation.y += Math.max(-step, Math.min(step, wrapped));
+    }
+
+    // Without the flip a bot circles the ball one way until it hugs a side wall.
+    _tickStrafe(dt) {
+        this.strafeTimer -= dt;
+        if (this.strafeTimer > 0) return;
+        this.strafeDir *= -1;
+        this.strafeTimer = 0.8 + Math.random() * 1.6;
+    }
+
+    // Off the ball: walk to the station, linger, pick the next one. Its own
+    // smoothed velocity, so starts, stops and turns have weight.
+    _holdStation(moveSpeed, dt, ball) {
+        this._stationTime = (this._stationTime || 0) - dt;
+        if (this._stationTime <= 0) this._pickStation(ball);
+        const position = this.position;
+        const dx = this._stationX - position.x;
+        const dz = this._stationZ - position.z;
+        const distance = Math.hypot(dx, dz);
+        if (distance < 0.6 && !this._stationReached) {
+            this._stationReached = true;
+            this._stationTime = (0.3 + Math.random()) * (this.habits?.linger ?? 0.8);
+        }
+        const pace = this._stationReached ? 0 : moveSpeed * this._stationPace * Math.min(1, distance / 1.5);
+        const blend = 1 - Math.exp(-8 * dt);
+        const inv = distance > 1e-4 ? pace / distance : 0;
+        this._stationVX = (this._stationVX || 0) + (dx * inv - (this._stationVX || 0)) * blend;
+        this._stationVZ = (this._stationVZ || 0) + (dz * inv - (this._stationVZ || 0)) * blend;
+        position.x += this._stationVX * dt;
+        position.z += this._stationVZ * dt;
+        // Lateral share of the walk relative to where the bot looks: drives the strafe pose.
+        const yaw = this.group.rotation.y;
+        const side = this._stationVZ * Math.sin(yaw) - this._stationVX * Math.cos(yaw);
+        this._defenseStrafe = Math.abs(side) > moveSpeed * 0.3 ? Math.sign(side) : 0;
+    }
+
+    // Best of a few random spots: away from teammates, at the depth and width the
+    // round's tendency likes, with cover between it and the ball. More looks =
+    // better positioning, so difficulty shows off the ball too. Runs every few
+    // seconds per bot, not per frame.
+    _pickStation(ball) {
+        const position = this.position;
+        const bounds = this.arena.bounds;
+        const piece = this._pkMode === PK_ON ? this._pkPiece : null;
+        const minX = piece ? piece.x - piece.halfWidth : bounds.minX + 3;
+        const maxX = piece ? piece.x + piece.halfWidth : bounds.maxX - 3;
+        const minZ = piece ? piece.z - piece.halfDepth : this._walkMinZ ?? position.z;
+        const maxZ = piece ? piece.z + piece.halfDepth : this._walkMaxZ ?? position.z;
+        const halfLength = Math.max(1, Math.max(-bounds.minZ, bounds.maxZ));
+        const halfWidth = Math.max(1, bounds.maxX);
+        const wantDepth = 0.45 + (this._tendencyDepthBias || 0) * 0.17;
+        const wantWidth = (this._tendencyLateralMul || 1) > 1.2 ? 0.6 : 0.25;
+        const coverWorth = (this._tendencyDepthBias || 0) > 0 ? 8 : 4;
+        const hazards = this.arena.dynamics?.botPadPlan?.()?.hazards;
+        const mates = this._gameRef?.bots;
+        let best = -Infinity;
+        this._stationX = position.x;
+        this._stationZ = position.z;
+        for (let look = this.habits?.looks ?? 4; look > 0; look--) {
+            const angle = Math.random() * Math.PI * 2;
+            const reach = 4 + Math.random() * 12;
+            const x = Math.max(minX, Math.min(maxX, position.x + Math.sin(angle) * reach));
+            const z = Math.max(minZ, Math.min(maxZ, position.z + Math.cos(angle) * reach));
+            if (!this._canStandAt(x, z)) continue;
+            // Not into or across a hazard, unless the walk is the way out of it.
+            if (hazards?.some(h => segmentTouchesRect(h, x, z, x, z, 1.5)
+                || (segmentTouchesRect(h, position.x, position.z, x, z, 1.5)
+                    && !segmentTouchesRect(h, position.x, position.z, position.x, position.z, 1.5)))) continue;
+            let gap = BOT_STATION_GAP;
+            for (let i = 0; mates && i < mates.length; i++) {
+                const mate = mates[i];
+                if (mate === this || !mate.alive || mate.team !== this.team) continue;
+                gap = Math.min(gap, Math.hypot(mate.position.x - x, mate.position.z - z),
+                    Math.hypot((mate._stationX ?? mate.position.x) - x, (mate._stationZ ?? mate.position.z) - z));
+            }
+            let score = gap - Math.abs(Math.abs(z) / halfLength - wantDepth) * 16
+                - Math.abs(Math.abs(x) / halfWidth - wantWidth) * 8;
+            const bx = (ball?.position.x ?? 0) - x;
+            const bz = (ball?.position.z ?? 0) - z;
+            const away = Math.hypot(bx, bz);
+            if (away > 4 && !this._canStandAt(x + bx / away * 1.8, z + bz / away * 1.8)) score += coverWorth;
+            if (score <= best) continue;
+            best = score;
+            this._stationX = x;
+            this._stationZ = z;
+        }
+        this._stationReached = best === -Infinity; // nowhere to go: look again shortly
+        this._stationTime = this._stationReached ? 0.25 : BOT_STATION_SECONDS;
+        this._stationPace = 0.55 + Math.random() * 0.35;
     }
 
     // Same arena colliders as the player, using the bot's feet-based position.
@@ -821,12 +950,15 @@ export class Bot {
         this._stuckX = NaN;
         this._stuckZ = NaN;
         this._padGoal = null;
+        this._stationTime = 0;
+        this._stationVX = 0;
+        this._stationVZ = 0;
     }
 
     // Why a bot goes (or stays) up: the ball's play is on this piece, or the
     // ball will be high where the bot meets it.
     _parkourReason(piece) {
-        if (!this._interceptFresh || !piece) return false;
+        if (!this._interceptFresh || !piece || this.seekTarget) return false; // a goal down there wins
         const target = this._interceptTarget;
         if (target.y >= BOT_MOUNT_HIGH_BALL) return true;
         return Math.abs(target.x - piece.x) <= piece.halfWidth + BOT_MOUNT_TARGET_MARGIN
@@ -975,7 +1107,7 @@ export class Bot {
         const mode = this._pkMode || PK_NONE;
         const platforms = this.arena.platforms;
         if ((mode !== PK_NONE && mode !== PK_ON) || !platforms?.length || this._defenseIntent !== 'none'
-            || !this._interceptFresh || this._interceptTarget.y < BOT_MOUNT_HIGH_BALL) return;
+            || !this._interceptFresh || this._interceptTarget.y < BOT_MOUNT_HIGH_BALL) return false;
         let best = null;
         let bestEdge = BOT_SEEK_RANGE;
         for (let i = 0; i < platforms.length; i++) {
@@ -985,15 +1117,16 @@ export class Bot {
                 best = platforms[i];
             }
         }
-        if (!best || bestEdge < BOT_MOUNT_EDGE_REACH - 0.2) return;
+        if (!best || bestEdge < BOT_MOUNT_EDGE_REACH - 0.2) return false;
         const position = this.position;
         const dx = Math.max(best.x - best.halfWidth, Math.min(best.x + best.halfWidth, position.x)) - position.x;
         const dz = Math.max(best.z - best.halfDepth, Math.min(best.z + best.halfDepth, position.z)) - position.z;
         const distance = Math.hypot(dx, dz);
-        if (distance < 1e-4) return;
-        const step = moveSpeed * 0.5 * dt;
+        if (distance < 1e-4) return false;
+        const step = moveSpeed * 0.7 * dt;
         position.x += dx / distance * step;
         position.z += dz / distance * step;
+        return true;
     }
 
     // Host-assigned goal (game.js _updateBotSeek): a power-up to contest, or the
@@ -1160,7 +1293,7 @@ export class Bot {
             const arrived = goal.jump
                 ? Math.hypot(goal.x - position.x, goal.z - position.z) < 1.2
                 : insideRect(goal.pad, position.x, position.z);
-            if (!free || goal.time <= 0 || arrived) {
+            if (!free || goal.time <= 0 || arrived || (goal.jump && this.seekTarget?.urgent)) {
                 this._padGoal = null;
                 this._padCooldown = BOT_PAD_COOLDOWN * (0.8 + Math.random() * 0.4);
                 this._detourTime = 0;
@@ -1192,6 +1325,7 @@ export class Bot {
                 return;
             }
         }
+        if (this.seekTarget?.urgent) return;
         // Jump pads: when the ball will be high, or now and then to change angle.
         if (!(this._interceptFresh && this._interceptTarget.y >= BOT_MOUNT_HIGH_BALL) && Math.random() > 0.35) return;
         let best = null;
@@ -1242,6 +1376,7 @@ export class Bot {
         this._stuckTime += dt;
         if (this._stuckTime < BOT_STUCK_SECONDS) return;
         this._stuckTime = 0;
+        this._stationTime = 0; // that spot is not reachable from here
         this.stuckEpisodes = (this.stuckEpisodes || 0) + 1;
         this._obstacleSide = -(this._obstacleSide || this.strafeDir || 1);
         this._beginDetour(Math.min(moveSpeed * 0.85, Math.max(wanted / dt, moveSpeed * 0.3)));
@@ -1314,12 +1449,16 @@ export class Bot {
         this._defenseBracePlayed = false;
         this._defenseTimeScale = 1;
         this._defenseSeenOutside = false;
+        this._declinedFor = 0;
+        this._whiffPlanned = false;
+        this._whiffed = false;
     }
 
     // Called before update() so movement can react to a stable defense decision
     // on the very first alert frame. It is also safe to call from tryDeflect().
     observeDefenseIntent(ball, rng = Math.random) {
-        if (!this.alive || this.attacking || this.attackTimer > 0 || !ball?.active || ball.targetPlayer !== this) {
+        if (!this.alive || (!this._whiffed && (this.attacking || this.attackTimer > 0))
+            || !ball?.active || ball.targetPlayer !== this) {
             this._resetDefenseIntent();
             return 'none';
         }
@@ -1386,6 +1525,11 @@ export class Bot {
                 this._defenseDodgeSign = rng() < 0.5 ? -1 : 1;
                 this._defenseDodgeLatch = DEFENSE_DODGE_LATCH_SECONDS;
                 this._defenseIntent = this._defenseDodgeSign < 0 ? 'dodge-left' : 'dodge-right';
+                // The other human way to miss: stand and swing too early.
+                if (Math.random() < (this.habits?.whiffChance ?? 0)) {
+                    this._whiffPlanned = true;
+                    this._defenseDodgeLatch = 0;
+                }
             }
         }
         return this._defenseIntent;
@@ -1505,9 +1649,10 @@ export class Bot {
     }
 
     respawn() {
-        const spawn = this.arena.getPlayerSpawn(this.team);
+        // Own slot in the team's spawn row (Game.startGame), not all on one point.
+        const spawn = this.arena.getPlayerSpawn(this.team, this._spawnIndex);
         this.position.copy(spawn);
-        this.position.x += (Math.random() - 0.5) * 8;
+        this.position.x += (Math.random() - 0.5) * 3;
         this.velocity.set(0, 0, 0);
         this.attacking = false;
         this.attackTimer = 0;

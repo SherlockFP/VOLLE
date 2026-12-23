@@ -171,7 +171,7 @@ test('lobby wiring: entering LOBBY settles teams; host applies lobby requests in
 });
 
 test('Game wiring: round start applies picks (host/solo), roster carries nextRoundTeam, menu closes after the match', () => {
-    assert.match(extractGameMethod('startRound'), /this\.activateQueuedPlayers\(\);\s+if \(!fromNetwork && \(!this\.network\?\.connected \|\| this\.network\.isHost\)\) this\._applyNextRoundTeams\(\);/);
+    assert.match(extractGameMethod('startRound'), /this\.activateQueuedPlayers\(\);\s+if \(!fromNetwork && \(!this\.network\?\.connected \|\| this\.network\.isHost\)\) \{\s*this\._applyNextRoundTeams\(\);\s*this\._fillSeats\(\);/);
     assert.match(extractGameMethod('getPlayerList'), /nextRoundTeam: isTeam\(this\.player\.nextRoundTeam\)/);
     assert.match(extractGameMethod('applyLobbyState'), /this\.player\.nextRoundTeam = isTeam\(pl\.nextRoundTeam\)/);
     assert.match(extractGameMethod('startRoundFromNetwork'), /if \(movedTeam && !this\.localSpectator\) \{\s+this\.player\.respawn\(\);/);
