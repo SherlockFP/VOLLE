@@ -116,7 +116,8 @@ test('Volleyball disables and inerts party follow while Dodgeball restores it', 
         canPlayLocalSport: id => id === 'volleyball',
         SPORT_IDS: { VOLLEYBALL: 'volleyball' },
         t,
-        localizedName
+        localizedName,
+        getLanguage: () => 'en'
     });
     const app = { _selectedSportId: 'volleyball' };
 

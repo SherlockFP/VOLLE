@@ -21,6 +21,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { Network, pruneIdentityClaims, isSafeTargetId } from '../js/network.js';
 import { filterLobbies } from '../js/lobby-browser.js';
+import { t } from '../js/i18n.js';
 
 const require = createRequire(import.meta.url);
 const { normalizeLobbyRecord, pruneLobbies, lobbies, LOBBY_TTL } = require('../server.js');
@@ -295,6 +296,7 @@ test('_lobbyApi passes real data through untouched on success and never warns', 
 test('_refreshLobbyList shows "service unreachable" for an API failure, distinct from a genuinely empty board', async () => {
     const messages = [];
     const globals = {
+        t,
         canHostSport: () => true,
         document: {
             getElementById: id => (id === 'mp-lobby-list' ? {} : null)
@@ -317,5 +319,5 @@ test('_refreshLobbyList shows "service unreachable" for an API failure, distinct
     };
     await refresh.call(emptyApp);
     assert.doesNotMatch(messages[1], /unreachable/i);
-    assert.match(messages[1], /no open lobbies/i);
+    assert.match(messages[1], /Tap Find Match/);
 });

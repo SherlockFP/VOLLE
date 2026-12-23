@@ -106,7 +106,7 @@ test('host flow awaits initial registration and falls back to a local lobby on f
     const source = extractAppMethod('_doHostGame');
     const registration = source.indexOf('const registered = await this._registerLobby(');
     const success = source.indexOf("t('toast.lobbyCreated'");
-    assert.match(en.toast.lobbyCreated, /Lobby created! Code:/);
+    assert.match(en.toast.lobbyCreated, /Room open · code \{code\}/);
     assert.ok(registration >= 0 && registration < success);
     assert.match(source.slice(registration, success), /if \(!registered\) \{\s*this\._openLocalLobbyFallback\(this\._lastLobbyApiStatus === 401 \? 'toast\.lobbySessionExpired' : 'toast\.lobbyLocalFallback'\);\s*return true;/);
     // Guests host online with a guest lobby session; only ranked is account-only.

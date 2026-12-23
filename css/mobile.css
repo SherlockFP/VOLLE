@@ -201,6 +201,35 @@
     #multiplayer-menu .mp-lobby-filters { margin-bottom: 8px; padding: 8px; gap: 6px; }
     #multiplayer-menu .mp-lobby-filters :is(select, input) { min-height: 40px; }
     #multiplayer-menu .mp-host-strip { margin-top: 8px; padding: 8px; }
+
+    /* Room rows: name + details, then watch / join, always inside the column. */
+    #multiplayer-menu .mp-lobby-card { flex-wrap: nowrap; align-items: center; min-height: 60px; padding: 8px 10px; gap: 8px; }
+    #multiplayer-menu .mp-lobby-card :is(.lobby-icon, .lobby-sport-badge, .lobby-age) { display: none; }
+    #multiplayer-menu .mp-lobby-card .lobby-info { min-width: 0; }
+    #multiplayer-menu .mp-lobby-card :is(.lobby-name, .lobby-meta) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    #multiplayer-menu .mp-lobby-card .btn { flex: none; width: auto; min-height: 44px; margin: 0; }
+    #multiplayer-menu .mp-lobby-card .btn-spectate { min-width: 44px; padding: 0 8px; }
+    #multiplayer-menu .mp-lobby-card .btn-join { min-width: 84px; padding: 0 12px; }
+    /* Nothing to filter yet: give the space to the message and its buttons. */
+    #multiplayer-menu .mp-lobby-filters:has(~ :is([data-lobby-state="empty"], [data-lobby-state="loading"], [data-lobby-state="error"])) { display: none; }
+    #multiplayer-menu .mp-lobby-empty { padding: 12px; }
+
+    /* Join by code: every field and button on one screen above the keyboard. */
+    #join-menu .panel {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        width: min(720px, 94vw);
+        max-width: none;
+        max-height: 100dvh;
+        padding: 14px 18px;
+        overflow-y: auto;
+    }
+    #join-menu :is(h1, #join-code-input) { grid-column: 1 / -1; }
+    #join-menu h1 { margin: 0; font-size: 1.4rem; }
+    #join-menu h2 { display: none; }
+    #join-menu :is(.input, .btn) { width: 100%; min-height: 48px; margin: 0; }
+    #join-menu #join-pass-input { grid-column: span 2; }
 }
 
 /* ============================================================================

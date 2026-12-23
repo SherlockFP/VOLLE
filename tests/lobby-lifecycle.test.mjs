@@ -167,9 +167,19 @@ test('migrated host re-registers the lobby and arms a keep-alive handoff', () =>
     };
     const install = compileAppMethod('_installMigratedHostHandlers', globals);
     const registered = [];
+    const oldBot = { name: 'Bot-1', team: 'blue', isBotEntity: true };
     const app = {
-        network: { connected: true, isHost: true, connections: new Map() },
-        game: { mode: { name: 'Classic' } },
+        network: { connected: true, isHost: true, connections: new Map(), playerConnections: new Map([['friend', {}]]) },
+        game: {
+            mode: { name: 'Classic' },
+            bots: [],
+            ball: { targetPlayer: oldBot },
+            remotePlayers: new Map([['old-host', { name: 'Host' }], ['friend', { name: 'Friend' }], ['bot:Bot-1', oldBot]]),
+            removeRemotePlayer(id) { this.remotePlayers.delete(id); },
+            addBot(team, { name }) { this.bots.push({ name, team }); }
+        },
+        broadcasts: 0,
+        broadcastLobbyState() { this.broadcasts++; },
         arena: { config: { name: 'Beach Arena' } },
         _lobbyName: 'Migrated Lobby',
         _lobbyCode: null,
@@ -179,6 +189,10 @@ test('migrated host re-registers the lobby and arms a keep-alive handoff', () =>
 
     install.call(app, 'new-host-room-code');
 
+    assert.deepEqual([...app.game.remotePlayers.keys()], ['friend'], 'the departed host is no ghost player');
+    assert.deepEqual(app.game.bots, [{ name: 'Bot-1', team: 'blue' }], 'stand-in bots become real ones on the new host');
+    assert.equal(app.game.ball.targetPlayer, app.game.bots[0], 'the ball keeps chasing the same bot');
+    assert.equal(app.broadcasts, 1);
     assert.equal(app._lobbyCode, 'new-host-room-code');
     assert.equal(registered.length, 1, 'new host registers its own lobby record immediately');
     assert.equal(registered[0][0], 'new-host-room-code');

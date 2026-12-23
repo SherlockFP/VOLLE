@@ -3,6 +3,43 @@ const count = (value, fallback) => Math.max(0, Number.isFinite(Number(value)) ? 
 const sportId = lobby => text(lobby?.sportId).toLowerCase() || 'dodgeball';
 export const LOBBY_STALE_MS = 90000;
 
+// Room codes: a PeerJS id is the room's real address, so rooms use a short id
+// people can read out and type on a phone. The prefix keeps us apart from other
+// games on the shared broker and is never shown. No 0/O, 1/I/L lookalikes.
+const ROOM_PREFIX = 'volle-';
+const ROOM_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const ROOM_CODE = /^[A-Z0-9]{6}$/i;
+
+export function createRoomId() {
+    const bytes = globalThis.crypto.getRandomValues(new Uint32Array(6));
+    return ROOM_PREFIX + Array.from(bytes, n => ROOM_ALPHABET[n % ROOM_ALPHABET.length]).join('');
+}
+
+// Room id -> what players see. Ids without our prefix pass through unchanged.
+export function displayRoomCode(roomId) {
+    const id = text(roomId);
+    return id.startsWith(ROOM_PREFIX) ? id.slice(ROOM_PREFIX.length) : id;
+}
+
+// Typed code, pasted invite link or full id -> room id ('' when empty).
+export function parseRoomCode(value) {
+    let code = text(value);
+    const link = /[?&]join=([^&#\s]+)/.exec(code);
+    if (link) {
+        try { code = decodeURIComponent(link[1]).trim(); } catch { return ''; }
+    }
+    const short = (code.toLowerCase().startsWith(ROOM_PREFIX) ? code.slice(ROOM_PREFIX.length) : code).replace(/[\s-]/g, '');
+    return ROOM_CODE.test(short) ? ROOM_PREFIX + short.toUpperCase() : code;
+}
+
+export function inviteUrl(roomId, base = globalThis.location?.href) {
+    const url = new URL(base);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('join', displayRoomCode(roomId));
+    return url.href;
+}
+
 export function isLobbyFresh(lobby, now = Date.now(), maxAgeMs = LOBBY_STALE_MS) {
     const seen = Number(lobby?.lastSeen ?? lobby?.updatedAt);
     const current = Number.isFinite(Number(now)) ? Number(now) : Date.now();
@@ -46,13 +83,16 @@ export function lobbyOpenSlots(lobby) {
     return Math.max(0, maxPlayers - players);
 }
 
+const AGE_EN = { now: () => 'just now', seconds: n => `${n}s ago`, minutes: n => `${n}m ago` };
+
 // Formats a lobby's last-seen timestamp as a short relative age for the browser list.
-export function formatLobbyAge(timestamp, now = Date.now()) {
+// label(key, n) supplies the localized text; keys: now, seconds, minutes.
+export function formatLobbyAge(timestamp, now = Date.now(), label = (key, n) => AGE_EN[key](n)) {
     const seen = count(timestamp, now);
     const seconds = Math.max(0, Math.floor((now - seen) / 1000));
-    if (seconds < 5) return 'just now';
-    if (seconds < 60) return `${seconds}s ago`;
-    return `${Math.floor(seconds / 60)}m ago`;
+    if (seconds < 5) return label('now', 0);
+    if (seconds < 60) return label('seconds', seconds);
+    return label('minutes', Math.floor(seconds / 60));
 }
 
 export function pickQuickLobby(lobbies, filters = {}) {

@@ -134,6 +134,25 @@ export class RelayConnection extends Emitter {
     }
 }
 
+// Stands in for a PeerJS Peer when the signalling broker cannot be reached: it
+// can dial nobody (every connect reports peer-unavailable, like a missing peer),
+// so hosting and joining continue over the server relay.
+export class OfflinePeer extends Emitter {
+    constructor(id) {
+        super();
+        this.id = id;
+    }
+
+    connect(peer, { metadata = {} } = {}) {
+        const error = Object.assign(new Error(`Could not connect to peer ${peer}`), { type: 'peer-unavailable', peer });
+        setTimeout(() => this.emit('error', error), 0);
+        return new RelayConnection({ peer, metadata, sendFrame: () => {} });
+    }
+
+    reconnect() {}
+    destroy() { this.emit('close'); }
+}
+
 function errorWithCode(message, code) {
     const error = new Error(message);
     error.code = code;

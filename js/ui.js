@@ -27,6 +27,7 @@ import { createCaseReveal3D } from './case-reveal-3d.js';
 import { selectMvp } from './mvp-select.js';
 import { createMvpShowcaseStage } from './mvp-showcase.js';
 import { localizedName, setText, t } from './i18n.js';
+import { displayRoomCode } from './lobby-browser.js';
 import { autoAssignTeam, effectiveTeam, isTeam as isTeamId, teamCounts } from './team-switch.js';
 import { awaitGemCredit, buildGemShop, gemShopView, readPurchaseReturn, rememberGemsBeforeCheckout, stripPurchaseParams, takeGemsBeforeCheckout } from './gem-shop.js';
 import { formatCountdown, nextRotationAt, pickStorefrontHeroes, rarityRank } from './shop-storefront.js';
@@ -144,6 +145,7 @@ export function characterDesc(character) {
 
 export class UI {
     constructor() {
+        this.readyPlayers = new Set(); // names, lobby READY button
         this.screens = {
             mainMenu: document.getElementById('main-menu'),
             lobby: document.getElementById('lobby-screen'),
@@ -2154,12 +2156,13 @@ export class UI {
                 : '';
             const hostBadge = p.isHost ? '<span class="cs-badge cs-badge-host">HOST</span>' : '';
             const botBadge = p.isBot ? '<span class="cs-badge cs-badge-bot">BOT</span>' : '';
+            const readyBadge = this.readyPlayers.has(p.name) && !p.isBot ? `<span class="cs-badge cs-badge-ready">${this.escapeHTML(t('lobby.readyBadge'))}</span>` : '';
             const pingHtml = p.ping != null ? `<span class="cs-badge-ping">${Math.round(p.ping)}ms</span>` : '';
             card.innerHTML = `
                 <div class="cs-player-avatar">${avatarHTML}</div>
                 <div class="cs-player-info">
                     <div class="cs-player-name${p.isYou ? ' you' : ''}${p.isBot ? ' bot' : ''}">${this.escapeHTML(p.name)}</div>
-                    <div class="cs-player-sub" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">${hostBadge}${botBadge}${pingHtml}</div>
+                    <div class="cs-player-sub" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">${hostBadge}${botBadge}${readyBadge}${pingHtml}</div>
                 </div>
                 ${kickBtn}
             `;
@@ -2173,11 +2176,24 @@ export class UI {
         const botCount = players.filter(p => p.isBot).length;
         const bc = document.getElementById('cs-bot-count');
         if (bc) setText(bc, 'lobby.botCount', { n: botCount });
+        // Host: how many of the friends who joined pressed READY.
+        const guests = isHost ? players.filter(p => !p.isBot && !p.isYou) : [];
+        const start = document.querySelector('#btn-start-game span');
+        if (start) setText(start, guests.length ? 'lobby.startReady' : 'lobby.startGame', {
+            ready: guests.filter(p => this.readyPlayers.has(p.name)).length,
+            total: guests.length
+        });
+    }
+
+    setPlayerReady(name, ready) {
+        if (ready) this.readyPlayers.add(name);
+        else this.readyPlayers.delete(name);
     }
 
     setRoomCode(code) {
         const el = document.getElementById('room-code');
-        if (el) el.textContent = code;
+        if (el) el.textContent = displayRoomCode(code);
+        document.getElementById('lobby-screen')?.classList.toggle('lobby-online', Boolean(code) && code !== 'LOCAL');
         const status = document.getElementById('lobby-network-status');
         if (status) {
             setText(status, !code || code === 'LOCAL' ? 'lobby.localVsBots' : 'lobby.p2pRoom');

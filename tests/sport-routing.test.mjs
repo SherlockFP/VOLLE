@@ -53,7 +53,7 @@ test('server allowlists sport routes and retains legacy Dodgeball compatibility'
     assert.equal(normalizeLobbySportPayload({ sportId: 'dodgeball', mapId: 'minecraft' }).mapId, 'stonecut_quarry');
 });
 
-test('Quick Play routes through sport selection and feature-gates Volleyball hosting', async () => {
+test('Quick Play opens Dodgeball, keeps sport selection reachable and feature-gates Volleyball hosting', async () => {
     const [html, main, server, css] = await Promise.all([
         readFile(new URL('../index.html', import.meta.url), 'utf8'),
         readFile(new URL('../js/main.js', import.meta.url), 'utf8'),
@@ -70,7 +70,8 @@ test('Quick Play routes through sport selection and feature-gates Volleyball hos
         'native button DOM order must be Dodgeball, Volleyball, then Back for Tab/Enter/Space');
     assert.match(html, /class="mp-layout hidden" inert aria-hidden="true"/);
     assert.match(html, /id="cs-lobby-sport"/);
-    assert.match(main, /this\._showSportSelect\(\);/);
+    assert.match(main, /_openMultiplayerForSport\(SPORT_IDS\.DODGEBALL\)/, 'Play goes straight to the only online sport');
+    assert.match(main, /bind\('btn-change-sport', \(\) => this\._showSportSelect\(\)\)/, 'sport selection stays one tap away');
     assert.match(main, /if \(stage\) stage\.inert = false/);
     assert.match(main, /if \(browser\) browser\.inert = true/);
     assert.match(main, /stage\?\.focus\(\{ preventScroll: true \}\)/,

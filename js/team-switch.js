@@ -71,6 +71,15 @@ export function botRebalanceMoves(roster = []) {
     return moves;
 }
 
+// Side for a human joining the room: the one with fewer humans, so friends meet
+// across the net and a bot's seat is there to take; a tie goes to the side with
+// fewer players in total.
+export function joinTeam(roster = []) {
+    const humans = teamCounts(roster.filter(entry => !entry.isBot));
+    const counts = humans.red === humans.blue ? teamCounts(roster) : humans;
+    return counts.red <= counts.blue ? 'red' : 'blue';
+}
+
 // Auto-assign: the smaller side without you; a tie keeps your current team.
 export function autoAssignTeam(roster = [], selfName, currentTeam) {
     const others = roster.filter(entry => entry.name !== selfName);

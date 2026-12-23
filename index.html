@@ -200,6 +200,16 @@
             <button id="ranked-queue-cancel" class="btn btn-secondary" data-i18n="common.cancel">Cancel</button>
         </div>
     </div>
+    <!-- Joining / hosting: progress, failure reason, lobby password (js/main.js _showNetDialog) -->
+    <div id="net-dialog" class="command-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="net-dialog-title" aria-describedby="net-dialog-text">
+        <div class="command-card queue-card net-dialog-card">
+            <h2 id="net-dialog-title"></h2>
+            <p id="net-dialog-text" aria-live="polite"></p>
+            <div id="net-dialog-pulse" class="queue-pulse hidden"><i></i><i></i><i></i></div>
+            <input id="net-dialog-password" class="input hidden" type="text" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Lobby password" placeholder="Lobby password" data-i18n-attr="aria-label:auth.password;placeholder:auth.password">
+            <div id="net-dialog-actions" class="net-dialog-actions"></div>
+        </div>
+    </div>
     <div id="draft-overlay" class="command-overlay hidden" role="dialog" aria-modal="true">
         <div class="command-card draft-card">
             <header><div><span class="shell-kicker" data-i18n="draft.kicker">COMPETITIVE DRAFT</span><h2 data-i18n="draft.title">Choose team and class</h2></div><small data-i18n="draft.oneChange">One class change each round</small></header>
@@ -585,7 +595,7 @@
                     <button id="btn-mp-refresh" class="btn btn-small" type="button" aria-label="Refresh lobby list" data-i18n-attr="aria-label:mp.refreshList"><svg class="ui-icon" aria-hidden="true"><use href="#i-refresh"></use></svg></button>
                 </div>
                 <div class="mp-lobby-filters" aria-label="Lobby filters" data-i18n-attr="aria-label:mp.filters">
-                    <label data-i18n="mp.mode">Mode <select id="mp-lobby-mode-filter"><option value="all">All modes</option></select></label>
+                    <label data-i18n="mp.mode">Mode <select id="mp-lobby-mode-filter"><option value="all" data-i18n="mp.all">All</option></select></label>
                     <label data-i18n="mp.map">Map <input id="mp-lobby-map-filter" type="search" maxlength="40" placeholder="Any map" data-i18n-attr="placeholder:mp.anyMap"></label>
                     <label data-i18n="mp.queue">Queue <select id="mp-lobby-queue-filter"><option value="all" data-i18n="mp.all">All</option><option value="casual" data-i18n="mp.casual">Casual</option><option value="ranked" data-i18n="menu.ranked">Ranked</option></select></label>
                     <label class="mp-lobby-open" data-i18n="mp.openSlots"><input id="mp-lobby-open-filter" type="checkbox" checked> Open slots</label>
@@ -593,12 +603,11 @@
                 <div class="mp-lobby-list" id="mp-lobby-list" data-lobby-state="loading" aria-live="polite" aria-busy="true">
                     <div class="mp-lobby-empty" data-empty-kind="loading">
                         <span class="mp-lobby-empty-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-globe"></use></svg></span>
-                        <span class="shell-kicker">LIVE DIRECTORY</span>
-                        <h3>Finding public rooms</h3>
-                        <p>Checking the public P2P board. You can still open your own arena while it refreshes.</p>
-                        <p class="mp-lobby-empty-code">Have a room code? <button class="mp-lobby-empty-join" type="button" data-i18n="mp.joinByCode">Join by Code</button></p>
-                        <button class="btn btn-primary btn-small mp-lobby-empty-cta" type="button">Host a game</button>
-                        <small><i></i> Public rooms refresh automatically</small>
+                        <h3 data-i18n="mp.finding">Finding public rooms</h3>
+                        <p data-i18n="mp.findingCopy">You can host or start a match while the list loads.</p>
+                        <p class="mp-lobby-empty-code"><span data-i18n="mp.haveCode">Have a room code?</span> <button class="mp-lobby-empty-join" type="button" data-i18n="mp.joinByCode">Join by Code</button></p>
+                        <button class="btn btn-primary btn-small mp-lobby-empty-cta" type="button" data-i18n="mp.hostGame">Host a Game</button>
+                        <small><i></i> <span data-i18n="mp.autoRefresh">Public rooms refresh automatically</span></small>
                     </div>
                 </div>
                 <div class="mp-host-strip"><button id="btn-mp-host-strip" class="btn btn-primary" type="button" data-i18n="mp.hostGame"><svg class="ui-icon" aria-hidden="true"><use href="#i-plus"></use></svg>Host a Game</button><span data-i18n="mp.hostCopy">Create a global P2P lobby and invite friends with its room code.</span></div>
@@ -612,8 +621,8 @@
             <h1 data-i18n="join.title">🔗 Join Game</h1>
             <h2 data-i18n="join.enterCode">Enter Room Code</h2>
 
-            <input type="text" id="join-name-input" class="input" placeholder="Your name..." value="Player" maxlength="16" data-i18n-attr="placeholder:join.yourName">
-            <input type="text" id="join-code-input" class="input" placeholder="Paste room code here..." style="font-family: monospace; letter-spacing: 2px;" data-i18n-attr="placeholder:join.pasteCode">
+            <input type="text" id="join-code-input" class="input" placeholder="Room code or invite link" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" data-i18n-attr="placeholder:join.pasteCode;aria-label:join.enterCode">
+            <input type="text" id="join-name-input" class="input" placeholder="Your name..." value="Player" maxlength="16" data-i18n-attr="placeholder:join.yourName;aria-label:join.yourName">
             <input type="password" id="join-pass-input" class="input" placeholder="Lobby password (if any)..." maxlength="32" data-i18n-attr="placeholder:join.password">
 
             <button id="btn-join-connect" class="btn btn-primary" data-i18n="join.connect">Connect</button>
@@ -627,7 +636,7 @@
     <div id="lobby-screen" class="screen hidden">
         <!-- Top bar -->
         <div class="cs-topbar">
-            <div class="cs-roomcode" data-i18n="lobby.room"><img class="brand-mark brand-mark-room" src="assets/generated/volle-logo-256.webp" alt=""> Room: <span id="room-code">LOCAL</span></div>
+            <div class="cs-roomcode" data-i18n="lobby.room"><img class="brand-mark brand-mark-room" src="assets/generated/volle-logo-256.webp" alt=""> Room: <span id="room-code" role="button" tabindex="0" title="Copy room code" data-i18n-attr="title:lobby.copyCode">LOCAL</span></div>
             <div class="cs-lobby-name">
                 <input id="lobby-name-input" class="cs-lobby-name-input" type="text" maxlength="32" placeholder="Lobby Name" value="Lobby" spellcheck="false" data-i18n-attr="placeholder:lobby.namePlaceholder">
             </div>
@@ -741,7 +750,9 @@
             </div>
             <button id="btn-start-game" class="cs-btn-start"><svg class="ui-icon" aria-hidden="true"><use href="#i-play"></use></svg><span data-i18n="lobby.startGame">START GAME</span></button>
             <div class="cs-bottom-right">
-                <button id="btn-party-ready" class="cs-btn-ready" type="button" aria-pressed="false" data-i18n="lobby.ready">READY</button>
+                <span class="lobby-waiting-host" data-i18n="lobby.waitingHost">The host starts the match</span>
+                <button id="btn-party-ready" class="cs-btn-ready" type="button" aria-pressed="false" data-i18n="lobby.ready">I'M READY</button>
+                <button id="btn-lobby-invite" class="cs-btn-ready cs-btn-invite" type="button" data-i18n="lobby.invite"><svg class="ui-icon" aria-hidden="true"><use href="#i-user-plus"></use></svg>INVITE</button>
                 <span class="cs-bot-count" id="cs-bot-count">Bots: 4</span>
             </div>
         </div>
