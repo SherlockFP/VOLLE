@@ -38,9 +38,9 @@ select:disabled,
 #unified-settings .settings-row-scale output { color: var(--ui-text); background: var(--ui-surface-2); }
 #unified-settings .crosshair-preview-card { color: var(--ui-text); background: var(--ui-surface-2); border-color: var(--ui-border); }
 #unified-settings .crosshair-preview-card small { color: var(--ui-muted); }
-#scoreboard-overlay { position: fixed; inset: 0; transform: none; width: auto; min-width: 0; max-width: none; padding: clamp(12px, 5vw, 70px); display: grid; place-items: center; overflow: hidden; color: var(--ui-text); background: rgba(13, 55, 80, 0.52); backdrop-filter: blur(12px); }
+#scoreboard-overlay { position: fixed; inset: 0; transform: none; width: auto; min-width: 0; max-width: none; padding: clamp(12px, 5vw, 70px); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow: hidden; color: var(--ui-text); background: rgba(13, 55, 80, 0.52); backdrop-filter: blur(12px); }
 #scoreboard-overlay.hidden { display: none; }
-.scoreboard-shell { width: min(900px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: clamp(16px, 3vw, 28px); overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; color: var(--ui-text); background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 26px; box-shadow: 0 30px 70px rgba(8, 41, 61, 0.3); }
+.scoreboard-shell { width: 100%; max-width: 900px; max-height: calc(100dvh - 24px); padding: clamp(16px, 3vw, 28px); overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; color: var(--ui-text); background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 26px; box-shadow: 0 30px 70px rgba(8, 41, 61, 0.3); }
 #scoreboard-overlay .scoreboard-header h3 { color: var(--ui-text); }
 #scoreboard-overlay #scoreboard-ping { color: var(--ui-muted); background: var(--ui-surface-2); }
 #scoreboard-overlay #scoreboard-ping b { color: var(--ui-text); }
@@ -58,7 +58,7 @@ select:disabled,
   .settings-scroll { padding: 12px; }
   .settings-section { padding: 14px; }
 }
-@media (max-width: 640px) {
+@media (max-width: 640px), (max-height: 500px) {
   #scoreboard-overlay { padding: 8px; }
   .scoreboard-shell { max-height: calc(100dvh - 16px); padding: 14px; border-radius: 20px; }
 }

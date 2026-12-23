@@ -26,7 +26,7 @@ import * as ItemThumbnails from './item-thumbnails.js';
 import { createCaseReveal3D } from './case-reveal-3d.js';
 import { selectMvp } from './mvp-select.js';
 import { createMvpShowcaseStage } from './mvp-showcase.js';
-import { localizedName, setText, t } from './i18n.js';
+import { getLanguage, localizedName, setText, t } from './i18n.js';
 import { autoAssignTeam, effectiveTeam, isTeam as isTeamId, teamCounts } from './team-switch.js';
 import { awaitGemCredit, buildGemShop, gemShopView, readPurchaseReturn, rememberGemsBeforeCheckout, stripPurchaseParams, takeGemsBeforeCheckout } from './gem-shop.js';
 import { formatCountdown, nextRotationAt, pickStorefrontHeroes, rarityRank } from './shop-storefront.js';
@@ -87,11 +87,15 @@ export function formatThreatEta(seconds) {
 // (it cluttered the crosshair); the ETA label, edge glow, arrow and threat
 // audio remain the incoming-ball cues.
 const THREAT_DIRECTIONS = ['front', 'left', 'right', 'rear'];
-const THREAT_DIRECTION_LABELS = ['FRONT', 'LEFT', 'RIGHT', 'BEHIND'];
 // OVERDRIVE banner lifetime. The ratio that switches it (and the chip) to MAX
 // is OVERDRIVE_MAX_RATIO, imported from combat-fx.js (the one definition
 // shared with game.js's own OVERDRIVE presentation).
 export const OVERDRIVE_BANNER_MS = 1200;
+
+// "INCOMING 140 MS · LEFT" in the current language; etaText '' drops the time.
+export function threatLabel(direction, etaText = '') {
+    return `${t('hud.incoming')}${etaText && ` ${etaText}`} · ${t(`hud.dir.${direction}`)}`;
+}
 
 export function getBallThreat(isTarget, ballSpeed, distance, direction = 'front', perfectWindow = false, contactEta = null) {
     if (!isTarget) return {
@@ -113,7 +117,6 @@ export function getBallThreat(isTarget, ballSpeed, distance, direction = 'front'
     const safeDirection = direction === 'left' || direction === 'right' || direction === 'rear'
         ? direction
         : 'front';
-    const directionLabel = safeDirection === 'rear' ? 'BEHIND' : safeDirection.toUpperCase();
     // G4: the label reads the predicted G1 contact when the game supplies it;
     // the level keeps the centre-distance ETA.
     const labelEta = Number.isFinite(contactEta) ? contactEta : eta;
@@ -123,9 +126,7 @@ export function getBallThreat(isTarget, ballSpeed, distance, direction = 'front'
         eta,
         direction: safeDirection,
         perfectWindow: perfectWindow === true,
-        label: Number.isFinite(labelEta)
-            ? `INCOMING ${formatThreatEta(labelEta)} · ${directionLabel}`
-            : `INCOMING · ${directionLabel}`
+        label: threatLabel(safeDirection, formatThreatEta(labelEta))
     };
 }
 
@@ -337,6 +338,25 @@ export class UI {
 
     hideHUD() { document.body.classList.remove('match-ui-active'); if (this.screens.hud) this.screens.hud.classList.add('hidden'); }
 
+    setHudScores(redScore, blueScore) {
+        // updateHUD runs every frame, so the score digits are written only when the
+        // value actually changes. That skips ~99% of the DOM writes and gives the
+        // CSS pop (.score-pop, css/polish.css) a natural once-per-goal trigger.
+        this._hudScores ??= { red: null, blue: null };
+        for (const side of ['red', 'blue']) {
+            const value = side === 'red' ? redScore : blueScore;
+            if (this._hudScores[side] === value) continue;
+            this._hudScores[side] = value;
+            const node = document.getElementById(`hud-score-${side}`);
+            if (!node) continue;
+            const scoreValue = node.querySelector('[data-score-value]') || node;
+            scoreValue.textContent = value;
+            node.classList.remove('score-pop');
+            void node.offsetWidth; // restart the animation on repeat scores
+            node.classList.add('score-pop');
+        }
+    }
+
     updateHUD(data) {
         const { time, timeRemaining, redScore, blueScore, ballSpeed, hotPotato, competitive,
             heatTier, heatColor, heatProgress, charging, chargeRatio, round, alive } = data;
@@ -357,26 +377,11 @@ export class UI {
                 timerEl.dataset.urgency = urgency;
             }
         }
-        // updateHUD runs every frame, so the score digits are written only when the
-        // value actually changes. That skips ~99% of the DOM writes and gives the
-        // CSS pop (.score-pop, css/polish.css) a natural once-per-goal trigger.
-        this._hudScores ??= { red: null, blue: null };
-        for (const side of ['red', 'blue']) {
-            const value = side === 'red' ? redScore : blueScore;
-            if (this._hudScores[side] === value) continue;
-            this._hudScores[side] = value;
-            const node = el(`hud-score-${side}`);
-            if (!node) continue;
-            const scoreValue = node.querySelector('[data-score-value]') || node;
-            scoreValue.textContent = value;
-            node.classList.remove('score-pop');
-            void node.offsetWidth; // restart the animation on repeat scores
-            node.classList.add('score-pop');
-        }
+        this.setHudScores(redScore, blueScore);
         this._updateScoreboardExtras(round, alive);
         if (el('hud-speed')) {
             const heat = getBallHeat(ballSpeed);
-            el('hud-speed').textContent = `${heat.label} ${heat.percent}%`;
+            el('hud-speed').textContent = `${t(`hud.heat.${heat.level}`)} ${heat.percent}%`;
             el('hud-speed').dataset.heat = heat.level;
         }
         // Ball speed indicator (bottom-right)
@@ -506,8 +511,8 @@ export class UI {
                 ? accountRankShort(store.getAccount())
                 : String(level);
             const values = [
-                `${p.name}${p.isYou ? ' (YOU)' : ''}`,
-                ffa ? 'SOLO' : String(p.team || '').toUpperCase(),
+                `${p.name}${p.isYou ? ` (${t('team.you')})` : ''}`,
+                ffa ? 'SOLO' : teamLabel(p.team),
                 String(rank),
                 levelText,
                 String(p.score ?? 0),
@@ -525,12 +530,12 @@ export class UI {
                 const inspect = document.createElement('button');
                 inspect.type = 'button';
                 inspect.className = 'scoreboard-safety inspect';
-                inspect.textContent = 'Inspect';
+                inspect.textContent = t('scoreboard.inspect');
                 inspect.addEventListener?.('click', () => this.onPlayerInspect?.(p));
                 const safety = document.createElement('button');
                 safety.type = 'button';
                 safety.className = 'scoreboard-safety';
-                safety.textContent = 'Report';
+                safety.textContent = t('scoreboard.report');
                 safety.setAttribute?.('aria-label', `Mute or report ${p.name}`);
                 safety.addEventListener?.('click', () => this.onPlayerSafety?.(p));
                 action.appendChild(inspect);
@@ -614,9 +619,13 @@ export class UI {
         const etaKey = threatEtaKey(contactMs / 1000);
         if (etaKey < 0 || etaKey === this._threatLabelKey) return;
         this._threatLabelKey = etaKey;
-        const labels = this._threatEtaLabels ??= [];
+        if (this._threatEtaLang !== getLanguage()) {
+            this._threatEtaLang = getLanguage();
+            this._threatEtaLabels = [];
+        }
+        const labels = this._threatEtaLabels;
         const index = direction * 2000 + etaKey;
-        const label = labels[index] ??= `INCOMING ${formatThreatEta(contactMs / 1000)} · ${THREAT_DIRECTION_LABELS[direction]}`;
+        const label = labels[index] ??= threatLabel(THREAT_DIRECTIONS[direction], formatThreatEta(contactMs / 1000));
         const el = this._threatIndicator ??= document.getElementById('incoming-indicator');
         if (el) el.dataset.label = label;
     }
@@ -986,7 +995,7 @@ export class UI {
         // This card is only shown while the non-lethal countdown ball is active.
         // Name that state explicitly so a targeted warmup ball is never read as a
         // live round threat.
-        if (modeEl) modeEl.textContent = `WARMUP · ${modeName || 'Classic'}`;
+        if (modeEl) modeEl.textContent = t('hud.warmup', { mode: modeName || 'Classic' });
         el.classList.remove('hidden');
         el.style.animation = 'none';
         void el.offsetHeight;
@@ -1216,7 +1225,7 @@ export class UI {
         const maxed = tier >= 50 || xpNeeded <= 0;
         wrap.classList.toggle('maxed', maxed);
         if (maxed) {
-            if (nextEl) nextEl.textContent = 'Max tier reached';
+            if (nextEl) nextEl.textContent = t('pg.bpMax');
             if (fillEl) fillEl.style.width = '100%';
             if (xpTextEl) xpTextEl.textContent = '';
             return;
@@ -1224,10 +1233,10 @@ export class UI {
         const xp = Math.max(0, Number(bp?.xp) || 0);
         const { free } = store.getBattlepassRewards?.() || {};
         const nextReward = Array.isArray(free) ? free.find(r => r.tier > tier) : null;
-        if (nextEl) nextEl.textContent = nextReward ? `Next: ${nextReward.name}` : `Tier ${tier + 1}`;
+        if (nextEl) nextEl.textContent = nextReward ? t('pg.bpNext', { name: nextReward.name }) : t('pg.bpTier', { tier: tier + 1 });
         const pct = Math.max(0, Math.min(100, Math.round((xp / xpNeeded) * 100)));
         if (fillEl) fillEl.style.width = `${pct}%`;
-        if (xpTextEl) xpTextEl.textContent = `${xp} / ${xpNeeded} XP to Tier ${tier + 1}`;
+        if (xpTextEl) xpTextEl.textContent = t('pg.bpToTier', { xp, need: xpNeeded, tier: tier + 1 });
     }
 
     // Post-match next reward preview. Shows tier, cosmetic name, and ETA (matches to unlock).
@@ -1253,12 +1262,12 @@ export class UI {
         const nameEl = document.getElementById('pg-reward-name');
         const etaEl = document.getElementById('pg-reward-eta');
         this._paintRewardKindIcon(wrap, nextReward.kind);
-        if (tierEl) tierEl.textContent = `TIER ${nextReward.tier}`;
+        if (tierEl) tierEl.textContent = t('pg.bpTier', { tier: nextReward.tier });
         if (nameEl) nameEl.textContent = nextReward.name || 'Mystery Reward';
         // Calculate matches to unlock: estimate 150 XP per match
         const xpNeeded = Number(store.getBattlepassXpForNextTier?.()) || 0;
         const matchesEta = Math.ceil(xpNeeded / 150);
-        if (etaEl) etaEl.textContent = matchesEta === 1 ? '1 match to unlock' : `${matchesEta} matches to unlock`;
+        if (etaEl) etaEl.textContent = t('pg.matchesToUnlock', { count: matchesEta });
         // Apply rarity styling if available
         const rarity = nextReward.rarity || 'common';
         wrap.className = `pg-reward-card rarity-${rarity}`;
@@ -1312,7 +1321,7 @@ export class UI {
             firstRow.id = 'pgcb-firstday-row';
             firstRow.className = 'pgcb-row';
             const label = document.createElement('span');
-            label.textContent = 'First match of day';
+            label.textContent = t('pg.firstOfDay');
             const value = document.createElement('span');
             value.id = 'pgcb-firstday';
             firstRow.append(label, value);
@@ -1409,7 +1418,7 @@ export class UI {
         const progress = levelProgress(account);
         const xpText = document.getElementById('pg-xp-text');
         if (xpText) {
-            const tail = progress.need > 0 ? ` · ${progress.xp}/${progress.need} to Lv ${progress.level + 1}` : ' · MAX RANK';
+            const tail = progress.need > 0 ? ` · ${t('pg.toLevel', { xp: progress.xp, need: progress.need, level: progress.level + 1 })}` : ` · ${t('pg.maxRank')}`;
             this._animateCount(xpText, xp, value => `+${value} XP${tail}`);
         }
         // The initial showPostGame() paint only knew the pre-grant account (rewards
@@ -1440,12 +1449,12 @@ export class UI {
         if (!status) return false;
         status.replaceChildren();
         const copy = document.createElement('span');
-        copy.textContent = exhausted ? 'Rewards are still settling.' : 'Rewards settling…';
+        copy.textContent = t(exhausted ? 'pg.rewardsStillSettling' : 'pg.rewardsSettling');
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'btn btn-secondary pg-reward-retry';
-        retry.textContent = 'Retry rewards';
-        retry.setAttribute('aria-label', 'Retry loading your match rewards');
+        retry.textContent = t('pg.retryRewards');
+        retry.setAttribute('aria-label', t('pg.retryRewardsAria'));
         retry.addEventListener('click', async () => {
             retry.disabled = true;
             await onRetry?.();
@@ -1663,7 +1672,7 @@ export class UI {
             host.style.display = '';
             const status = document.createElement('div');
             status.className = 'pg-reward-pending';
-            status.textContent = 'Settling your match rewards…';
+            status.textContent = t('pg.settlingRewards');
             host.appendChild(status);
             return;
         }
@@ -1694,7 +1703,7 @@ export class UI {
         };
 
         if (summary.xpRows.length) {
-            const group = addGroup(`XP earned · +${summary.xpTotal}`);
+            const group = addGroup(t('pg.xpEarned', { xp: summary.xpTotal }));
             summary.xpRows.forEach(source => {
                 const row = addRow(group, 'pg-flow-row');
                 const label = document.createElement('span');
@@ -1707,21 +1716,21 @@ export class UI {
 
         const safeBattlepassXp = Math.max(0, Math.floor(Number(battlepassXp) || 0));
         if (safeBattlepassXp > 0) {
-            const group = addGroup('Battle Pass');
+            const group = addGroup(t('pg.battlePass'));
             const row = addRow(group, 'pg-flow-row');
             const label = document.createElement('span');
-            label.textContent = 'Match progression';
+            label.textContent = t('pg.matchProgression');
             const value = document.createElement('b');
             row.append(label, value);
             this._animateCount(value, safeBattlepassXp, amount => `+${amount} BP XP`);
         }
 
         if (summary.dailyRows.length) {
-            const group = addGroup('Daily challenges');
+            const group = addGroup(t('pg.dailies'));
             summary.dailyRows.forEach(daily => {
                 const row = addRow(group, `pg-flow-row pg-flow-daily${daily.completed ? ' complete' : ''}`);
                 const label = document.createElement('span');
-                label.textContent = daily.completed ? `${daily.name} — COMPLETE` : daily.name;
+                label.textContent = daily.completed ? `${daily.name} — ${t('pg.done')}` : daily.name;
                 const value = document.createElement('b');
                 const bar = document.createElement('i');
                 const fill = document.createElement('em');
@@ -2193,7 +2202,7 @@ export class UI {
         if (chatLog) {
             const msg = document.createElement('div');
             msg.className = 'chat-msg';
-            msg.innerHTML = `<span class="chat-name">${name}:</span> ${this.escapeHTML(text)}`;
+            msg.innerHTML = `<span class="chat-name">${this.escapeHTML(name)}:</span> ${this.escapeHTML(text)}`;
             chatLog.appendChild(msg);
             chatLog.scrollTop = chatLog.scrollHeight;
             this.audio?.playCue('chat');
@@ -2205,7 +2214,7 @@ export class UI {
         if (lobbyLog) {
             const msg = document.createElement('div');
             msg.className = 'chat-msg';
-            msg.innerHTML = `<span class="chat-name">${name}:</span> ${this.escapeHTML(text)}`;
+            msg.innerHTML = `<span class="chat-name">${this.escapeHTML(name)}:</span> ${this.escapeHTML(text)}`;
             lobbyLog.appendChild(msg);
             lobbyLog.scrollTop = lobbyLog.scrollHeight;
             // Keep last 50 messages
@@ -2340,7 +2349,7 @@ export class UI {
         const remaining = cooldowns[skillId] || 0;
         const pct = Math.max(0, 100 - (remaining / skill.cooldown) * 100);
         fill.style.width = `${pct}%`;
-        if (cd) cd.textContent = remaining > 0 ? `${remaining.toFixed(1)}s` : 'Ready';
+        if (cd) cd.textContent = remaining > 0 ? `${remaining.toFixed(1)}s` : t('hud.ready');
         if (icon) icon.textContent = skill.emoji;
         fill.classList.toggle('ready', remaining <= 0);
         this._syncTouchSkill('--touch-cd', Math.round(pct) / 100, 'is-cooling', remaining > 0);
@@ -2384,8 +2393,8 @@ export class UI {
         victim.className = 'victim' + teamClass(entry.victimTeam);
         victim.textContent = entry.victim || 'Bot';
         row.append(killer, icon, victim);
-        if (entry.headshot) row.append(this._killFeedTag('head', 'HEADSHOT'));
-        if (entry.perfect) row.append(this._killFeedTag('perfect', 'PERFECT'));
+        if (entry.headshot) row.append(this._killFeedTag('head', t('hud.headshot')));
+        if (entry.perfect) row.append(this._killFeedTag('perfect', t('hud.perfect')));
         return row;
     }
 

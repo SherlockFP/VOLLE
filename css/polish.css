@@ -4001,6 +4001,31 @@ body:not(.practice-lab-active) .network-diagnostics {
 .emote-wheel-item:focus-visible,
 .emote-wheel-item.is-selected { color: #061318; border-color: var(--screen-accent-soft); background: var(--ui-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-focus) 16%, transparent), 0 0 22px color-mix(in srgb, var(--ui-focus) 25%, transparent); outline: none; transform: translate(-50%, -50%) translate(var(--emote-x), var(--emote-y)) scale(1.08); }
 
+/* Team calls: big thumb targets left of the wheel, over the resting joystick thumb. */
+.emote-callouts { position: absolute; right: calc(100% + 14px); top: 50%; display: grid; gap: 8px; width: 168px; translate: 0 -50%; }
+.emote-callout {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 48px;
+    padding: 0 13px;
+    color: #eafcff;
+    font: 800 .84rem/1.1 var(--font, sans-serif);
+    text-align: left;
+    border: 1px solid color-mix(in srgb, var(--ui-focus) 45%, transparent);
+    border-radius: 13px;
+    background: rgba(7, 26, 38, .96);
+}
+.emote-callout span { flex: 1; }
+.emote-callout .ui-icon { width: 20px; height: 20px; color: var(--ui-focus); }
+.emote-callout kbd { opacity: .55; font: inherit; font-size: .62rem; }
+.emote-callout:is(:hover, :focus-visible, :active) { color: #061318; background: var(--ui-focus); outline: none; }
+.emote-callout:is(:hover, :focus-visible, :active) .ui-icon { color: inherit; }
+/* No room beside the wheel (portrait / narrow window): two columns above it. */
+@media (max-width: 720px) {
+    .emote-callouts { inset: auto auto calc(100% + 12px) 50%; grid-template-columns: 1fr 1fr; width: min(340px, 92vw); translate: -50% 0; }
+}
+
 @media (max-width: 720px) {
     #hud .hud-score-panel { height: 46px; min-width: 198px; }
     #hud .hud-team-score, #hud .hud-timer { height: 46px; padding-inline: 7px; }

@@ -95,7 +95,7 @@ registerHooks({
     }
 });
 installDom();
-const { EmoteSystem, EMOTES, EMOTE_DURATION, isEmoteId } = await import('../js/emotes.js');
+const { EmoteSystem, EMOTES, CALLOUTS, EMOTE_DURATION, isEmoteId, getEmote } = await import('../js/emotes.js');
 
 function openWheel() {
     const document = installDom();
@@ -222,7 +222,7 @@ test('who can hold the wheel: live players, the social hub, spectators all match
 
 test('local emotes are rate limited, confirmed on the HUD and sent to everyone', () => {
     let now = 1000;
-    const globals = { performance: { now: () => now }, t: key => key, isEmoteId, getEmote: id => EMOTES.find(e => e.id === id), LOCAL_EMOTE_COOLDOWN_MS: 1200 };
+    const globals = { performance: { now: () => now }, t: key => key, isEmoteId, getEmote, LOCAL_EMOTE_COOLDOWN_MS: 1200 };
     const claim = compileGameMethod('_claimLocalEmote', globals);
     const sendPacket = compileGameMethod('_sendEmotePacket', globals);
     const sendPlayer = compileGameMethod('sendPlayerEmote', globals);
@@ -249,7 +249,7 @@ test('local emotes are rate limited, confirmed on the HUD and sent to everyone',
 });
 
 test('network emotes land on the right entity and never on bots, queued or dead players', () => {
-    const show = compileGameMethod('showNetworkEmote', { isEmoteId, PLAYER_EMOTE_OFFSET_Y: 1.3 });
+    const show = compileGameMethod('showNetworkEmote', { isEmoteId, getEmote, PLAYER_EMOTE_OFFSET_Y: 1.3 });
     const shown = [];
     const remote = { alive: true };
     const game = {
@@ -264,6 +264,48 @@ test('network emotes land on the right entity and never on bots, queued or dead 
     for (const id of ['bot:x', 'q', 'dead', 'nobody', 'me']) assert.equal(show.call(game, id, 'gg'), false, id);
     assert.equal(show.call(game, 'p1', 'nope'), false);
     assert.deepEqual(shown, [['crowd', 'fan', 'clap'], ['player', remote, 'gg', 1.3]]);
+});
+
+test('team calls: a two-tap button per call in team play only, sent once, never the aimed emote as well', () => {
+    const h = openWheel();
+    assert.equal(h.wheel.children.some(child => child.classList.contains('emote-callouts')), false, 'no team, no calls');
+    h.system.showWheel({ x: 0, y: 0 }, { team: true, touch: true });
+    const wheel = h.document.getElementById('emote-wheel');
+    const calls = wheel.children.find(child => child.classList.contains('emote-callouts')).children;
+    assert.deepEqual(calls.map(call => call.dataset.emote), CALLOUTS.map(call => call.id));
+    assert.match(calls[1].innerHTML, /Need help!/);
+    fire(calls[1], 'click');
+    assert.deepEqual(h.chosen, ['help']);
+});
+
+test('team calls reach teammates only, but the host still relays an enemy call', () => {
+    const show = compileGameMethod('showNetworkEmote', { isEmoteId, getEmote, PLAYER_EMOTE_OFFSET_Y: 1.3 });
+    const showCallout = compileGameMethod('_showCallout', { getEmote });
+    const chat = [];
+    const heard = [];
+    const sprites = [];
+    let muted = false;
+    const game = {
+        _ffa: false,
+        player: { team: 'red' },
+        network: { playerId: 'me' },
+        spectators: { has: id => id === 'fan' },
+        remotePlayers: new Map([['ally', { name: 'Ada', team: 'red', alive: true }], ['enemy', { name: 'Eve', team: 'blue', alive: true }]]),
+        emotes: { show: entity => { sprites.push(entity.name); return true; } },
+        addChatMessage: (name, text) => (muted ? false : (chat.push(`${name}: ${text}`), true)),
+        audio: { playVoicePing: id => heard.push(id) },
+        _showCallout: showCallout
+    };
+    assert.equal(show.call(game, 'enemy', 'help'), true, 'relayed');
+    assert.deepEqual([chat, heard, sprites], [[], [], []], 'an enemy call shows nothing here');
+    assert.equal(show.call(game, 'ally', 'help'), true);
+    assert.match(chat[0], /^Ada: .*Need help!/);
+    assert.deepEqual([heard, sprites], [['help'], ['Ada']]);
+    muted = true;
+    show.call(game, 'ally', 'help');
+    assert.equal(heard.length, 1, 'a muted teammate is silent');
+    assert.equal(show.call(game, 'fan', 'help'), false, 'spectators have no team');
+    assert.equal(show.call({ ...game, _ffa: true }, 'ally', 'help'), false);
 });
 
 test('App wiring: toggle gate, per-frame auto-close, host relay and client handler', async () => {

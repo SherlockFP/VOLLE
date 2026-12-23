@@ -13,6 +13,7 @@ import { Player, isEditableTarget } from './player.js';
 import { TouchControls, bindTouchSettings } from './touch-controls.js';
 import { Arena, getLobbyPreviewCommands, registerCustomMap } from './arena.js';
 import { Game, STATES, MAP_PROPS_CHANCE } from './game.js';
+import { CALLOUTS, getEmote } from './emotes.js';
 import { GAME_MODES } from './gamemodes.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
@@ -207,9 +208,6 @@ class App {
         this._partyFollowAttemptedTarget = '';
         this._partyFollowInFlight = false;
         this.chatOpen = false;
-        this._voicePingAttempts = [];
-        this._voicePingMutedUntil = 0;
-        this._lastVoicePingAt = -Infinity;
         this.carouselIndex = 0;
         this.clock = new THREE.Clock();
         this.netSyncTimer = 0;
@@ -649,10 +647,11 @@ class App {
             // Chat açıkken M tuşu takım menüsü açmasın.
             if (this.chatOpen) return;
 
-            if (['F1', 'F2', 'F3'].includes(e.code) && this.game.state === STATES.PLAYING) {
+            // Team calls (js/emotes.js CALLOUTS); the emote wheel offers the same four on touch.
+            const call = CALLOUTS[['F1', 'F2', 'F3', 'F4'].indexOf(e.code)];
+            if (call && this.game.state === STATES.PLAYING) {
                 e.preventDefault();
-                const ping = { F1: ['incoming', 'BALL INCOMING!'], F2: ['help', 'NEED HELP!'], F3: ['save', 'NICE SAVE!'] }[e.code];
-                this._tryVoicePing(ping);
+                if (!e.repeat) this.game.sendCallout(call.id);
                 return;
             }
 
@@ -802,6 +801,16 @@ class App {
                 e.stopPropagation();
             }
         }, { signal: this._mainAbort.signal, capture: true });
+        // Touch: the overlay swallows compat mouse events, so a tap off the stick and
+        // buttons skips the lap here (a winner keeps the DEFLECT button for the rocket).
+        document.addEventListener('touchstart', e => {
+            if (this.game.state !== STATES.CELEBRATION || this.game._postGameOpenedEarly) return;
+            if (e.target?.closest?.('[data-touch-btn]')) return;
+            if (this.game.skipCelebration?.()) {
+                e.preventDefault(); // no click-through onto the report that just opened
+                e.stopPropagation();
+            }
+        }, { signal: this._mainAbort.signal, capture: true, passive: false });
         // Target Gallery: left click throws (touch uses the on-screen Throw button).
         document.addEventListener('mousedown', e => {
             if (this.game.state !== STATES.SOCIAL_HUB || e.button !== 0) return;
@@ -1966,13 +1975,13 @@ class App {
         });
         const xp = this.store.boostedXp(rawXp);
         const xpSources = [
-            { label: 'Match played', value: MATCH_XP.base },
-            { label: `Deflections x${myStat.deflections || 0}`, value: (myStat.deflections || 0) * MATCH_XP.perDeflection },
-            { label: `Eliminations x${myStat.score || 0}`, value: (myStat.score || 0) * MATCH_XP.perKill },
-            { label: `Rally x${rally || 0}`, value: (rally || 0) * MATCH_XP.perRally },
-            { label: (myStat.deaths || 0) === 0 ? 'Survival bonus' : 'Match result', value: (myStat.deaths || 0) === 0 ? MATCH_XP.survivalBonus : 0 },
-            { label: won ? 'Victory bonus' : 'Match played bonus', value: won ? MATCH_XP.win : MATCH_XP.loss },
-            { label: 'Active XP boost', value: xp - rawXp }
+            { label: t('pg.src.played'), value: MATCH_XP.base },
+            { label: `${t('postgame.deflects')} x${myStat.deflections || 0}`, value: (myStat.deflections || 0) * MATCH_XP.perDeflection },
+            { label: `${t('postgame.kos')} x${myStat.score || 0}`, value: (myStat.score || 0) * MATCH_XP.perKill },
+            { label: `${t('postgame.bestRally')} x${rally || 0}`, value: (rally || 0) * MATCH_XP.perRally },
+            { label: t('pg.src.survival'), value: (myStat.deaths || 0) === 0 ? MATCH_XP.survivalBonus : 0 },
+            { label: t(won ? 'pg.src.win' : 'pg.src.finish'), value: won ? MATCH_XP.win : MATCH_XP.loss },
+            { label: t('pg.src.boost'), value: xp - rawXp }
         ];
         // Authenticated matches never add client-issued currency. XP remains
         // local presentation/progression while the economy profile is synced
@@ -4536,24 +4545,6 @@ updateCSLobbyInfo();
         return fetch(path, { ...options, headers }).then(response => response.json()).catch(() => ({}));
     }
 
-    _tryVoicePing([sound, message]) {
-        const now = performance.now();
-        this._voicePingAttempts = this._voicePingAttempts.filter(at => now - at < 60_000);
-        if (now < this._voicePingMutedUntil) return false;
-        this._voicePingAttempts.push(now);
-        if (this._voicePingAttempts.length >= 10) {
-            this._voicePingMutedUntil = now + 60_000;
-            this._voicePingAttempts.length = 0;
-            this.ui.showMessage?.('Voice pings muted for 1 minute.', 1800);
-            return false;
-        }
-        if (now - this._lastVoicePingAt < 5_000) return false;
-        this._lastVoicePingAt = now;
-        this.audio.playVoicePing(sound);
-        this.game.broadcastSystemMessage(`${this.game.playerName}: ${message}`);
-        return true;
-    }
-
     async _openSocialHubBrowser() {
         const browser = document.getElementById('social-hub-browser');
         if (!browser) return;
@@ -5027,7 +5018,6 @@ updateCSLobbyInfo();
         this._latestRoundReplay = extractReplayHighlight(replay, {
             label: 'Last 5 Seconds', start: Math.max(0, end - 5000), end
         });
-        this.ui.showMessage?.('Last 5 seconds captured - replay available after match', 1800);
     }
 
     _startReplay(replay) {
@@ -5121,10 +5111,14 @@ updateCSLobbyInfo();
         const cx = window.innerWidth / 2;
         const cy = window.innerHeight / 2;
         this.game.emotes.onWheelCancel = () => this.closeEmoteWheel();
-        this.game.emotes.showWheel({ x: cx, y: cy });
+        this.game.emotes.showWheel({ x: cx, y: cy }, {
+            team: this.game.state === STATES.PLAYING && !this.game._ffa && !this.game.localSpectator,
+            touch: this.touchControls?.enabled === true
+        });
         this.game.emotes.onEmoteSelect = (emoteId) => {
             // Spectators emote from their seat; the host rate-limits and rebroadcasts.
-            if (this.game.localSpectator) this.game.sendSpectatorEmote(emoteId);
+            if (getEmote(emoteId)?.team) this.game.sendCallout(emoteId);
+            else if (this.game.localSpectator) this.game.sendSpectatorEmote(emoteId);
             else if (this.game.sendPlayerEmote(emoteId)) this.game.showEmote(this.player, emoteId);
             this.closeEmoteWheel();
         };
@@ -9825,7 +9819,9 @@ updateCarousel() {
         const canRequestPointerLock = this.game.state !== STATES.COSMETIC_PRACTICE
             || this._activeSportSession?.pointerLockRetry === true;
         // Touch hook 3/4: overlay live only in match input states (no emote wheel / spectator UI underneath).
-        this.touchControls?.update(canLock && !this.game.emotes?.wheelOpen && !Spectator.active);
+        // The loser of the match has nothing left to press over the victory lap.
+        this.touchControls?.update(canLock && !this.game.emotes?.wheelOpen && !Spectator.active
+            && !(this.game.state === STATES.CELEBRATION && !this.game._won));
         // Source-style spectating: no viewmodel while watching (POV follow, free cam, stands) or dead.
         this.player.viewmodelSuppressed = Spectator.active || this.game.localSpectator === true || this.player.alive === false;
         // Touch hook 4/4: touch play never requests pointer lock.
@@ -9849,6 +9845,10 @@ updateCarousel() {
         // Spectator mode overrides player input
         this._syncJoinedSpectatorView();
         this._syncEmoteWheel();
+        // The point just won must land on the score bar now, not when the next round starts.
+        if (this.game.state === STATES.ROUND_END || this.game.state === STATES.CELEBRATION) {
+            this.ui.setHudScores(this.game.scoreboard.redScore, this.game.scoreboard.blueScore);
+        }
         if (Spectator.active) {
             Spectator.update(dt);
         }

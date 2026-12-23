@@ -76,8 +76,8 @@
     border-radius: 50%;
     background: rgba(8, 24, 36, 0.4);
     color: rgba(255, 255, 255, 0.92);
-    font: 800 11px/1 system-ui, sans-serif;
-    letter-spacing: 0.06em;
+    font: 800 10px/1 system-ui, sans-serif;
+    letter-spacing: 0; /* YETENEK / BIÇAKLA must fit inside the 58px ring */
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
     opacity: 0.86;
     touch-action: none;
@@ -198,12 +198,31 @@ body.touch-controls-on #minimap-wrap {
     height: 72px;
 }
 body.touch-controls-on #minimap-canvas { width: 96px; height: 72px; }
-body.touch-controls-on #kill-feed { top: 56px; right: calc(120px + env(safe-area-inset-right, 0px)); }
+/* Under the minimap, above the action buttons: clear of the score bar. */
+body.touch-controls-on #kill-feed {
+    top: 134px;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    max-width: min(300px, 40vw);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+}
+body.touch-controls-on #kill-feed .kill-entry { max-width: 100%; padding: 3px 7px; font-size: 11px; }
+body.touch-controls-on #kill-feed .kill-entry:nth-child(n + 4) { display: none; }
+body.touch-controls-on #kill-feed :is(.killer, .victim) { max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
+/* The score bar already shows the score, and the threat label uses this line. */
+body.touch-controls-on #round-banner .round-teams,
+body.touch-controls-on .scoreboard-hint { display: none; }
 body.touch-controls-on .contract-tracker { top: calc(150px * var(--touch-scale, 1)); bottom: auto; left: 10px; width: 180px; }
 body.touch-controls-on #hud:not(.hidden) ~ #chat-log { width: 260px; max-height: 120px; bottom: auto; top: 46%; }
 
 /* Small landscape phones: shrink what is left. */
 @media (orientation: landscape) and (max-height: 500px) {
+    .pause-panel { padding: 18px 40px; }
+    .pause-panel h2 { margin-bottom: 14px; font-size: 1.4em; }
+    #celebration-banner { padding-top: 76px; }
+    #celebration-banner .cb-team { font-size: 1.9rem; line-height: 1; }
+    #game-message { top: 31%; }
     body.touch-controls-on #vitals { width: 140px; }
     body.touch-controls-on .vital-track { height: 10px; }
     body.touch-controls-on .vital-label,

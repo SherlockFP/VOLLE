@@ -42,7 +42,7 @@ test('zero or pending receipts keep the report honest instead of rendering fabri
     const summary = buildRewardSummary({ xp: 0, xpSources: [], coins: { base: 0, bonus: 0, firstOfDay: 0, total: 0 }, dailies: [] });
     assert.deepEqual(summary, { xpTotal: 0, xpRows: [], coinTotal: 0, coinRows: [], dailyRows: [], rowCount: 0 });
     assert.match(ui, /_renderRewardFlow\(0, \[\], \{ pending: true \}\)/);
-    assert.match(ui, /Settling your match rewards/);
+    assert.match(ui, /t\('pg\.settlingRewards'\)/);
 });
 
 test('authenticated and polled receipts project actual server fields before the profile mutates', () => {
@@ -75,8 +75,8 @@ test('a receipt delayed beyond the first six-second window retries read-only and
 });
 
 test('the pending screen exposes an accessible manual retry and stops on a stale terminal context', () => {
-    assert.match(ui, /textContent = 'Retry rewards'/);
-    assert.match(ui, /aria-label', 'Retry loading your match rewards'/);
+    assert.match(ui, /textContent = t\('pg\.retryRewards'\)/);
+    assert.match(ui, /aria-label', t\('pg\.retryRewardsAria'\)/);
     assert.match(main, /const active = \(\) => this\.game\.matchId === matchId[\s\S]*?isTerminalRematchState\(this\.game\.state\)[\s\S]*?_postGameRewardMatchId === matchId/);
     assert.match(main, /clearTimeout\(this\._deferredRewardRetryTimer\);[\s\S]*?this\._deferredRewardRetryTimer = null;[\s\S]*?clearPostGameMatchDrops/);
     assert.doesNotMatch(main.slice(main.indexOf('_startDeferredMatchRewardRetry'), main.indexOf('// ponytail:', main.indexOf('_startDeferredMatchRewardRetry'))), /grantMatchRemote|fetch\('\/api\/matches\/complete/);

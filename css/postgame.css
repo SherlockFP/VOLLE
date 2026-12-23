@@ -238,3 +238,34 @@ body.reduced-motion #post-game-screen .pg-bp-bar-fill,
     #post-game-screen .pg-personal-label { font-size: .54rem; letter-spacing: .02em; }
     #post-game-screen .pg-personal-best { font-size: .52rem; }
 }
+
+/* Landscape phone: 390 px of height is for the result, not the key art. Result + stats +
+   rematch on the left, rewards on the right, both visible without scrolling past a poster. */
+@media (orientation: landscape) and (max-height: 500px) {
+    #post-game-screen .pg-overlay { padding: 0; }
+    #post-game-screen .pg-panel {
+        width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        padding: 8px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+        border: 0;
+        border-radius: 0;
+    }
+    #post-game-screen .pg-key-art { display: none; }
+    #post-game-screen .pg-broadcast-stage { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 6px 14px; }
+    #post-game-screen .pg-summary { grid-column: 1; grid-row: 1 / span 8; }
+    /* Rematch comes right after your own numbers; the MVP card can scroll. */
+    #post-game-screen .pg-summary { display: flex; flex-direction: column; padding-bottom: 8px; }
+    #post-game-screen .pg-summary > * { flex: none; order: 2; }
+    #post-game-screen :is(.pg-header, .pg-winner, .pg-personal) { order: 0; }
+    #post-game-screen .pg-rematch-hero { order: 1; margin: 6px 0; padding: 8px; }
+    #post-game-screen .pg-title { font-size: 1.6rem; line-height: 1; }
+    #post-game-screen .pg-header-mark { width: 26px; height: 26px; }
+    #post-game-screen .pg-header { padding-bottom: 4px; margin-bottom: 4px; }
+    #post-game-screen .pg-final-score-label { display: none; }
+    #post-game-screen .pg-winner { font-size: .86rem; }
+    #post-game-screen .pg-mvp-card { padding: 6px; margin: 2px 0 6px; }
+    #post-game-screen .pg-mvp-stage { width: 56px; height: 56px; }
+    #post-game-screen .pg-secondary-actions { bottom: 0; margin: 4px 0 0; padding: 6px 0 max(6px, env(safe-area-inset-bottom)); }
+    #post-game-screen .pg-secondary-actions .btn { min-height: 40px; height: 40px; }
+}

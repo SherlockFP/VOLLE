@@ -298,7 +298,6 @@ export const MAPS = {
         skyTop: 0x6fa4d8, skyBottom: 0xf0e4cc, fogColor: 0xe4d8c2,
         floorMaterial: { roughness: 0.8, metalness: 0.02, emissiveIntensity: 0.05 },
         hasOcean: false, hasGlass: false, isQuarry: true, openAir: true, size: 'medium', weather: 'clear',
-        wallDecor: false, // walls are invisible: no perimeter banners or light strips floating in the air
         ambientParticles: 'dust',
         callouts: Object.freeze(['Derrick', 'Terrace', 'Cribs', 'Carts', 'Ashlar', 'Bench', 'Saw', 'Scree']),
         spectator: {
@@ -4617,7 +4616,9 @@ export class Arena {
         const banMatBlue = new THREE.MeshBasicMaterial({ color: blue, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
         const banY = this.wallHeight - banH / 2 - 1;
         // Back walls: red back at -halfL, blue back at +halfL
-        if (c.wallDecor !== false) { // body not re-indented to keep the diff small
+        // Court walls are invisible (buildWalls draws nothing), so banners float in the air
+        // unless the map builds its own posts for them and opts in with wallDecor: true.
+        if (c.wallDecor === true) { // body not re-indented to keep the diff small
         [[0, -halfL, banMatRed, 0], [0, halfL, banMatBlue, Math.PI]].forEach(([x, z, mat, rot]) => {
             const b = new THREE.Mesh(banGeo, mat);
             b.position.set(x, banY, z);
@@ -4743,32 +4744,7 @@ export class Arena {
             });
         }
 
-        // --- 4. Wall light strips (glowing, team-colored) ---
-        // Warm on red side, cool on blue side. 2-3 strips per wall.
-        if (c.wallDecor !== false) { // body not re-indented to keep the diff small
-        const stripMatWarm = new THREE.MeshBasicMaterial({ color: 0xff7744 });
-        const stripMatCool = new THREE.MeshBasicMaterial({ color: 0x44aaff });
-        const stripTopY = this.wallHeight - 0.5;
-        const backStripGeo = new THREE.BoxGeometry(this.courtWidth / 4, 0.18, 0.18);
-        [-halfL, halfL].forEach((z, zi) => {
-            const mat = zi === 0 ? stripMatWarm : stripMatCool;
-            [-this.courtWidth / 4, 0, this.courtWidth / 4].forEach(x => {
-                const s = new THREE.Mesh(backStripGeo, mat);
-                s.position.set(x, stripTopY, z);
-                this.add(s);
-            });
-        });
-        const sideStripGeo = new THREE.BoxGeometry(0.18, 0.18, this.courtLength / 4);
-        [-halfW, halfW].forEach(x => {
-            [[-halfL / 2, stripMatWarm], [halfL / 2, stripMatCool]].forEach(([z, mat]) => {
-                const s = new THREE.Mesh(sideStripGeo, mat);
-                s.position.set(x, stripTopY, z);
-                this.add(s);
-            });
-        });
-        }
-
-        // --- 5. Floating ambient particles (theme-colored, gentle bobbing) ---
+        // --- 4. Floating ambient particles (theme-colored, gentle bobbing) ---
         // Placed around court edges, never center. Updated in update().
         const particleColor = c.skyTop || c.fogColor;
         const pGeo = new THREE.SphereGeometry(0.18, 6, 6);

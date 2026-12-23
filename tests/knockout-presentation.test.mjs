@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { getHeapStatistics } from 'node:v8';
 import { compileGameMethod, extractGameMethod } from './game-source.mjs';
+import { t } from '../js/i18n.js';
 import { neutralPose, poseFor, writeDeadPose, triggerAction, createAnimatorState } from '../js/character-pose.js';
 
 const CONSTANTS = {
@@ -516,7 +517,7 @@ function fakeDom() {
 test('kill feed: lethal rows only, team-coloured names, PERFECT and HEADSHOT tags, per-frame reuse', () => {
     let now = 1000;
     const { document, nodes } = fakeDom();
-    const globals = { document, performance: { now: () => now } };
+    const globals = { document, performance: { now: () => now }, t };
     const ui = {};
     for (const name of ['renderKillFeed', '_buildKillFeedRow', '_killFeedTag']) {
         ui[name] = runInNewContext(`({ ${extractUiMethod(name)} }).${name}`, globals);

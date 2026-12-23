@@ -24,7 +24,7 @@ test('celebration respawns players and shows one local Victory or Lose banner', 
     const source = await readFile(new URL('../js/game.js', import.meta.url), 'utf8');
 
     assert.match(source, /this\.player\._celebNoAttack = \(this\.player\.team !== this\._winningTeam\);\r?\n\s*this\.player\.respawn\(\);/);
-    assert.match(source, /this\._won \? 'VICTORY' : 'LOSE'/);
+    assert.match(source, /this\._won \? 'pg\.victory' : 'pg\.defeat'/);
     assert.match(source, /if \(subEl\) subEl\.textContent = '';/);
 });
 

@@ -28,7 +28,7 @@ test('warmup identity stays visible while the countdown starts and never covers 
     assert.match(normalCountdown, /showMatchIntro[\s\S]*?scheduleMatchIntroHide\?\.\(OPENING_WARMUP_VISIBLE_MS\)[\s\S]*?this\.ball\.spawn\(\)[\s\S]*?this\.ball\._warmup = true/);
     assert.match(normalCountdown, /this\._preGameActive = false;\s*this\.audio\.playGo\(\);\s*this\.startRound\(\);/);
     assert.match(gameSource, /startRound\(\{ fromNetwork = false \} = \{\}\) \{\s*this\.ui\.hideMatchIntro\(\);/);
-    assert.match(uiSource, /modeEl\.textContent = `WARMUP/);
+    assert.match(uiSource, /modeEl\.textContent = t\('hud\.warmup'/);
     assert.match(uiSource, /scheduleMatchIntroHide\(durationMs\) \{\s*clearTimeout\(this\._matchIntroHideTimer\);/);
     assert.match(uiSource, /hideMatchIntro\(\) \{\s*clearTimeout\(this\._matchIntroHideTimer\);/);
 
